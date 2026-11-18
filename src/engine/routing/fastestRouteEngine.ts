@@ -9,11 +9,12 @@ import {
   fetchOsrmRoutes,
   OsrmRouteResult
 } from './routeHelpers';
-import { fetchMapplsRoute } from '../../services/mapplsRoutingService';
+import { fetchMapplsRoutes } from '../../services/mapplsRoutingService';
 
 /**
  * Autonomous Fastest Route Solver (Route 3 · ⏱️ Direct Cut - Fastest)
- * Uses the exact same OSRM profile and geometry-derived factor scoring as Safe and SwiftSafe.
+ * Uses Mappls backend proxy as primary Indian routing provider, falling back to OSRM if unavailable.
+ * Uses the exact same geometry-derived factor scoring as Safe and SwiftSafe.
  */
 export async function solveFastestRoute(
   origin: [number, number],
@@ -22,17 +23,18 @@ export async function solveFastestRoute(
   activeEvents: DynamicEvent[] = []
 ): Promise<RouteOption> {
   const osrmMode = resolveOsrmMode(profile);
+  const mapplsProfile: 'walking' | 'driving' = osrmMode === 'foot' ? 'walking' : 'driving';
 
-  // Fetch direct point-to-point routes using canonical OSRM profile
-  const [routes, mapplsRoute] = await Promise.all([
-    fetchOsrmRoutes([origin, dest], osrmMode, true),
-    fetchMapplsRoute([origin, dest], osrmMode === 'foot' ? 'walking' : 'driving')
-  ]);
+  // Primary: Mappls direct routes with alternatives
+  let candidates: OsrmRouteResult[] = (
+    await fetchMapplsRoutes([origin, dest], mapplsProfile, true)
+  ).filter(r => r.coordinates && r.coordinates.length > 1);
 
-  const candidates: OsrmRouteResult[] = [
-    ...(mapplsRoute && mapplsRoute.coordinates.length > 1 ? [mapplsRoute] : []),
-    ...routes
-  ].filter(r => r.coordinates && r.coordinates.length > 1);
+  // Fallback to OSRM only if Mappls returned no valid routes
+  if (candidates.length === 0) {
+    const routes = await fetchOsrmRoutes([origin, dest], osrmMode, true);
+    candidates = routes.filter(r => r.coordinates && r.coordinates.length > 1);
+  }
 
   // Pick the absolute fastest route (lowest duration)
   const bestFastest = candidates.length > 0

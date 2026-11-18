@@ -1,0 +1,157 @@
+{
+  "source": "mappls",
+  "attribution": "Powered by Mappls (MapmyIndia)",
+  "coordinates": [
+    [28.63151, 77.21672],
+    [28.63042, 77.21510],
+    [28.62795, 77.21184],
+    [28.62310, 77.20725],
+    [28.61640, 77.19980],
+    [28.60685, 77.18740],
+    [28.59720, 77.17210],
+    [28.58610, 77.15780],
+    [28.57540, 77.14190],
+    [28.56520, 77.12230],
+    [28.55890, 77.10940],
+    [28.55620, 77.10000]
+  ],
+  "distanceMeters": 19818,
+  "durationMinutes": 26,
+  "maneuvers": [
+    {
+      "id": "mappls_step_0",
+      "type": "depart",
+      "instruction": "Head southwest on Connaught Place Outer Circle",
+      "roadName": "Connaught Place Outer Circle",
+      "coordinates": [28.63151, 77.21672],
+      "distanceMeters": 1400,
+      "durationSeconds": 180
+    },
+    {
+      "id": "mappls_step_1",
+      "type": "turn",
+      "modifier": "right",
+      "instruction": "Continue onto Sardar Patel Marg",
+      "roadName": "Sardar Patel Marg",
+      "coordinates": [28.60685, 77.18740],
+      "distanceMeters": 6200,
+      "durationSeconds": 480
+    },
+    {
+      "id": "mappls_step_2",
+      "type": "turn",
+      "modifier": "slight right",
+      "instruction": "Merge onto NH-48 Delhi Gurgaon Expressway",
+      "roadName": "NH-48 Highway",
+      "coordinates": [28.58610, 77.15780],
+      "distanceMeters": 10218,
+      "durationSeconds": 750
+    },
+    {
+      "id": "mappls_step_3",
+      "type": "arrive",
+      "instruction": "Arrive at Indira Gandhi International Airport",
+      "roadName": "IGI Airport Terminal Approach Road",
+      "coordinates": [28.55620, 77.10000],
+      "distanceMeters": 2000,
+      "durationSeconds": 160
+    }
+  ],
+  "routes": [
+    {
+      "coordinates": [
+        [28.63151, 77.21672],
+        [28.63042, 77.21510],
+        [28.62795, 77.21184],
+        [28.62310, 77.20725],
+        [28.61640, 77.19980],
+        [28.60685, 77.18740],
+        [28.59720, 77.17210],
+        [28.58610, 77.15780],
+        [28.57540, 77.14190],
+        [28.56520, 77.12230],
+        [28.55890, 77.10940],
+        [28.55620, 77.10000]
+      ],
+      "distanceMeters": 19818,
+      "durationMinutes": 26,
+      "maneuvers": [
+        {
+          "id": "mappls_step_0",
+          "type": "depart",
+          "instruction": "Head southwest on Connaught Place Outer Circle",
+          "roadName": "Connaught Place Outer Circle",
+          "coordinates": [28.63151, 77.21672],
+          "distanceMeters": 1400,
+          "durationSeconds": 180
+        },
+        {
+          "id": "mappls_step_1",
+          "type": "turn",
+          "modifier": "right",
+          "instruction": "Continue onto Sardar Patel Marg",
+          "roadName": "Sardar Patel Marg",
+          "coordinates": [28.60685, 77.18740],
+          "distanceMeters": 6200,
+          "durationSeconds": 480
+        },
+        {
+          "id": "mappls_step_2",
+          "type": "turn",
+          "modifier": "slight right",
+          "instruction": "Merge onto NH-48 Delhi Gurgaon Expressway",
+          "roadName": "NH-48 Highway",
+          "coordinates": [28.58610, 77.15780],
+          "distanceMeters": 10218,
+          "durationSeconds": 750
+        },
+        {
+          "id": "mappls_step_3",
+          "type": "arrive",
+          "instruction": "Arrive at Indira Gandhi International Airport",
+          "roadName": "IGI Airport Terminal Approach Road",
+          "coordinates": [28.55620, 77.10000],
+          "distanceMeters": 2000,
+          "durationSeconds": 160
+        }
+      ],
+      "source": "mappls"
+    },
+    {
+      "coordinates": [
+        [28.63151, 77.21672],
+        [28.62540, 77.21890],
+        [28.61320, 77.21910],
+        [28.59880, 77.20940],
+        [28.58210, 77.19120],
+        [28.56990, 77.16350],
+        [28.56080, 77.13120],
+        [28.55620, 77.10000]
+      ],
+      "distanceMeters": 21450,
+      "durationMinutes": 31,
+      "maneuvers": [
+        {
+          "id": "mappls_alt_0",
+          "type": "depart",
+          "instruction": "Head south on Janpath Road",
+          "roadName": "Janpath Road",
+          "coordinates": [28.63151, 77.21672],
+          "distanceMeters": 4200,
+          "durationSeconds": 420
+        },
+        {
+          "id": "mappls_alt_1",
+          "type": "turn",
+          "modifier": "right",
+          "instruction": "Turn right onto Ring Road",
+          "roadName": "Ring Road",
+          "coordinates": [28.58210, 77.19120],
+          "distanceMeters": 17250,
+          "durationSeconds": 1440
+        }
+      ],
+      "source": "mappls"
+    }
+  ]
+}

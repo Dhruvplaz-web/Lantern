@@ -14,9 +14,12 @@ import {
   OsrmRouteResult
 } from './routeHelpers';
 
+import { fetchMapplsRoutes } from '../../services/mapplsRoutingService';
+
 /**
  * Autonomous Swift & Safe Route Solver (Route 2 · ⚡ Swift & Safe - Everyday Favorite)
- * Uses canonical OSRM profile and geometry-derived factor scoring.
+ * Uses Mappls backend proxy as primary Indian routing provider, falling back to OSRM if unavailable.
+ * Uses canonical geometry-derived factor scoring.
  */
 export async function solveSwiftSafeRoute(
   origin: [number, number],
@@ -27,21 +30,31 @@ export async function solveSwiftSafeRoute(
   baselineSafeCoords?: [number, number][]
 ): Promise<RouteOption> {
   const osrmMode = resolveOsrmMode(profile);
+  const mapplsProfile: 'walking' | 'driving' = osrmMode === 'foot' ? 'walking' : 'driving';
 
   // Step 1: Identify commercial necessity avenue waypoint
   const rawSwiftWp = findCorridorWaypoint(origin, dest, 'necessity');
-  const snappedSwiftWp = await snapToNearestRoad(rawSwiftWp, osrmMode);
 
-  // Step 2: Fetch corridor routes and direct routes using the same OSRM profile
-  const [corridorRoutes, directRoutes] = await Promise.all([
-    fetchOsrmRoutes([origin, snappedSwiftWp, dest], osrmMode, false),
-    fetchOsrmRoutes([origin, dest], osrmMode, true)
+  // Step 2: Query Mappls primary routing (corridor + direct alternatives)
+  const [mapplsCorridor, mapplsDirect] = await Promise.all([
+    fetchMapplsRoutes([origin, rawSwiftWp, dest], mapplsProfile, false),
+    fetchMapplsRoutes([origin, dest], mapplsProfile, true)
   ]);
 
-  const candidates: OsrmRouteResult[] = [
-    ...corridorRoutes,
-    ...directRoutes
+  let candidates: OsrmRouteResult[] = [
+    ...mapplsCorridor,
+    ...mapplsDirect
   ].filter(r => r.coordinates && r.coordinates.length > 1);
+
+  // Fallback to OSRM only if Mappls returned no valid routes
+  if (candidates.length === 0) {
+    const snappedSwiftWp = await snapToNearestRoad(rawSwiftWp, osrmMode);
+    const [corridorRoutes, directRoutes] = await Promise.all([
+      fetchOsrmRoutes([origin, snappedSwiftWp, dest], osrmMode, false),
+      fetchOsrmRoutes([origin, dest], osrmMode, true)
+    ]);
+    candidates = [...corridorRoutes, ...directRoutes].filter(r => r.coordinates && r.coordinates.length > 1);
+  }
 
   // Step 3: Find candidate that balances Pareto cost and physical road distinction
   let bestCandidate: OsrmRouteResult | null = null;

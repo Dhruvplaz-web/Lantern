@@ -13,10 +13,11 @@ import {
   calculateShieldCost,
   OsrmRouteResult
 } from './routeHelpers';
-import { fetchMapplsRoute } from '../../services/mapplsRoutingService';
+import { fetchMapplsRoutes } from '../../services/mapplsRoutingService';
 
 /**
  * Autonomous Safest Route Solver (Route 1 · 🛡️ Surakshit Maximum Shield)
+ * Uses Mappls backend proxy as primary Indian routing provider, falling back to OSRM if unavailable.
  * Evaluates candidate corridors using the Shield Formula derived from each candidate's actual geometry.
  */
 export async function solveSafestRoute(
@@ -26,23 +27,31 @@ export async function solveSafestRoute(
   activeEvents: DynamicEvent[] = []
 ): Promise<RouteOption> {
   const osrmMode = resolveOsrmMode(profile);
+  const mapplsProfile: 'walking' | 'driving' = osrmMode === 'foot' ? 'walking' : 'driving';
 
   // Step 1: Identify best verified Safe Haven or illuminated arterial corridor waypoint
   const rawSafeWp = findCorridorWaypoint(origin, dest, 'safe_haven');
-  const snappedSafeWp = await snapToNearestRoad(rawSafeWp, osrmMode);
 
-  // Step 2: Fetch via-haven corridor, Mappls (when proxy enabled), and OSRM direct alternatives in parallel
-  const [corridorRoutes, directRoutes, mapplsRoute] = await Promise.all([
-    fetchOsrmRoutes([origin, snappedSafeWp, dest], osrmMode, false),
-    fetchOsrmRoutes([origin, dest], osrmMode, true),
-    fetchMapplsRoute([origin, snappedSafeWp, dest], osrmMode === 'foot' ? 'walking' : 'driving')
+  // Step 2: Query Mappls primary routing (via-haven + direct with alternatives)
+  const [mapplsCorridor, mapplsDirect] = await Promise.all([
+    fetchMapplsRoutes([origin, rawSafeWp, dest], mapplsProfile, false),
+    fetchMapplsRoutes([origin, dest], mapplsProfile, true)
   ]);
 
-  const candidates: OsrmRouteResult[] = [
-    ...(mapplsRoute && mapplsRoute.coordinates.length > 1 ? [mapplsRoute] : []),
-    ...corridorRoutes,
-    ...directRoutes
+  let candidates: OsrmRouteResult[] = [
+    ...mapplsCorridor,
+    ...mapplsDirect
   ].filter(r => r.coordinates && r.coordinates.length > 1);
+
+  // Fallback strictly to OSRM only when Mappls returns no valid routes
+  if (candidates.length === 0) {
+    const snappedSafeWp = await snapToNearestRoad(rawSafeWp, osrmMode);
+    const [corridorRoutes, directRoutes] = await Promise.all([
+      fetchOsrmRoutes([origin, snappedSafeWp, dest], osrmMode, false),
+      fetchOsrmRoutes([origin, dest], osrmMode, true)
+    ]);
+    candidates = [...corridorRoutes, ...directRoutes].filter(r => r.coordinates && r.coordinates.length > 1);
+  }
 
   // Step 3: Evaluate each candidate independently from its OWN geometry
   let bestCandidate: OsrmRouteResult | null = null;
