@@ -71,12 +71,17 @@ export const SheltersDropdown: React.FC<Props> = ({
 
   const { havens: liveHavens, isLiveOverpass } = useLiveShelters(currentCoordinates);
 
-  // Compute live Euclidean distance to every safe haven
+  // Compute live distance to every safe haven (uses reported distanceMeters when Mappls eLoc lacks lat/lng)
   const havensWithDistance = useMemo(() => {
     return liveHavens.map(haven => {
-      const dLat = (haven.coordinates[0] - currentCoordinates[0]) * 111000;
-      const dLng = (haven.coordinates[1] - currentCoordinates[1]) * 105000;
-      const distanceMeters = Math.round(Math.sqrt(dLat * dLat + dLng * dLng));
+      let distanceMeters: number;
+      if (haven.coordinates) {
+        const dLat = (haven.coordinates[0] - currentCoordinates[0]) * 111000;
+        const dLng = (haven.coordinates[1] - currentCoordinates[1]) * 105000;
+        distanceMeters = Math.round(Math.sqrt(dLat * dLat + dLng * dLng));
+      } else {
+        distanceMeters = typeof haven.distanceMeters === 'number' ? haven.distanceMeters : 99999;
+      }
       return {
         ...haven,
         distanceMeters

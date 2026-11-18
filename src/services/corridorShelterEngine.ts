@@ -86,7 +86,8 @@ export function analyzeRouteShelters(
   directThresholdMeters = 550,
   extendedThresholdMeters = 1300
 ): RouteShelterMetrics {
-  const analyzed: RouteCorridorShelter[] = allHavens.map(haven => {
+  const locatedHavens = allHavens.filter((h): h is SafeHaven & { coordinates: [number, number] } => Boolean(h.coordinates));
+  const analyzed: RouteCorridorShelter[] = locatedHavens.map(haven => {
     const detourMeters = getMinDistanceToRoute(haven.coordinates, routeCoords);
     const detourMinutes = Math.max(1, Math.ceil(detourMeters / 75)); // ~75m/min walking speed
     return {
@@ -118,7 +119,7 @@ export function analyzeRouteShelters(
       accumulatedDistanceMeters += segLen;
 
       // Check if any shelter is within 650m of this coordinate
-      const hasNearbyHaven = allHavens.some(h => getDistanceMeters(h.coordinates, routeCoords[i]) <= 650);
+      const hasNearbyHaven = locatedHavens.some(h => getDistanceMeters(h.coordinates, routeCoords[i]) <= 650);
 
       if (!hasNearbyHaven) {
         currentDesertDistanceMeters += segLen;

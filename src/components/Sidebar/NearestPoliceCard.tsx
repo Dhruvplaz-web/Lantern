@@ -156,18 +156,27 @@ export const NearestPoliceCard: React.FC<Props> = ({
     }
 
     let closest = allPolice[0];
-    let minDistSq = Infinity;
+    let minDistMeters = Infinity;
 
     for (const p of allPolice) {
-      const dLat = (p.coordinates[0] - currentCoordinates[0]) * 111000;
-      const dLng = (p.coordinates[1] - currentCoordinates[1]) * 105000;
-      const distSq = dLat * dLat + dLng * dLng;
+      let distMeters: number;
+      if (p.coordinates) {
+        const dLat = (p.coordinates[0] - currentCoordinates[0]) * 111000;
+        const dLng = (p.coordinates[1] - currentCoordinates[1]) * 105000;
+        distMeters = Math.sqrt(dLat * dLat + dLng * dLng);
+      } else if (typeof p.distanceMeters === 'number') {
+        distMeters = p.distanceMeters;
+      } else {
+        continue;
+      }
 
-      if (distSq < minDistSq) {
-        minDistSq = distSq;
+      if (distMeters < minDistMeters) {
+        minDistMeters = distMeters;
         closest = p;
       }
     }
+
+    const minDistSq = minDistMeters === Infinity ? Infinity : minDistMeters * minDistMeters;
 
     return {
       station: closest as SafeHaven | null,

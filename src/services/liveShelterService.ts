@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { SafeHaven, SafeHavenType } from '../types/routing';
 import { PUNE_SAFE_HAVENS } from '../data/safeHavens';
 import PAN_INDIA_OPEN_DATA from '../data/panIndiaOpenData.json';
+import { fetchMapplsNearbySafeHavens } from './mapplsRoutingService';
 
 interface OsmElement {
   id: number;
@@ -167,6 +168,7 @@ function normalizeOsmNodeToSafeHaven(node: OsmElement): SafeHaven | null {
     address,
     timing,
     hoursConfidence,
+    source: 'overpass',
     is24x7,
     contact,
     trustScore,
@@ -175,8 +177,108 @@ function normalizeOsmNodeToSafeHaven(node: OsmElement): SafeHaven | null {
   };
 }
 
+function normalizeHavenName(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isDuplicateHaven(a: SafeHaven, b: SafeHaven): boolean {
+  if (a.coordinates && b.coordinates) {
+    const dist = getDistanceMeters(a.coordinates, b.coordinates);
+    if (dist <= 50) return true;
+    const normA = normalizeHavenName(a.name);
+    const normB = normalizeHavenName(b.name);
+    const nameMatch =
+      normA === normB ||
+      (normA.length >= 10 && normB.includes(normA.slice(0, 12))) ||
+      (normB.length >= 10 && normA.includes(normB.slice(0, 12)));
+    if (dist < 250 && nameMatch) return true;
+  } else {
+    // When one entry has no lat/lng (e.g. Mappls static-key Nearby eLoc-only), deduplicate strictly by name + type
+    const normA = normalizeHavenName(a.name);
+    const normB = normalizeHavenName(b.name);
+    if (normA && normB && (normA === normB || (normA.length >= 12 && normB.includes(normA)) || (normB.length >= 12 && normA.includes(normB)))) {
+      return a.type === b.type;
+    }
+  }
+  return false;
+}
+
+function normalizeMapplsHaven(raw: {
+  id: string;
+  eLoc?: string;
+  name: string;
+  type: string;
+  coordinates: [number, number] | null;
+  address: string;
+  distanceMeters?: number;
+  timing?: string;
+  hoursConfidence?: 'verified_24_7' | 'likely' | 'unknown';
+  is24x7?: boolean;
+  verifiedBy?: string;
+}): SafeHaven | null {
+  if (!raw?.name) return null;
+  const validType: SafeHavenType =
+    raw.type === 'police'
+      ? 'police'
+      : raw.type === 'hospital'
+        ? 'hospital'
+        : raw.type === 'pharmacy'
+          ? 'pharmacy'
+          : raw.type === 'supermart_247'
+            ? 'supermart_247'
+            : 'commercial_refuge';
+
+  // Never fabricate coordinates: preserve null if Mappls did not return lat/lng
+  const coords: [number, number] | null =
+    Array.isArray(raw.coordinates) &&
+    raw.coordinates.length === 2 &&
+    Number.isFinite(raw.coordinates[0]) &&
+    Number.isFinite(raw.coordinates[1])
+      ? [Number(raw.coordinates[0].toFixed(5)), Number(raw.coordinates[1].toFixed(5))]
+      : null;
+
+  // Never claim verified_24_7 from Mappls Nearby alone (no opening_hours returned)
+  const hoursConfidence: 'likely' | 'unknown' =
+    validType === 'police' || validType === 'hospital' ? 'likely' : 'unknown';
+  const timing =
+    hoursConfidence === 'likely'
+      ? 'Hours unverified by Mappls (likely open)'
+      : 'Operating hours unknown';
+
+  return {
+    id: raw.id || `mappls_${raw.eLoc || normalizeHavenName(raw.name)}`,
+    eLoc: raw.eLoc,
+    name: raw.name,
+    type: validType,
+    coordinates: coords,
+    address: raw.address || 'India',
+    distanceMeters: typeof raw.distanceMeters === 'number' ? Math.round(raw.distanceMeters) : undefined,
+    timing,
+    hoursConfidence,
+    is24x7: false,
+    source: 'mappls',
+    trustScore: hoursConfidence === 'likely' ? 76 : 64,
+    verifiedBy: 'Mappls (MapmyIndia) Nearby',
+    facilities: raw.eLoc ? [`Mappls eLoc: ${raw.eLoc}`] : ['Mappls Nearby POI'],
+  };
+}
+
+function dedupeHavens(primary: SafeHaven[], secondary: SafeHaven[]): SafeHaven[] {
+  const merged: SafeHaven[] = [...primary];
+  for (const item of secondary) {
+    if (!merged.some(existing => isDuplicateHaven(existing, item))) {
+      merged.push(item);
+    }
+  }
+  return merged;
+}
+
 /**
- * Merges live OSM havens with verified curated seed havens (deduplicating by coordinate proximity < 80m).
+ * Merges live OSM havens with verified curated seed havens (deduplicating by coordinate proximity <= 50m / name).
  * Never synthesizes fake havens or emits unverified placeholders.
  */
 function mergeWithCuratedHavens(liveHavens: SafeHaven[], center?: [number, number]): SafeHaven[] {
@@ -196,33 +298,22 @@ function mergeWithCuratedHavens(liveHavens: SafeHaven[], center?: [number, numbe
       address: p.address,
       timing: p.timing || 'Operating hours unknown',
       hoursConfidence: (p.hoursConfidence || 'unknown') as 'verified_24_7' | 'likely' | 'unknown',
+      source: 'curated' as const,
       is24x7: p.hoursConfidence === 'verified_24_7',
       trustScore: p.trustScore || 75,
       verifiedBy: 'PMBJP Registry'
     }));
 
+  const curatedPune: SafeHaven[] = isNearPune
+    ? PUNE_SAFE_HAVENS.map(h => ({ ...h, source: 'curated' as const }))
+    : [];
+
   const basePool: SafeHaven[] = [
-    ...(isNearPune ? PUNE_SAFE_HAVENS : []),
+    ...curatedPune,
     ...verifiedPmbjpHavens
   ];
 
-  // Start with live havens as highest priority
-  const merged: SafeHaven[] = [...liveHavens];
-
-  for (const base of basePool) {
-    const isDuplicate = merged.some(existing => {
-      const dist = getDistanceMeters(existing.coordinates, base.coordinates);
-      const nameMatch = existing.name.toLowerCase().includes(base.name.toLowerCase().slice(0, 10)) ||
-                        base.name.toLowerCase().includes(existing.name.toLowerCase().slice(0, 10));
-      return dist < 80 || (dist < 300 && nameMatch);
-    });
-
-    if (!isDuplicate) {
-      merged.push(base);
-    }
-  }
-
-  return merged;
+  return dedupeHavens(liveHavens, basePool);
 }
 
 /**
@@ -251,26 +342,60 @@ export async function fetchLiveSafeHavens(
   }
 
   const requestPromise = (async (): Promise<SafeHaven[]> => {
-    // 1. Primary: Backend Geofabrik/SQLite Spatial Store (/api/safe-havens) — avoids public Overpass 429 storms
+    // 1. Primary: Query Backend Spatial Store (/api/safe-havens) AND Mappls Nearby (police/hospital/pharmacy) concurrently
     const apiBase = (import.meta as any).env?.VITE_API_BASE_URL || 'http://127.0.0.1:8000';
-    try {
-      const ctrl = new AbortController();
-      const tid = setTimeout(() => ctrl.abort(), 3000);
-      const backendRes = await fetch(
-        `${apiBase}/api/safe-havens?lat=${center[0].toFixed(5)}&lon=${center[1].toFixed(5)}&radius_meters=${radiusMeters}`,
-        { signal: ctrl.signal, headers: { Accept: 'application/json' } }
-      );
-      clearTimeout(tid);
-      if (backendRes.ok) {
-        const bData = await backendRes.json();
-        if (Array.isArray(bData?.havens) && bData.havens.length > 0) {
-          shelterMemoryCache.set(cacheKey, { timestamp: Date.now(), havens: bData.havens });
-          notifySubscribers(bData.havens);
-          return bData.havens;
+    const mapplsRadius = Math.min(Math.max(100, radiusMeters), 10000);
+
+    const spatialStorePromise = (async (): Promise<SafeHaven[]> => {
+      try {
+        const ctrl = new AbortController();
+        const tid = setTimeout(() => ctrl.abort(), 3000);
+        const backendRes = await fetch(
+          `${apiBase}/api/safe-havens?lat=${center[0].toFixed(5)}&lon=${center[1].toFixed(5)}&radius_meters=${radiusMeters}`,
+          { signal: ctrl.signal, headers: { Accept: 'application/json' } }
+        );
+        clearTimeout(tid);
+        if (backendRes.ok) {
+          const bData = await backendRes.json();
+          if (Array.isArray(bData?.havens) && bData.havens.length > 0) {
+            return bData.havens.map((h: SafeHaven) => ({
+              ...h,
+              source: h.source || 'spatial_store',
+            }));
+          }
         }
+      } catch {
+        // Backend spatial store unreachable
       }
-    } catch {
-      // Backend offline — fall through to Overpass mirror with dedup & 429 backoff
+      return [];
+    })();
+
+    const mapplsNearbyPromise = (async (): Promise<SafeHaven[]> => {
+      try {
+        const [policeRaw, hospitalRaw, pharmacyRaw] = await Promise.all([
+          fetchMapplsNearbySafeHavens(center[0], center[1], 'police', mapplsRadius),
+          fetchMapplsNearbySafeHavens(center[0], center[1], 'hospital', mapplsRadius),
+          fetchMapplsNearbySafeHavens(center[0], center[1], 'pharmacy', mapplsRadius),
+        ]);
+        const normalized: SafeHaven[] = [];
+        for (const item of [...policeRaw, ...hospitalRaw, ...pharmacyRaw]) {
+          const h = normalizeMapplsHaven(item);
+          if (h) normalized.push(h);
+        }
+        return normalized;
+      } catch {
+        return [];
+      }
+    })();
+
+    const [spatialHavens, mapplsHavens] = await Promise.all([spatialStorePromise, mapplsNearbyPromise]);
+
+    if (spatialHavens.length > 0 || mapplsHavens.length > 0) {
+      // Spatial store first (exact OSM coords + verified opening_hours), then deduplicated Mappls POIs
+      const mergedBackend = dedupeHavens(spatialHavens, mapplsHavens);
+      shelterMemoryCache.set(cacheKey, { timestamp: Date.now(), havens: mergedBackend });
+      notifySubscribers(mergedBackend);
+      return mergedBackend;
     }
 
     // 2. Fallback: Overpass QL query around center coordinate (deduplicated + 429 backoff)

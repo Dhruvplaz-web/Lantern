@@ -36,6 +36,7 @@ export function evaluateCorridorFactors(
   for (let i = 0; i < coords.length; i += sampleStep) {
     const pt = coords[i];
     for (const h of havens) {
+      if (!h.coordinates) continue;
       const d = getDistanceMeters(pt, h.coordinates);
       if (d < minHavenDist) minHavenDist = d;
       if (d <= 450) nearbyHavenHits++;
@@ -135,6 +136,7 @@ export function getMinDistanceToHavens(coords: [number, number][]): number {
   for (let i = 0; i < coords.length; i += step) {
     const pt = coords[i];
     for (const h of havensList) {
+      if (!h.coordinates) continue;
       const d = getDistanceMeters(pt, h.coordinates);
       if (d < minD) minD = d;
       if (minD < 100) return minD;
@@ -372,6 +374,7 @@ export function findCorridorWaypoint(
     let bestScore = -Infinity;
 
     for (const h of candidateHavens) {
+      if (!h.coordinates) continue;
       const dOrigin = getDistanceMeters(origin, h.coordinates);
       const dDest = getDistanceMeters(h.coordinates, dest);
       const totalDetour = dOrigin + dDest;
@@ -416,7 +419,7 @@ export function findCorridorWaypoint(
         h.name.toLowerCase().includes('stand') ||
         h.address.toLowerCase().includes('highway');
 
-      if (!isTransit) continue;
+      if (!isTransit || !h.coordinates) continue;
 
       const dOrigin = getDistanceMeters(origin, h.coordinates);
       const dDest = getDistanceMeters(h.coordinates, dest);

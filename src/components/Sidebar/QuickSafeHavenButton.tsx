@@ -44,18 +44,27 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
     }
 
     let closest = liveHavens[0];
-    let minDistSq = Infinity;
+    let minDistMeters = Infinity;
 
     for (const h of liveHavens) {
-      const dLat = (h.coordinates[0] - currentCoordinates[0]) * 111000;
-      const dLng = (h.coordinates[1] - currentCoordinates[1]) * 105000;
-      const distSq = dLat * dLat + dLng * dLng;
+      let distMeters: number;
+      if (h.coordinates) {
+        const dLat = (h.coordinates[0] - currentCoordinates[0]) * 111000;
+        const dLng = (h.coordinates[1] - currentCoordinates[1]) * 105000;
+        distMeters = Math.sqrt(dLat * dLat + dLng * dLng);
+      } else if (typeof h.distanceMeters === 'number') {
+        distMeters = h.distanceMeters;
+      } else {
+        continue;
+      }
 
-      if (distSq < minDistSq) {
-        minDistSq = distSq;
+      if (distMeters < minDistMeters) {
+        minDistMeters = distMeters;
         closest = h;
       }
     }
+
+    const minDistSq = minDistMeters === Infinity ? Infinity : minDistMeters * minDistMeters;
 
     return {
       haven: closest,

@@ -1,0 +1,79 @@
+{
+  "police": {
+    "source": "mappls",
+    "attribution": "Powered by Mappls (MapmyIndia)",
+    "count": 2,
+    "havens": [
+      {
+        "id": "mappls_DELPOL1",
+        "eLoc": "DELPOL",
+        "name": "Connaught Place Police Station",
+        "type": "police",
+        "address": "Baba Kharak Singh Marg, Connaught Place, New Delhi",
+        "distanceMeters": 240,
+        "coordinates": [28.6302, 77.2155],
+        "timing": "Hours unverified by Mappls (likely open)",
+        "hoursConfidence": "likely",
+        "is24x7": false,
+        "source": "mappls",
+        "verifiedBy": "Mappls (MapmyIndia) Nearby"
+      },
+      {
+        "id": "mappls_BARAKH",
+        "eLoc": "BARAKH",
+        "name": "Barakhamba Road Police Station",
+        "type": "police",
+        "address": "Barakhamba Road, Connaught Place, New Delhi",
+        "distanceMeters": 610,
+        "coordinates": null,
+        "timing": "Hours unverified by Mappls (likely open)",
+        "hoursConfidence": "likely",
+        "is24x7": false,
+        "source": "mappls",
+        "verifiedBy": "Mappls (MapmyIndia) Nearby"
+      }
+    ]
+  },
+  "hospital": {
+    "source": "mappls",
+    "attribution": "Powered by Mappls (MapmyIndia)",
+    "count": 1,
+    "havens": [
+      {
+        "id": "mappls_RMLHSP",
+        "eLoc": "RMLHSP",
+        "name": "Dr Ram Manohar Lohia Hospital",
+        "type": "hospital",
+        "address": "Baba Kharak Singh Marg, New Delhi",
+        "distanceMeters": 980,
+        "coordinates": null,
+        "timing": "Hours unverified by Mappls (likely open)",
+        "hoursConfidence": "likely",
+        "is24x7": false,
+        "source": "mappls",
+        "verifiedBy": "Mappls (MapmyIndia) Nearby"
+      }
+    ]
+  },
+  "pharmacy": {
+    "source": "mappls",
+    "attribution": "Powered by Mappls (MapmyIndia)",
+    "count": 1,
+    "havens": [
+      {
+        "id": "mappls_APOLPH",
+        "eLoc": "APOLPH",
+        "name": "Apollo Pharmacy Connaught Place",
+        "type": "pharmacy",
+        "address": "Block B, Connaught Place, New Delhi",
+        "distanceMeters": 180,
+        "coordinates": null,
+        "timing": "Operating hours unknown",
+        "hoursConfidence": "unknown",
+        "is24x7": false,
+        "source": "mappls",
+        "verifiedBy": "Mappls (MapmyIndia) Nearby"
+      }
+    ]
+  }
+}

@@ -143,10 +143,13 @@ export interface SafeHaven {
   id: string;
   name: string;
   type: SafeHavenType;
-  coordinates: [number, number];
+  coordinates: [number, number] | null;
   address: string;
   timing: string;
   hoursConfidence?: 'verified_24_7' | 'likely' | 'unknown';
+  source?: 'mappls' | 'spatial_store' | 'overpass' | 'curated';
+  eLoc?: string;
+  distanceMeters?: number;
   contact?: string;
   trustScore?: number;
   verifiedBy?: string;

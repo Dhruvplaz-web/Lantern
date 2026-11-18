@@ -79,14 +79,19 @@ export const SafeSheltersModal: React.FC<Props> = ({
 
   const { havens: liveHavens, isLoading, isLiveOverpass } = useLiveShelters(currentCoordinates);
 
-  // Compute live Euclidean/Geodesic distance for every safe haven from user position AND from route corridor
+  // Compute live distance for every safe haven from user position AND from route corridor
   const havensWithDistance = useMemo(() => {
     return liveHavens.map(haven => {
-      const dLat = (haven.coordinates[0] - currentCoordinates[0]) * 111000;
-      const dLng = (haven.coordinates[1] - currentCoordinates[1]) * 105000;
-      const distanceMeters = Math.round(Math.sqrt(dLat * dLat + dLng * dLng));
+      let distanceMeters: number;
+      if (haven.coordinates) {
+        const dLat = (haven.coordinates[0] - currentCoordinates[0]) * 111000;
+        const dLng = (haven.coordinates[1] - currentCoordinates[1]) * 105000;
+        distanceMeters = Math.round(Math.sqrt(dLat * dLat + dLng * dLng));
+      } else {
+        distanceMeters = typeof haven.distanceMeters === 'number' ? haven.distanceMeters : 99999;
+      }
 
-      const routeDetourMeters = activeRoute && activeRoute.coordinates.length > 0
+      const routeDetourMeters = haven.coordinates && activeRoute && activeRoute.coordinates.length > 0
         ? getMinDistanceToRoute(haven.coordinates, activeRoute.coordinates)
         : undefined;
 
@@ -647,10 +652,11 @@ export const SafeSheltersModal: React.FC<Props> = ({
                           </a>
                         )}
 
-                        {onViewOnMap && (
+                        {onViewOnMap && haven.coordinates && (
                           <button
                             type="button"
                             onClick={() => {
+                              if (!haven.coordinates) return;
                               onViewOnMap(haven.coordinates);
                               onClose();
                             }}

@@ -376,10 +376,11 @@ export const MapCockpit: React.FC<Props> = ({
 
     layerGroup.clearLayers();
 
-    // Render top 12 nearest verified safe havens to prevent dense visual cluster pileups
-    const displayHavens = liveHavens.slice(0, 12);
+    // Render top 12 nearest verified safe havens with exact coordinates to prevent dense cluster pileups
+    const displayHavens = liveHavens.filter((h: SafeHaven) => Boolean(h.coordinates)).slice(0, 12);
 
     displayHavens.forEach((haven: SafeHaven) => {
+      if (!haven.coordinates) return;
       let iconSymbol = '🛡️';
       let iconBg = theme === 'dark' ? '#0f172a' : '#ffffff';
       let borderColor = '#3b82f6';

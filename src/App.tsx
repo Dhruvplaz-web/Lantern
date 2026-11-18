@@ -140,7 +140,7 @@ export const App: React.FC = () => {
       const landmark = PAN_INDIA_LANDMARKS.find(l => l.id === id) || PUNE_LANDMARKS.find(l => l.id === id);
       if (landmark) return landmark;
       const haven = getKnownSafeHavensSync().find(h => h.id === id) || PUNE_SAFE_HAVENS.find(h => h.id === id);
-      if (haven) {
+      if (haven && haven.coordinates) {
         return {
           id: haven.id,
           name: haven.name,
@@ -839,6 +839,7 @@ export const App: React.FC = () => {
   };
 
   const handleLockSafeHaven = (haven: SafeHaven) => {
+    if (!haven.coordinates) return;
     const havenLocation: PuneLocation = {
       id: haven.id,
       name: haven.name,
@@ -858,6 +859,7 @@ export const App: React.FC = () => {
   };
 
   const handleRerouteToPolice = (station: SafeHaven) => {
+    if (!station.coordinates) return;
     const policeLocation: PuneLocation = {
       id: station.id,
       name: `🚨 ${station.name}`,
