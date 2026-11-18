@@ -102,7 +102,8 @@ export interface RouteOption {
   divergentDistanceMeters?: number; // length of divergent stretch
   divergenceSummary?: string; // e.g. "Diverges for 1.2 km via Lighted Service Road"
   bifurcationManeuverIndex?: number; // index of the maneuver where divergence happens
-  engineSource?: 'mappls' | 'osrm' | 'nasa_blended';
+  engineSource?: 'mappls' | 'osrm' | 'nasa_blended' | 'offline_fallback';
+  isOfflineSynthetic?: boolean;
 }
 
 export interface RouteDivergenceAnalysis {

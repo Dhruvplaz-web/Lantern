@@ -80,11 +80,11 @@ export async function getOrchestratedRoutes(
 
     const fastest: RouteOption = fastestRes.status === 'fulfilled'
       ? fastestRes.value
-      : calculateFastestRoute([origin, dest], 500, profile, activeEvents);
+      : calculateFastestRoute([origin, dest], 500, profile, activeEvents, undefined, undefined, 'offline_fallback', true);
 
     const safe: RouteOption = safeRes.status === 'fulfilled'
       ? safeRes.value
-      : calculateSafestRoute([origin, dest], 550, profile, activeEvents);
+      : calculateSafestRoute([origin, dest], 550, profile, activeEvents, undefined, undefined, 'offline_fallback', true);
 
     // Phase 2: Solve SwiftSafe and Transit with knowledge of baseline geometry
     const [swiftRes, transitRes] = await Promise.allSettled([
@@ -104,48 +104,71 @@ export async function getOrchestratedRoutes(
             candidate.maneuvers
           );
         }
-        return calculateTransitRoute(safe.coordinates, safe.distanceMeters, profile, activeEvents);
+        const fallbackTransit = calculateTransitRoute(safe.coordinates, safe.distanceMeters, profile, activeEvents);
+        if (safe.isOfflineSynthetic) {
+          fallbackTransit.isOfflineSynthetic = true;
+          fallbackTransit.engineSource = 'offline_fallback';
+          fallbackTransit.tagline = 'Offline straight-line estimate only — NOT road-aligned.';
+        }
+        return fallbackTransit;
       })()
     ]);
 
     const swiftSafe: RouteOption = swiftRes.status === 'fulfilled'
       ? swiftRes.value
-      : calculateSwiftSafeRoute(safe.coordinates, safe.distanceMeters, profile, activeEvents);
+      : calculateSwiftSafeRoute(safe.coordinates, safe.distanceMeters, profile, activeEvents, undefined, undefined, 'offline_fallback', true);
 
     const transit: RouteOption = transitRes.status === 'fulfilled'
       ? transitRes.value
-      : calculateTransitRoute(safe.coordinates, safe.distanceMeters, profile, activeEvents);
+      : {
+          ...calculateTransitRoute(safe.coordinates, safe.distanceMeters, profile, activeEvents),
+          isOfflineSynthetic: true,
+          engineSource: 'offline_fallback'
+        };
 
-    // Phase 3: Topological Divergence & Identical Route Analysis
-    const divergence = analyzeRouteDivergence(safe.coordinates, fastest.coordinates, 35);
+    // Phase 3: Topological Divergence & Identical Route Analysis (ONLY on real road-snapped geometry)
+    const hasSyntheticGeometry = Boolean(safe.isOfflineSynthetic || fastest.isOfflineSynthetic);
+    let divergence = undefined;
 
-    if (divergence.isIdentical) {
-      // Annotate all options with identical status and explanation
-      const reason = divergence.sameRouteReason || 'Single Roadway Corridor: Only 1 physically viable roadway connects these points.';
-      safe.isIdenticalToOtherRoutes = true;
-      safe.sameRouteReason = reason;
-      fastest.isIdenticalToOtherRoutes = true;
-      fastest.sameRouteReason = reason;
-      swiftSafe.isIdenticalToOtherRoutes = true;
-      swiftSafe.sameRouteReason = reason;
-      transit.isIdenticalToOtherRoutes = true;
-      transit.sameRouteReason = reason;
-    } else {
-      // Mark where Safest diverges from Fastest
-      safe.isIdenticalToOtherRoutes = false;
-      safe.divergencePoint = divergence.divergencePoint;
-      safe.convergencePoint = divergence.convergencePoint;
-      safe.divergentDistanceMeters = divergence.divergentDistanceMeters;
-      safe.divergenceSummary = divergence.divergenceSummary;
+    if (!hasSyntheticGeometry) {
+      divergence = analyzeRouteDivergence(safe.coordinates, fastest.coordinates, 35);
 
-      // Also analyze SwiftSafe divergence
-      const swiftDiv = analyzeRouteDivergence(swiftSafe.coordinates, fastest.coordinates, 30);
-      if (!swiftDiv.isIdentical) {
-        swiftSafe.isIdenticalToOtherRoutes = false;
-        swiftSafe.divergencePoint = swiftDiv.divergencePoint;
-        swiftSafe.convergencePoint = swiftDiv.convergencePoint;
-        swiftSafe.divergentDistanceMeters = swiftDiv.divergentDistanceMeters;
-        swiftSafe.divergenceSummary = swiftDiv.divergenceSummary;
+      if (divergence.isIdentical) {
+        const reason = divergence.sameRouteReason || 'Single Roadway Corridor: Only 1 physically viable roadway connects these points.';
+        safe.isIdenticalToOtherRoutes = true;
+        safe.sameRouteReason = reason;
+        fastest.isIdenticalToOtherRoutes = true;
+        fastest.sameRouteReason = reason;
+        if (!swiftSafe.isOfflineSynthetic) {
+          const swiftDiv = analyzeRouteDivergence(swiftSafe.coordinates, fastest.coordinates, 35);
+          if (swiftDiv.isIdentical) {
+            swiftSafe.isIdenticalToOtherRoutes = true;
+            swiftSafe.sameRouteReason = reason;
+          } else {
+            swiftSafe.isIdenticalToOtherRoutes = false;
+            swiftSafe.divergencePoint = swiftDiv.divergencePoint;
+            swiftSafe.convergencePoint = swiftDiv.convergencePoint;
+            swiftSafe.divergentDistanceMeters = swiftDiv.divergentDistanceMeters;
+            swiftSafe.divergenceSummary = swiftDiv.divergenceSummary;
+          }
+        }
+      } else {
+        safe.isIdenticalToOtherRoutes = false;
+        safe.divergencePoint = divergence.divergencePoint;
+        safe.convergencePoint = divergence.convergencePoint;
+        safe.divergentDistanceMeters = divergence.divergentDistanceMeters;
+        safe.divergenceSummary = divergence.divergenceSummary;
+
+        if (!swiftSafe.isOfflineSynthetic) {
+          const swiftDiv = analyzeRouteDivergence(swiftSafe.coordinates, fastest.coordinates, 30);
+          if (!swiftDiv.isIdentical) {
+            swiftSafe.isIdenticalToOtherRoutes = false;
+            swiftSafe.divergencePoint = swiftDiv.divergencePoint;
+            swiftSafe.convergencePoint = swiftDiv.convergencePoint;
+            swiftSafe.divergentDistanceMeters = swiftDiv.divergentDistanceMeters;
+            swiftSafe.divergenceSummary = swiftDiv.divergenceSummary;
+          }
+        }
       }
     }
 
@@ -158,52 +181,61 @@ export async function getOrchestratedRoutes(
       divergenceAnalysis: divergence
     };
 
-    cacheRouteCollection(cacheKey, collection);
+    if (!hasSyntheticGeometry) {
+      cacheRouteCollection(cacheKey, collection);
+    }
     return collection;
   } catch (err) {
-    // Phase 4: Offline fallback with in-browser topological safety
+    // Phase 4: Offline fallback — explicitly flagged as synthetic, never emit fake divergence/identical claims
     const fallback = calculatePuneRoutes(0.8, activeEvents, origin, dest, profile);
 
     const safeFallback = calculateSafestRoute(
       fallback.safe.coordinates,
       fallback.safe.distanceMeters,
       profile,
-      activeEvents
+      activeEvents,
+      undefined,
+      undefined,
+      'offline_fallback',
+      true
     );
 
     const swiftSafeFallback = calculateSwiftSafeRoute(
       fallback.balanced.coordinates,
       fallback.balanced.distanceMeters,
       profile,
-      activeEvents
+      activeEvents,
+      undefined,
+      undefined,
+      'offline_fallback',
+      true
     );
 
     const fastestFallback = calculateFastestRoute(
       fallback.fastest.coordinates,
       fallback.fastest.distanceMeters,
       profile,
-      activeEvents
+      activeEvents,
+      undefined,
+      undefined,
+      'offline_fallback',
+      true
     );
 
-    const transitFallback = calculateTransitRoute(
-      fallback.balanced.coordinates,
-      fallback.balanced.distanceMeters,
-      profile,
-      activeEvents
-    );
+    const transitFallback: RouteOption = {
+      ...calculateTransitRoute(fallback.balanced.coordinates, fallback.balanced.distanceMeters, profile, activeEvents),
+      isOfflineSynthetic: true,
+      engineSource: 'offline_fallback',
+      tagline: 'Offline straight-line estimate only — live road routing unavailable.'
+    };
 
-    const divergence = analyzeRouteDivergence(safeFallback.coordinates, fastestFallback.coordinates, 35);
-
-    const fallbackCollection: RouteCollection = {
+    return {
       safe: safeFallback,
       swiftSafe: swiftSafeFallback,
       fastest: fastestFallback,
       transit: transitFallback,
       balanced: swiftSafeFallback,
-      divergenceAnalysis: divergence
+      divergenceAnalysis: undefined
     };
-
-    cacheRouteCollection(cacheKey, fallbackCollection);
-    return fallbackCollection;
   }
 }
