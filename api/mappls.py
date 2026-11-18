@@ -8,13 +8,15 @@ Mappls (MapmyIndia) Server-Side Auth & Proxy Router
 
 from __future__ import annotations
 
+import asyncio
+from collections import OrderedDict
 import datetime
 import math
 import os
 import re
 import time
 import urllib.parse
-from typing import Any, Dict, List, Literal, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Literal, Optional, Tuple
 
 import httpx
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -46,6 +48,10 @@ MAX_RESPONSE_BYTES = 2 * 1024 * 1024  # 2 MB cap
 PER_IP_WINDOW_SEC = 60.0
 PER_IP_MAX_REQUESTS = 30
 STATUS_CACHE_TTL_SEC = 60.0
+ROUTE_CACHE_TTL_SEC = 90.0
+NEARBY_CACHE_TTL_SEC = 120.0
+AUTOSUGGEST_CACHE_TTL_SEC = 90.0
+MAX_RAM_CACHE_ENTRIES = 256
 
 CATEGORY_KEYWORDS = {
     "police": "police",
@@ -57,13 +63,15 @@ CATEGORY_KEYWORDS = {
 
 _ELOC_RE = re.compile(r"^[A-Za-z0-9]{6}$")
 
-# Runtime in-memory state (never persisted to disk; ToS-safe)
+# Runtime in-memory state (strictly RAM-only, never persisted to disk; ToS-safe)
 _ip_hits: Dict[str, List[float]] = {}
 _quota_day: str = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
 _quota_used: int = 0
 _oauth_token: Optional[str] = None
 _oauth_expires_at: float = 0.0
 _status_cache: Optional[Dict[str, Any]] = None
+_ram_cache: "OrderedDict[str, Tuple[float, Dict[str, Any]]]" = OrderedDict()
+_inflight_tasks: Dict[str, asyncio.Task] = {}
 
 
 def reset_state_for_tests() -> None:
@@ -74,6 +82,57 @@ def reset_state_for_tests() -> None:
     _oauth_token = None
     _oauth_expires_at = 0.0
     _status_cache = None
+    _ram_cache.clear()
+    _inflight_tasks.clear()
+
+
+def _cache_key_locations(clean_locs: str) -> str:
+    parts = []
+    for p in clean_locs.split(";"):
+        if _ELOC_RE.match(p):
+            parts.append(p.upper())
+        else:
+            lon_s, lat_s = p.split(",")
+            parts.append(f"{float(lon_s):.4f},{float(lat_s):.4f}")
+    return ";".join(parts)
+
+
+async def _cached_or_dedup(
+    cache_key: str,
+    ttl_sec: float,
+    fetcher: Callable[[], Awaitable[Dict[str, Any]]],
+) -> Dict[str, Any]:
+    """
+    ToS-safe RAM-only short-TTL cache + in-flight request coalescing.
+    - Identical concurrent requests share a single upstream asyncio.Task (1 upstream call).
+    - Subsequent sequential requests within ttl_sec hit RAM cache (0 upstream calls, 0 quota).
+    - Never persisted to disk or database.
+    """
+    now = time.time()
+    cached = _ram_cache.get(cache_key)
+    if cached is not None:
+        ts, payload = cached
+        if (now - ts) < ttl_sec:
+            _ram_cache.move_to_end(cache_key)
+            return payload
+        _ram_cache.pop(cache_key, None)
+
+    existing = _inflight_tasks.get(cache_key)
+    if existing is not None and not existing.done():
+        return await asyncio.shield(existing)
+
+    task: asyncio.Task = asyncio.create_task(fetcher())
+    _inflight_tasks[cache_key] = task
+    try:
+        result = await asyncio.shield(task)
+        _ram_cache[cache_key] = (time.time(), result)
+        _ram_cache.move_to_end(cache_key)
+        while len(_ram_cache) > MAX_RAM_CACHE_ENTRIES:
+            _ram_cache.popitem(last=False)
+        return result
+    finally:
+        if _inflight_tasks.get(cache_key) is task:
+            _inflight_tasks.pop(cache_key, None)
 
 
 def _set_quota_used_for_tests(count: int) -> None:
@@ -302,7 +361,13 @@ async def mappls_status() -> Dict[str, Any]:
     cutoff = _daily_quota_cutoff()
 
     if _status_cache and (now - _status_cache["checked_at"]) < STATUS_CACHE_TTL_SEC:
-        return {**_status_cache, "quota_used_estimate": _quota_used, "quota_daily_limit": limit, "quota_cutoff": cutoff}
+        return {
+            **_status_cache,
+            "quota_used_estimate": _quota_used,
+            "quota_daily_limit": limit,
+            "quota_cutoff": cutoff,
+            "cache_entries": len(_ram_cache),
+        }
 
     mode, cred_a, _ = _get_credentials_mode()
     if not mode or not cred_a:
@@ -362,55 +427,60 @@ async def mappls_route(
     resource: Literal["route_adv", "route_eta"] = Query("route_adv"),
     alternatives: bool = Query(True),
 ) -> Dict[str, Any]:
-    """Proxies Mappls route_adv / route_eta with GeoJSON geometry decoding ([lon,lat] -> [lat,lng])."""
+    """Proxies Mappls route_adv / route_eta with GeoJSON decoding, RAM-only short TTL cache, and in-flight dedup."""
     _check_per_ip_rate_limit(request)
     clean_locs = _validate_locations_param(locations)
-    url = f"{MAPPLS_ROUTE_BASE}/{resource}/{profile}/{clean_locs}"
-    data = await _mappls_get_json(
-        url,
-        {
-            "steps": "true",
-            "geometries": "geojson",
-            "overview": "full",
-            "alternatives": "true" if alternatives else "false",
-        },
-    )
+    cache_key = f"route:{resource}:{profile}:{int(alternatives)}:{_cache_key_locations(clean_locs)}"
 
-    raw_routes = data.get("routes") or []
-    if not raw_routes:
-        raise HTTPException(status_code=502, detail="MAPPLS_NO_ROUTE_RETURNED: Upstream returned zero routes.")
+    async def _fetch_route() -> Dict[str, Any]:
+        url = f"{MAPPLS_ROUTE_BASE}/{resource}/{profile}/{clean_locs}"
+        data = await _mappls_get_json(
+            url,
+            {
+                "steps": "true",
+                "geometries": "geojson",
+                "overview": "full",
+                "alternatives": "true" if alternatives else "false",
+            },
+        )
 
-    normalized: List[Dict[str, Any]] = []
-    for r in raw_routes:
-        geom = r.get("geometry") or {}
-        raw_coords = geom.get("coordinates") if isinstance(geom, dict) else None
-        if not isinstance(raw_coords, list) or len(raw_coords) < 2:
-            continue
-        # Mappls GeoJSON coordinates are [lon, lat]; convert strictly to [lat, lng]
-        coords_lat_lng = [[round(float(c[1]), 5), round(float(c[0]), 5)] for c in raw_coords if len(c) >= 2]
-        if len(coords_lat_lng) < 2:
-            continue
-        normalized.append({
-            "coordinates": coords_lat_lng,
-            "distanceMeters": round(float(r.get("distance") or 0)),
-            "durationMinutes": max(1, round(float(r.get("duration") or 60) / 60.0)),
-            "maneuvers": _parse_mappls_steps(r),
+        raw_routes = data.get("routes") or []
+        if not raw_routes:
+            raise HTTPException(status_code=502, detail="MAPPLS_NO_ROUTE_RETURNED: Upstream returned zero routes.")
+
+        normalized: List[Dict[str, Any]] = []
+        for r in raw_routes:
+            geom = r.get("geometry") or {}
+            raw_coords = geom.get("coordinates") if isinstance(geom, dict) else None
+            if not isinstance(raw_coords, list) or len(raw_coords) < 2:
+                continue
+            # Mappls GeoJSON coordinates are [lon, lat]; convert strictly to [lat, lng]
+            coords_lat_lng = [[round(float(c[1]), 5), round(float(c[0]), 5)] for c in raw_coords if len(c) >= 2]
+            if len(coords_lat_lng) < 2:
+                continue
+            normalized.append({
+                "coordinates": coords_lat_lng,
+                "distanceMeters": round(float(r.get("distance") or 0)),
+                "durationMinutes": max(1, round(float(r.get("duration") or 60) / 60.0)),
+                "maneuvers": _parse_mappls_steps(r),
+                "source": "mappls",
+            })
+
+        if not normalized:
+            raise HTTPException(status_code=502, detail="MAPPLS_INVALID_GEOMETRY: Could not decode GeoJSON route coordinates.")
+
+        primary = normalized[0]
+        return {
             "source": "mappls",
-        })
+            "attribution": "Powered by Mappls (MapmyIndia)",
+            "coordinates": primary["coordinates"],
+            "distanceMeters": primary["distanceMeters"],
+            "durationMinutes": primary["durationMinutes"],
+            "maneuvers": primary["maneuvers"],
+            "routes": normalized,
+        }
 
-    if not normalized:
-        raise HTTPException(status_code=502, detail="MAPPLS_INVALID_GEOMETRY: Could not decode GeoJSON route coordinates.")
-
-    primary = normalized[0]
-    return {
-        "source": "mappls",
-        "attribution": "Powered by Mappls (MapmyIndia)",
-        "coordinates": primary["coordinates"],
-        "distanceMeters": primary["distanceMeters"],
-        "durationMinutes": primary["durationMinutes"],
-        "maneuvers": primary["maneuvers"],
-        "routes": normalized,
-    }
+    return await _cached_or_dedup(cache_key, ROUTE_CACHE_TTL_SEC, _fetch_route)
 
 
 @router.get("/nearby")
@@ -432,74 +502,79 @@ async def mappls_nearby(
         raise HTTPException(status_code=422, detail="lat and lon must be finite numbers.")
 
     keywords = CATEGORY_KEYWORDS[category]
-    data = await _mappls_get_json(
-        f"{MAPPLS_SEARCH_BASE}/places/nearby/json",
-        {
-            "keywords": keywords,
-            "refLocation": f"{lat:.5f},{lon:.5f}",
-            "radius": str(radius),
-        },
-    )
+    cache_key = f"nearby:{category}:{round(radius, -2)}:{lat:.4f},{lon:.4f}"
 
-    locs = data.get("suggestedLocations")
-    if not isinstance(locs, list):
-        raise HTTPException(status_code=502, detail="MAPPLS_INVALID_NEARBY_PAYLOAD: Missing suggestedLocations.")
+    async def _fetch_nearby() -> Dict[str, Any]:
+        data = await _mappls_get_json(
+            f"{MAPPLS_SEARCH_BASE}/places/nearby/json",
+            {
+                "keywords": keywords,
+                "refLocation": f"{lat:.5f},{lon:.5f}",
+                "radius": str(radius),
+            },
+        )
 
-    havens: List[Dict[str, Any]] = []
-    for item in locs:
-        eloc = item.get("eLoc")
-        name = (item.get("placeName") or "").strip()
-        if not name or not eloc:
-            continue
+        locs = data.get("suggestedLocations")
+        if not isinstance(locs, list):
+            raise HTTPException(status_code=502, detail="MAPPLS_INVALID_NEARBY_PAYLOAD: Missing suggestedLocations.")
 
-        kws = [str(k).upper() for k in (item.get("keywords") or [])]
-        low_name = name.lower()
-        if category == "police" or any(k.startswith("POL") for k in kws) or "police" in low_name:
-            h_type = "police"
-        elif category == "hospital" or any(k.startswith("HSP") or k.startswith("MED") for k in kws) or "hospital" in low_name:
-            h_type = "hospital"
-        elif category == "pharmacy" or "pharm" in low_name or "chemist" in low_name or "medical" in low_name:
-            h_type = "pharmacy"
-        else:
-            h_type = "supermart_247" if category == "fuel" else "commercial_refuge"
+        havens: List[Dict[str, Any]] = []
+        for item in locs:
+            eloc = item.get("eLoc")
+            name = (item.get("placeName") or "").strip()
+            if not name or not eloc:
+                continue
 
-        # Coordinates ONLY if Mappls upstream actually supplied finite India coordinates
-        raw_lat = item.get("latitude")
-        raw_lon = item.get("longitude")
-        coords: Optional[List[float]] = None
-        if raw_lat is not None and raw_lon is not None:
-            try:
-                f_lat, f_lon = float(raw_lat), float(raw_lon)
-                if math.isfinite(f_lat) and math.isfinite(f_lon) and 6.0 <= f_lat <= 38.0 and 68.0 <= f_lon <= 98.0:
-                    coords = [round(f_lat, 5), round(f_lon, 5)]
-            except (TypeError, ValueError):
-                coords = None
+            kws = [str(k).upper() for k in (item.get("keywords") or [])]
+            low_name = name.lower()
+            if category == "police" or any(k.startswith("POL") for k in kws) or "police" in low_name:
+                h_type = "police"
+            elif category == "hospital" or any(k.startswith("HSP") or k.startswith("MED") for k in kws) or "hospital" in low_name:
+                h_type = "hospital"
+            elif category == "pharmacy" or "pharm" in low_name or "chemist" in low_name or "medical" in low_name:
+                h_type = "pharmacy"
+            else:
+                h_type = "supermart_247" if category == "fuel" else "commercial_refuge"
 
-        # Never set verified_24_7 from Mappls Nearby alone
-        hours_confidence = "likely" if h_type in ("police", "hospital") else "unknown"
-        timing = "Hours unverified by Mappls (likely open)" if hours_confidence == "likely" else "Operating hours unknown"
+            # Coordinates ONLY if Mappls upstream actually supplied finite India coordinates
+            raw_lat = item.get("latitude")
+            raw_lon = item.get("longitude")
+            coords: Optional[List[float]] = None
+            if raw_lat is not None and raw_lon is not None:
+                try:
+                    f_lat, f_lon = float(raw_lat), float(raw_lon)
+                    if math.isfinite(f_lat) and math.isfinite(f_lon) and 6.0 <= f_lat <= 38.0 and 68.0 <= f_lon <= 98.0:
+                        coords = [round(f_lat, 5), round(f_lon, 5)]
+                except (TypeError, ValueError):
+                    coords = None
 
-        havens.append({
-            "id": f"mappls_{eloc}",
-            "eLoc": eloc,
-            "name": name,
-            "type": h_type,
-            "address": (item.get("placeAddress") or "").strip() or "India",
-            "distanceMeters": round(float(item.get("distance") or 0)),
-            "coordinates": coords,
-            "timing": timing,
-            "hoursConfidence": hours_confidence,
-            "is24x7": False,
+            # Never set verified_24_7 from Mappls Nearby alone
+            hours_confidence = "likely" if h_type in ("police", "hospital") else "unknown"
+            timing = "Hours unverified by Mappls (likely open)" if hours_confidence == "likely" else "Operating hours unknown"
+
+            havens.append({
+                "id": f"mappls_{eloc}",
+                "eLoc": eloc,
+                "name": name,
+                "type": h_type,
+                "address": (item.get("placeAddress") or "").strip() or "India",
+                "distanceMeters": round(float(item.get("distance") or 0)),
+                "coordinates": coords,
+                "timing": timing,
+                "hoursConfidence": hours_confidence,
+                "is24x7": False,
+                "source": "mappls",
+                "verifiedBy": "Mappls (MapmyIndia) Nearby",
+            })
+
+        return {
             "source": "mappls",
-            "verifiedBy": "Mappls (MapmyIndia) Nearby",
-        })
+            "attribution": "Powered by Mappls (MapmyIndia)",
+            "count": len(havens),
+            "havens": havens,
+        }
 
-    return {
-        "source": "mappls",
-        "attribution": "Powered by Mappls (MapmyIndia)",
-        "count": len(havens),
-        "havens": havens,
-    }
+    return await _cached_or_dedup(cache_key, NEARBY_CACHE_TTL_SEC, _fetch_nearby)
 
 
 @router.get("/autosuggest")
@@ -509,45 +584,53 @@ async def mappls_autosuggest(
     lat: Optional[float] = Query(None, ge=6.0, le=38.0, allow_inf_nan=False),
     lon: Optional[float] = Query(None, ge=68.0, le=98.0, allow_inf_nan=False),
 ) -> Dict[str, Any]:
-    """Proxies Mappls India Autosuggest."""
+    """Proxies Mappls India Autosuggest with RAM-only short TTL cache and in-flight dedup."""
     _check_per_ip_rate_limit(request)
-    params: Dict[str, str] = {"query": query.strip()}
+    clean_q = query.strip()
+    params: Dict[str, str] = {"query": clean_q}
+    loc_bucket = "none"
     if lat is not None and lon is not None:
         if not (math.isfinite(lat) and math.isfinite(lon)):
             raise HTTPException(status_code=422, detail="lat and lon must be finite numbers.")
         params["location"] = f"{lat:.5f},{lon:.5f}"
+        loc_bucket = f"{lat:.2f},{lon:.2f}"
 
-    data = await _mappls_get_json(f"{MAPPLS_SEARCH_BASE}/places/autosuggest/json", params)
-    locs = data.get("suggestedLocations")
-    if not isinstance(locs, list):
-        raise HTTPException(status_code=502, detail="MAPPLS_INVALID_AUTOSUGGEST_PAYLOAD: Missing suggestedLocations.")
+    cache_key = f"autosuggest:{clean_q.lower()}:{loc_bucket}"
 
-    suggestions: List[Dict[str, Any]] = []
-    for item in locs[:10]:
-        eloc = item.get("eLoc")
-        name = (item.get("placeName") or "").strip()
-        if not name or not eloc:
-            continue
-        coords = None
-        if item.get("latitude") is not None and item.get("longitude") is not None:
-            try:
-                f_lat, f_lon = float(item["latitude"]), float(item["longitude"])
-                if math.isfinite(f_lat) and math.isfinite(f_lon) and 6.0 <= f_lat <= 38.0 and 68.0 <= f_lon <= 98.0:
-                    coords = [round(f_lat, 5), round(f_lon, 5)]
-            except (TypeError, ValueError):
-                coords = None
-        suggestions.append({
-            "id": f"mappls_{eloc}",
-            "eLoc": eloc,
-            "name": name,
-            "subtitle": (item.get("placeAddress") or "").strip() or "India",
-            "coordinates": coords,
+    async def _fetch_autosuggest() -> Dict[str, Any]:
+        data = await _mappls_get_json(f"{MAPPLS_SEARCH_BASE}/places/autosuggest/json", params)
+        locs = data.get("suggestedLocations")
+        if not isinstance(locs, list):
+            raise HTTPException(status_code=502, detail="MAPPLS_INVALID_AUTOSUGGEST_PAYLOAD: Missing suggestedLocations.")
+
+        suggestions: List[Dict[str, Any]] = []
+        for item in locs[:10]:
+            eloc = item.get("eLoc")
+            name = (item.get("placeName") or "").strip()
+            if not name or not eloc:
+                continue
+            coords = None
+            if item.get("latitude") is not None and item.get("longitude") is not None:
+                try:
+                    f_lat, f_lon = float(item["latitude"]), float(item["longitude"])
+                    if math.isfinite(f_lat) and math.isfinite(f_lon) and 6.0 <= f_lat <= 38.0 and 68.0 <= f_lon <= 98.0:
+                        coords = [round(f_lat, 5), round(f_lon, 5)]
+                except (TypeError, ValueError):
+                    coords = None
+            suggestions.append({
+                "id": f"mappls_{eloc}",
+                "eLoc": eloc,
+                "name": name,
+                "subtitle": (item.get("placeAddress") or "").strip() or "India",
+                "coordinates": coords,
+                "source": "mappls",
+            })
+
+        return {
             "source": "mappls",
-        })
+            "attribution": "Powered by Mappls (MapmyIndia)",
+            "count": len(suggestions),
+            "suggestions": suggestions,
+        }
 
-    return {
-        "source": "mappls",
-        "attribution": "Powered by Mappls (MapmyIndia)",
-        "count": len(suggestions),
-        "suggestions": suggestions,
-    }
+    return await _cached_or_dedup(cache_key, AUTOSUGGEST_CACHE_TTL_SEC, _fetch_autosuggest)
