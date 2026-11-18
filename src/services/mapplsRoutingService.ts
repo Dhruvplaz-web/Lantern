@@ -159,3 +159,48 @@ export async function fetchMapplsNearbySafeHavens(
     return [];
   }
 }
+
+export interface MapplsAutosuggestItem {
+  id: string;
+  eLoc: string;
+  name: string;
+  subtitle: string;
+  coordinates: [number, number] | null;
+  source: 'mappls';
+}
+
+/**
+ * Queries backend Mappls autosuggest proxy (/api/mappls/autosuggest). Returns [] if unavailable.
+ */
+export async function fetchMapplsAutosuggest(
+  query: string,
+  userCoords?: [number, number]
+): Promise<MapplsAutosuggestItem[]> {
+  const cleaned = query.trim();
+  if (cleaned.length < 2) return [];
+  const params = new URLSearchParams({ query: cleaned.slice(0, 120) });
+  if (
+    userCoords &&
+    Number.isFinite(userCoords[0]) &&
+    Number.isFinite(userCoords[1]) &&
+    userCoords[0] >= 6.0 &&
+    userCoords[0] <= 38.0 &&
+    userCoords[1] >= 68.0 &&
+    userCoords[1] <= 98.0
+  ) {
+    params.set('lat', userCoords[0].toFixed(5));
+    params.set('lon', userCoords[1].toFixed(5));
+  }
+  const url = `${API_BASE}/api/mappls/autosuggest?${params.toString()}`;
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 4000);
+    const res = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } });
+    clearTimeout(timeoutId);
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data?.suggestions) ? data.suggestions : [];
+  } catch {
+    return [];
+  }
+}

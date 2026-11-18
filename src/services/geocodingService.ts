@@ -1,3 +1,5 @@
+import { fetchMapplsAutosuggest } from './mapplsRoutingService';
+
 export const INDIA_BBOX = {
   minLng: 68.0,
   minLat: 6.5,
@@ -34,6 +36,8 @@ export interface PuneLocation {
   coordinates: [number, number]; // [lat, lng]
   category: 'college' | 'transit' | 'it_hub' | 'landmark' | 'residential' | 'statewide' | 'district_hq';
   region?: MaharashtraRegion;
+  eLoc?: string;
+  source?: 'mappls' | 'photon' | 'nominatim' | 'curated';
 }
 
 export type StatewideLocation = PuneLocation;
@@ -903,7 +907,91 @@ export async function searchPuneLocations(
     return localMatches.slice(0, 8);
   }
 
-  // 2. Pan-India Live Search via Photon API (Fast, Free, Localized around user position)
+  const isForeignAddress = (text: string): boolean =>
+    /\b(pakistan|lahore|karachi|islamabad|nepal|kathmandu|bangladesh|dhaka|sri lanka|colombo|bhutan|myanmar|china|united kingdom|london)\b/i.test(text);
+
+  const resolveIndiaCoordsViaPhoton = async (textQuery: string): Promise<[number, number] | null> => {
+    try {
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), 2500);
+      const bLat = userCoords && isWithinIndia(userCoords) ? userCoords[0] : 20.5937;
+      const bLon = userCoords && isWithinIndia(userCoords) ? userCoords[1] : 78.9629;
+      const pUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(textQuery)}&limit=5&lang=en&lat=${bLat}&lon=${bLon}&bbox=68,6.5,97.5,37.5`;
+      const r = await fetch(pUrl, { signal: ctrl.signal, headers: { Accept: 'application/json' } });
+      clearTimeout(tid);
+      if (!r.ok) return null;
+      const d = await r.json();
+      const feats = Array.isArray(d?.features) ? d.features : [];
+      for (const f of feats) {
+        const raw = f?.geometry?.coordinates;
+        if (!Array.isArray(raw) || raw.length < 2) continue;
+        const c: [number, number] = [Number(Number(raw[1]).toFixed(5)), Number(Number(raw[0]).toFixed(5))];
+        if (!isWithinIndia(c)) continue;
+        const cc = String(f?.properties?.countrycode || '').toUpperCase();
+        const country = String(f?.properties?.country || '').toLowerCase();
+        if (cc && cc !== 'IN') continue;
+        if (country && !country.includes('india')) continue;
+        return c;
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  };
+
+  // 1b. Primary India-native search: Mappls Autosuggest (/api/mappls/autosuggest)
+  if (sanitized.length >= 2) {
+    try {
+      const mapplsSuggestions = await fetchMapplsAutosuggest(sanitized, userCoords);
+      const mapplsResolved: PuneLocation[] = [];
+      let photonLookupBudget = 2;
+
+      for (const s of mapplsSuggestions) {
+        if (!s.name || isForeignAddress(`${s.name} ${s.subtitle}`)) continue;
+
+        let resolvedCoords: [number, number] | null = null;
+        if (Array.isArray(s.coordinates) && s.coordinates.length === 2 && isWithinIndia(s.coordinates)) {
+          resolvedCoords = [Number(s.coordinates[0].toFixed(5)), Number(s.coordinates[1].toFixed(5))];
+        } else if (!s.coordinates) {
+          // Static-key Mappls returns eLoc + placeName + placeAddress without lat/lng:
+          // resolve cleanly against curated India landmarks or India-bounded Photon (never fabricate)
+          const lowerName = s.name.toLowerCase();
+          const localHit = PAN_INDIA_LANDMARKS.find(
+            lm => lm.name.toLowerCase().includes(lowerName) || lowerName.includes(lm.name.toLowerCase().split('(')[0].trim())
+          );
+          if (localHit && isWithinIndia(localHit.coordinates)) {
+            resolvedCoords = localHit.coordinates;
+          } else if (photonLookupBudget > 0) {
+            photonLookupBudget--;
+            resolvedCoords = await resolveIndiaCoordsViaPhoton(`${s.name}, ${s.subtitle}`);
+          }
+        }
+
+        if (resolvedCoords && isWithinIndia(resolvedCoords)) {
+          mapplsResolved.push({
+            id: s.id || `mappls_${s.eLoc}`,
+            eLoc: s.eLoc,
+            name: s.name,
+            subtitle: s.subtitle || 'India',
+            coordinates: resolvedCoords,
+            category: 'landmark',
+            region: 'all',
+            source: 'mappls'
+          });
+        }
+      }
+
+      if (mapplsResolved.length > 0) {
+        const combined = [...mapplsResolved, ...localMatches.filter(lm => !mapplsResolved.some(m => m.name.toLowerCase() === lm.name.toLowerCase()))].slice(0, 8);
+        searchMemoryCache.set(cacheKey, { timestamp: Date.now(), results: combined });
+        return combined;
+      }
+    } catch {
+      // Fall through cleanly to Photon/Nominatim
+    }
+  }
+
+  // 2. Fallback: Pan-India Live Search via Photon API (Fast, Free, Localized around user position)
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 3500);

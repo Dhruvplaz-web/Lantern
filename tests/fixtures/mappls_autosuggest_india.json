@@ -1,0 +1,70 @@
+{
+  "lal qila dilli": {
+    "source": "mappls",
+    "attribution": "Powered by Mappls (MapmyIndia)",
+    "count": 2,
+    "suggestions": [
+      {
+        "id": "mappls_REDFRT",
+        "eLoc": "REDFRT",
+        "name": "Red Fort (Lal Qila)",
+        "subtitle": "Netaji Subhash Marg, Chandni Chowk, New Delhi, Delhi",
+        "coordinates": [28.65616, 77.24102],
+        "source": "mappls"
+      },
+      {
+        "id": "mappls_BADOUT",
+        "eLoc": "BADOUT",
+        "name": "Fake Outside India Match",
+        "subtitle": "Lahore, Pakistan",
+        "coordinates": [31.5820, 74.3293],
+        "source": "mappls"
+      }
+    ]
+  },
+  "connaught place delhi": {
+    "source": "mappls",
+    "attribution": "Powered by Mappls (MapmyIndia)",
+    "count": 1,
+    "suggestions": [
+      {
+        "id": "mappls_DELCP1",
+        "eLoc": "DELCP1",
+        "name": "Connaught Place",
+        "subtitle": "Rajiv Chowk, New Delhi, Delhi 110001",
+        "coordinates": null,
+        "source": "mappls"
+      }
+    ]
+  },
+  "sg highway ahmedabad": {
+    "source": "mappls",
+    "attribution": "Powered by Mappls (MapmyIndia)",
+    "count": 1,
+    "suggestions": [
+      {
+        "id": "mappls_AHMSGH",
+        "eLoc": "AHMSGH",
+        "name": "Sarkhej Gandhinagar Highway (SG Highway)",
+        "subtitle": "Bodakdev, Ahmedabad, Gujarat",
+        "coordinates": [23.02770, 72.50740],
+        "source": "mappls"
+      }
+    ]
+  },
+  "koramangala bengaluru": {
+    "source": "mappls",
+    "attribution": "Powered by Mappls (MapmyIndia)",
+    "count": 1,
+    "suggestions": [
+      {
+        "id": "mappls_BLRKOR",
+        "eLoc": "BLRKOR",
+        "name": "Koramangala 4th Block",
+        "subtitle": "Koramangala, Bengaluru, Karnataka",
+        "coordinates": [12.93520, 77.62450],
+        "source": "mappls"
+      }
+    ]
+  }
+}
