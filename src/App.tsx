@@ -26,6 +26,7 @@ import { realtimeTelemetry, LiveTelemetryPacket } from './services/realtimeTelem
 import { PUNE_LANDMARKS, PAN_INDIA_LANDMARKS, PuneLocation, getUserCurrentLocation, reverseGeocode, watchUserLiveLocation } from './services/geocodingService';
 import { PUNE_SAFE_HAVENS } from './data/safeHavens';
 import { getKnownSafeHavensSync, fetchLiveSafeHavens } from './services/liveShelterService';
+import { fetchMapplsStatus, MapplsStatusResponse } from './services/mapplsRoutingService';
 
 // High-Performance Lazy Loading of Heavy Role & Secondary Cockpits
 const CivicAdminDashboard = React.lazy(() => import('./components/Admin/CivicAdminDashboard').then(m => ({ default: m.CivicAdminDashboard })));
@@ -326,6 +327,18 @@ export const App: React.FC = () => {
   // Preload Offline Vector Tiles and POIs into IndexedDB
   useEffect(() => {
     offlineStore.syncOfflinePack();
+  }, []);
+
+  // Check Mappls backend proxy availability once on mount (used strictly for honest UI status)
+  const [mapplsStatus, setMapplsStatus] = useState<MapplsStatusResponse | null>(null);
+  useEffect(() => {
+    let mounted = true;
+    fetchMapplsStatus().then(status => {
+      if (mounted) setMapplsStatus(status);
+    });
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   // Warm up and refresh real-time live safe havens around current location
@@ -1276,6 +1289,7 @@ export const App: React.FC = () => {
                         audioGuidance.speakSafetyCue(`Live corridor watchdog engaged for ${activeRoute.name.split('·')[0].trim()}. 50-meter safety geofence armed.`);
                       }}
                       currentLanguage={currentLanguage}
+                      mapplsStatus={mapplsStatus}
                     />
                   </ErrorBoundary>
                 </section>

@@ -4,6 +4,7 @@ import { getTranslation } from '../../services/localizationService';
 import { ShieldCheck, Bus, AlertTriangle, Building, Compass, Shield, Store, Sparkles, Car } from 'lucide-react';
 import { analyzeRouteShelters } from '../../services/corridorShelterEngine';
 import { getKnownSafeHavensSync } from '../../services/liveShelterService';
+import { MapplsStatusResponse } from '../../services/mapplsRoutingService';
 
 interface Props {
   routes: {
@@ -18,6 +19,7 @@ interface Props {
   onOpenShelters?: () => void;
   onOpenRideShield?: () => void;
   currentLanguage?: AppLanguage;
+  mapplsStatus?: MapplsStatusResponse | null;
 }
 
 export const RouteComparisonCard: React.FC<Props> = ({
@@ -27,7 +29,8 @@ export const RouteComparisonCard: React.FC<Props> = ({
   onStartNavigation,
   onOpenShelters,
   onOpenRideShield,
-  currentLanguage = 'en'
+  currentLanguage = 'en',
+  mapplsStatus = null
 }) => {
   const t = getTranslation(currentLanguage);
   const routeList = [routes.safe, routes.balanced, routes.fastest, ...(routes.transit ? [routes.transit] : [])].filter(Boolean);
@@ -123,6 +126,8 @@ export const RouteComparisonCard: React.FC<Props> = ({
   };
 
   const hasOfflineSynthetic = routeList.some(r => r.isOfflineSynthetic || r.engineSource === 'offline_fallback');
+  const anyRouteUsedMappls = routeList.some(r => r.engineSource === 'mappls');
+  const showProviderUnavailableNote = Boolean(!anyRouteUsedMappls && mapplsStatus && !mapplsStatus.available);
   const originHavensCount = useMemo(() => {
     const originCoords = routes.safe.coordinates[0];
     return originCoords ? getKnownSafeHavensSync(originCoords).length : 0;
@@ -168,25 +173,47 @@ export const RouteComparisonCard: React.FC<Props> = ({
           </div>
         </div>
       )}
-      {/* Honest Data Sources Banner */}
-      <div style={{
-        padding: '6px 10px',
-        borderRadius: '8px',
-        backgroundColor: 'rgba(15, 23, 42, 0.65)',
-        border: '1px solid rgba(255, 255, 255, 0.08)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        fontSize: '10px'
-      }}>
-        <span style={{ display: 'flex', alignItems: 'center', gap: '5px', fontWeight: 700, color: 'var(--text-primary)' }}>
-          <span>🇮🇳</span>
-          <span>Open-Data Routing Engine</span>
-        </span>
-        <span style={{ fontSize: '9px', color: 'var(--safe-emerald)', fontWeight: 800 }}>
-          OSRM · OpenStreetMap
-        </span>
-      </div>
+      {/* Honest Data Sources Banner — never claims Mappls unless a displayed route actually came from Mappls */}
+      {showProviderUnavailableNote ? (
+        <div
+          data-testid="provider-fallback-note"
+          style={{
+            padding: '6px 10px',
+            borderRadius: '8px',
+            backgroundColor: 'rgba(15, 23, 42, 0.65)',
+            border: '1px solid rgba(255, 255, 255, 0.08)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            fontSize: '10px',
+            color: 'var(--text-secondary)'
+          }}
+        >
+          <span>Indian road data provider unavailable, using OSRM</span>
+          <span style={{ fontSize: '9px', color: 'var(--haven-blue)', fontWeight: 700 }}>
+            OSRM · OpenStreetMap
+          </span>
+        </div>
+      ) : (
+        <div style={{
+          padding: '6px 10px',
+          borderRadius: '8px',
+          backgroundColor: 'rgba(15, 23, 42, 0.65)',
+          border: '1px solid rgba(255, 255, 255, 0.08)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          fontSize: '10px'
+        }}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: '5px', fontWeight: 700, color: 'var(--text-primary)' }}>
+            <span>🇮🇳</span>
+            <span>{anyRouteUsedMappls ? 'Indian Road Routing Engine' : 'Open-Data Routing Engine'}</span>
+          </span>
+          <span style={{ fontSize: '9px', color: 'var(--safe-emerald)', fontWeight: 800 }}>
+            {anyRouteUsedMappls ? 'Mappls · OpenStreetMap' : 'OSRM · OpenStreetMap'}
+          </span>
+        </div>
+      )}
 
       {routeList.map((route) => {
         const isActive = route.id === activeRouteId;
@@ -209,6 +236,8 @@ export const RouteComparisonCard: React.FC<Props> = ({
         return (
           <div
             key={route.id}
+            data-testid={`route-card-${route.id}`}
+            data-engine-source={route.engineSource || 'osrm'}
             onClick={() => onSelectRoute(route.id)}
             className={`gmaps-route-card ${isActive ? 'active' : ''}`}
             role="button"
@@ -319,6 +348,7 @@ export const RouteComparisonCard: React.FC<Props> = ({
 
               {route.engineSource && (
                 <span
+                  data-testid={`engine-pill-${route.id}`}
                   style={{
                     fontSize: '9px',
                     fontWeight: 800,
@@ -326,23 +356,41 @@ export const RouteComparisonCard: React.FC<Props> = ({
                     borderRadius: '4px',
                     backgroundColor: route.engineSource === 'offline_fallback'
                       ? 'rgba(239, 68, 68, 0.2)'
-                      : route.engineSource === 'nasa_blended'
-                        ? 'rgba(16, 185, 129, 0.12)'
-                        : 'rgba(59, 130, 246, 0.12)',
+                      : route.engineSource === 'mappls'
+                        ? 'rgba(16, 185, 129, 0.16)'
+                        : route.engineSource === 'nasa_blended'
+                          ? 'rgba(16, 185, 129, 0.12)'
+                          : 'rgba(59, 130, 246, 0.12)',
                     color: route.engineSource === 'offline_fallback'
                       ? '#f87171'
-                      : route.engineSource === 'nasa_blended'
+                      : route.engineSource === 'mappls'
                         ? 'var(--safe-emerald)'
-                        : 'var(--haven-blue)',
+                        : route.engineSource === 'nasa_blended'
+                          ? 'var(--safe-emerald)'
+                          : 'var(--haven-blue)',
                     border: '1px solid rgba(255, 255, 255, 0.1)',
                     whiteSpace: 'nowrap'
                   }}
                 >
                   {route.engineSource === 'offline_fallback'
                     ? '⚠️ Offline Fallback (Not Road-Aligned)'
-                    : route.engineSource === 'nasa_blended'
-                      ? '🛰️ Satellite Macro Layer (~500m)'
-                      : '🌐 OSRM Road Graph'}
+                    : route.engineSource === 'mappls'
+                      ? '🇮🇳 Mappls'
+                      : route.engineSource === 'nasa_blended'
+                        ? '🛰️ Satellite Macro Layer (~500m)'
+                        : '🌐 OSRM Road Graph'}
+                </span>
+              )}
+
+              {route.engineSource === 'mappls' && (
+                <span
+                  style={{
+                    fontSize: '9px',
+                    color: 'var(--text-muted)',
+                    whiteSpace: 'nowrap'
+                  }}
+                >
+                  Powered by Mappls (MapmyIndia)
                 </span>
               )}
             </div>

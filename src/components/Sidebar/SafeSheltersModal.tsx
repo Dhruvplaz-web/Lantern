@@ -592,6 +592,11 @@ export const SafeSheltersModal: React.FC<Props> = ({
                         <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '10px', color: 'var(--haven-blue, #60a5fa)' }}>
                           <ShieldCheck size={12} />
                           <span>{haven.verifiedBy}</span>
+                          {haven.source === 'mappls' && (
+                            <span style={{ fontSize: '9px', color: 'var(--text-muted, #94a3b8)', marginLeft: '4px' }}>
+                              · Powered by Mappls (MapmyIndia)
+                            </span>
+                          )}
                         </div>
                       )}
 
