@@ -83,7 +83,7 @@ export const AISettingsModal: React.FC<Props> = ({ isOpen, onClose }) => {
                 AI Engine Configuration
               </h2>
               <p style={{ fontSize: '11px', color: 'var(--text-muted)', margin: '2px 0 0' }}>
-                Powers multimodal hazard audits & real-time Pune street intelligence.
+                Powers multimodal hazard audits &amp; real-time corridor intelligence.
               </p>
             </div>
           </div>
@@ -216,8 +216,13 @@ export const AISettingsModal: React.FC<Props> = ({ isOpen, onClose }) => {
               <Key size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
             </div>
             <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '4px' }}>
-              Powers real-time social alerts (@PuneCityTraffic, waterlogging, sudden diversions).
+              Powers real-time social alerts (traffic police advisories, waterlogging, sudden diversions).
             </div>
+          </div>
+
+          {/* Mappls API Note (Backend-only credentials) */}
+          <div style={{ fontSize: '10px', color: 'var(--text-muted)', padding: '8px 10px', borderRadius: '8px', backgroundColor: 'var(--surface-elevated)', border: '1px solid var(--border-subtle)' }}>
+            Mappls credentials are configured strictly server-side via <code>MAPPLS_API_KEY</code> in backend <code>.env</code> and never stored in the browser.
           </div>
 
           {/* Privacy Note */}
