@@ -1,5 +1,6 @@
 import { SafeHaven, CitizenReport, SafeHavenType } from '../types/routing';
 import { PUNE_SAFE_HAVENS } from '../data/safeHavens';
+import { getKnownSafeHavensSync } from './liveShelterService';
 import { PUNE_DARK_SPOTS } from '../data/civicAdminData';
 
 const API_BASE = (import.meta as any).env?.VITE_API_URL || 
@@ -59,7 +60,8 @@ export const apiClient = {
     }
 
     // Local in-memory fallback
-    let havens = [...PUNE_SAFE_HAVENS];
+    const activeHavens = getKnownSafeHavensSync(coords);
+    let havens = activeHavens.length > 0 ? [...activeHavens] : [...PUNE_SAFE_HAVENS];
     if (typeFilter && typeFilter !== 'all') {
       havens = havens.filter(h => h.type === typeFilter);
     }
@@ -109,9 +111,9 @@ export const apiClient = {
   },
 
   /**
-   * Fetch verified municipal dark spots
+   * Fetch verified municipal dark spots (never returns Pune dark spots for non-Pune cities)
    */
-  async getDarkSpots() {
+  async getDarkSpots(coords?: [number, number]) {
     try {
       const res = await fetch(`${API_BASE}/dark-spots`, { signal: AbortSignal.timeout(3000) });
       if (res.ok) {
@@ -121,9 +123,10 @@ export const apiClient = {
         }
       }
     } catch {
-      // Fallback
+      // Offline: only allow Pune seed when coordinates are inside Pune bounds
     }
-    return PUNE_DARK_SPOTS;
+    const isNearPune = Boolean(coords && coords[0] >= 18.2 && coords[0] <= 18.9 && coords[1] >= 73.5 && coords[1] <= 74.2);
+    return isNearPune ? PUNE_DARK_SPOTS : [];
   },
 
   /**

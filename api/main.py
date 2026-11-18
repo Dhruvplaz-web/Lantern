@@ -30,6 +30,7 @@ from api.database import (
     IS_POSTGRES,
     init_database,
     get_all_safe_havens,
+    query_spatial_havens,
     insert_citizen_report,
     get_all_citizen_reports,
     get_all_dark_spots,
@@ -187,20 +188,27 @@ async def health_check():
 
 @app.get("/api/safe-havens")
 async def list_safe_havens(
-    lat: Optional[float] = Query(None, description="User current latitude for Euclidean/Haversine proximity sorting"),
-    lon: Optional[float] = Query(None, description="User current longitude for Euclidean/Haversine proximity sorting"),
-    type: Optional[str] = Query(None, description="Filter by category: all | police | pharmacy_247 | hospital | commercial_refuge | transit_hub")
+    lat: Optional[float] = Query(None, ge=6.0, le=38.0, allow_inf_nan=False),
+    lon: Optional[float] = Query(None, ge=68.0, le=98.0, allow_inf_nan=False),
+    radius_meters: int = Query(6500, ge=250, le=50000),
+    type: Optional[str] = Query(None, description="Filter by category")
 ):
     """
-    Returns the network of 20 verified 24/7 emergency shelters, pharmacies, and safe havens.
-    Dynamically calculates proximity distance and walking ETAs if coordinates are provided.
+    Queries the backend Geofabrik/spatial safe-haven store strictly within radius_meters.
+    Returns per-city coverage metadata ('good', 'limited', 'none') instead of leaking Pune records.
     """
-    havens = get_all_safe_havens(current_lat=lat, current_lon=lon, haven_type=type)
+    if lat is not None and lon is not None:
+        res = query_spatial_havens(lat=lat, lon=lon, radius_meters=radius_meters, haven_type=type)
+        return {
+            "count": len(res["havens"]),
+            "havens": res["havens"],
+            "coverage": res["coverage"]
+        }
+    havens = get_all_safe_havens(haven_type=type)
     return {
         "count": len(havens),
         "havens": havens,
-        "protocol": "Ask for Angela (Discreet Staff Assistance)",
-        "accreditation_authority": "Pune City Police Commissionerate & PMC Safety Cell"
+        "coverage": {"level": "limited", "count": len(havens), "notice": "Provide lat & lon for local coverage check."}
     }
 
 # ------------------------------------------------------------------------------

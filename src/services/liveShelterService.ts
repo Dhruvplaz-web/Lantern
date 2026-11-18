@@ -251,7 +251,29 @@ export async function fetchLiveSafeHavens(
   }
 
   const requestPromise = (async (): Promise<SafeHaven[]> => {
-    // Construct Overpass QL query around center coordinate (nodes and ways)
+    // 1. Primary: Backend Geofabrik/SQLite Spatial Store (/api/safe-havens) — avoids public Overpass 429 storms
+    const apiBase = (import.meta as any).env?.VITE_API_BASE_URL || 'http://127.0.0.1:8000';
+    try {
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), 3000);
+      const backendRes = await fetch(
+        `${apiBase}/api/safe-havens?lat=${center[0].toFixed(5)}&lon=${center[1].toFixed(5)}&radius_meters=${radiusMeters}`,
+        { signal: ctrl.signal, headers: { Accept: 'application/json' } }
+      );
+      clearTimeout(tid);
+      if (backendRes.ok) {
+        const bData = await backendRes.json();
+        if (Array.isArray(bData?.havens) && bData.havens.length > 0) {
+          shelterMemoryCache.set(cacheKey, { timestamp: Date.now(), havens: bData.havens });
+          notifySubscribers(bData.havens);
+          return bData.havens;
+        }
+      }
+    } catch {
+      // Backend offline — fall through to Overpass mirror with dedup & 429 backoff
+    }
+
+    // 2. Fallback: Overpass QL query around center coordinate (deduplicated + 429 backoff)
     const query = `
       [out:json][timeout:15];
       (

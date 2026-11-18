@@ -123,9 +123,29 @@ export const RouteComparisonCard: React.FC<Props> = ({
   };
 
   const hasOfflineSynthetic = routeList.some(r => r.isOfflineSynthetic || r.engineSource === 'offline_fallback');
+  const originHavensCount = useMemo(() => {
+    const originCoords = routes.safe.coordinates[0];
+    return originCoords ? getKnownSafeHavensSync(originCoords).length : 0;
+  }, [routes.safe.coordinates]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+      {/* Honest Per-City Data Coverage Indicator */}
+      {originHavensCount < 3 && (
+        <div
+          style={{
+            padding: '7px 10px',
+            borderRadius: '8px',
+            backgroundColor: 'rgba(245, 158, 11, 0.12)',
+            border: '1px solid rgba(245, 158, 11, 0.4)',
+            color: '#fde68a',
+            fontSize: '10px',
+            lineHeight: 1.35
+          }}
+        >
+          <strong>Limited data here:</strong> Only {originHavensCount} verified local safe haven(s) indexed near this route. In an emergency, dial 112.
+        </div>
+      )}
       {/* Explicit Red Warning Banner when routes are Offline Synthetic Estimates */}
       {hasOfflineSynthetic && (
         <div

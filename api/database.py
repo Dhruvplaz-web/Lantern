@@ -56,6 +56,22 @@ def init_database():
     """)
 
     cursor.execute("""
+    CREATE TABLE IF NOT EXISTS spatial_pois (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        type TEXT NOT NULL,
+        address TEXT NOT NULL,
+        timing TEXT NOT NULL,
+        hours_confidence TEXT NOT NULL DEFAULT 'unknown',
+        contact TEXT,
+        lat REAL NOT NULL,
+        lon REAL NOT NULL,
+        source TEXT NOT NULL DEFAULT 'Geofabrik India OSM'
+    );
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_spatial_pois_lat_lon ON spatial_pois (lat, lon);")
+
+    cursor.execute("""
     CREATE TABLE IF NOT EXISTS citizen_reports (
         id TEXT PRIMARY KEY,
         title TEXT NOT NULL,
@@ -315,6 +331,98 @@ def get_all_dark_spots() -> List[Dict[str, Any]]:
         "reportedCount": r["reported_count"],
         "coordinates": [r["lat"], r["lon"]]
     } for r in rows]
+
+def query_spatial_havens(
+    lat: float,
+    lon: float,
+    radius_meters: int = 6500,
+    haven_type: Optional[str] = None
+) -> Dict[str, Any]:
+    """
+    Bounding-box SQL pushdown + exact Haversine filter across Geofabrik spatial_pois and curated safe_havens.
+    Never leaks distant Pune havens into queries for other Indian cities.
+    """
+    lat_delta = radius_meters / 111000.0
+    lon_delta = radius_meters / max(50000.0, 111000.0 * math.cos(math.radians(lat)))
+
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    results: List[Dict[str, Any]] = []
+    seen_ids = set()
+
+    # 1. Primary: Geofabrik India spatial_pois table
+    sql_pois = """
+        SELECT id, name, type, address, timing, hours_confidence, contact, lat, lon, source
+        FROM spatial_pois
+        WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?
+    """
+    params: List[Any] = [lat - lat_delta, lat + lat_delta, lon - lon_delta, lon + lon_delta]
+    if haven_type and haven_type != "all":
+        sql_pois += " AND type = ?"
+        params.append(haven_type)
+    cursor.execute(sql_pois, params)
+    for row in cursor.fetchall():
+        dist = haversine_distance_meters(lat, lon, row["lat"], row["lon"])
+        if dist <= radius_meters:
+            seen_ids.add(row["id"])
+            results.append({
+                "id": row["id"],
+                "name": row["name"],
+                "type": row["type"],
+                "address": row["address"],
+                "timing": row["timing"],
+                "hoursConfidence": row["hours_confidence"],
+                "is24x7": row["hours_confidence"] == "verified_24_7",
+                "contact": row["contact"],
+                "coordinates": [row["lat"], row["lon"]],
+                "verifiedBy": row["source"],
+                "distanceMeters": round(dist),
+                "walkingMinutes": max(1, round(dist / 75.0))
+            })
+
+    # 2. Curated verified safe_havens strictly within radius_meters
+    sql_curated = """
+        SELECT * FROM safe_havens
+        WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?
+    """
+    params2: List[Any] = [lat - lat_delta, lat + lat_delta, lon - lon_delta, lon + lon_delta]
+    if haven_type and haven_type != "all":
+        sql_curated += " AND type = ?"
+        params2.append(haven_type)
+    cursor.execute(sql_curated, params2)
+    for row in cursor.fetchall():
+        if row["id"] in seen_ids:
+            continue
+        dist = haversine_distance_meters(lat, lon, row["lat"], row["lon"])
+        if dist <= radius_meters:
+            results.append({
+                "id": row["id"],
+                "name": row["name"],
+                "type": row["type"],
+                "address": row["address"],
+                "timing": row["timing"],
+                "hoursConfidence": "verified_24_7" if "24" in (row["timing"] or "") else "unknown",
+                "is24x7": "24" in (row["timing"] or ""),
+                "contact": row["contact"],
+                "coordinates": [row["lat"], row["lon"]],
+                "verifiedBy": row["accreditation_badge"] or "Curated Local Registry",
+                "distanceMeters": round(dist),
+                "walkingMinutes": max(1, round(dist / 75.0))
+            })
+
+    conn.close()
+    results.sort(key=lambda h: h["distanceMeters"])
+
+    count = len(results)
+    if count >= 10:
+        coverage = {"level": "good", "count": count, "notice": f"{count} verified POIs indexed in this area."}
+    elif count > 0:
+        coverage = {"level": "limited", "count": count, "notice": f"Limited data here: only {count} verified havens indexed within {radius_meters / 1000:.1f} km."}
+    else:
+        coverage = {"level": "none", "count": 0, "notice": "Limited data here: 0 verified havens indexed in this area. In an emergency, call 112."}
+
+    return {"havens": results, "coverage": coverage}
 
 def get_all_scada_feeders() -> List[Dict[str, Any]]:
     conn = get_db_connection()
