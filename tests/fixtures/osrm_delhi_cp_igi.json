@@ -1,0 +1,42 @@
+{
+  "code": "Ok",
+  "routes": [
+    {
+      "distance": 19540,
+      "duration": 1440,
+      "geometry": {
+        "coordinates": [
+          [77.2167, 28.6315],
+          [77.1950, 28.6180],
+          [77.1620, 28.5950],
+          [77.1300, 28.5720],
+          [77.1000, 28.5562]
+        ]
+      },
+      "legs": [
+        {
+          "steps": [
+            {
+              "name": "Baba Kharak Singh Marg",
+              "distance": 4200,
+              "duration": 360,
+              "maneuver": { "type": "depart", "location": [77.2167, 28.6315] }
+            },
+            {
+              "name": "Sardar Patel Marg",
+              "distance": 8100,
+              "duration": 540,
+              "maneuver": { "type": "turn", "modifier": "left", "location": [77.1620, 28.5950] }
+            },
+            {
+              "name": "NH-48 Airport Expressway",
+              "distance": 7240,
+              "duration": 540,
+              "maneuver": { "type": "arrive", "location": [77.1000, 28.5562] }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

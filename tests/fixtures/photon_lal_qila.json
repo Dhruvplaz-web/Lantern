@@ -1,0 +1,12 @@
+{
+  "features": [
+    {
+      "geometry": { "coordinates": [74.323, 31.501] },
+      "properties": { "name": "Lal Qila", "city": "Lahore", "country": "Pakistan", "countrycode": "PK" }
+    },
+    {
+      "geometry": { "coordinates": [77.2410, 28.6562] },
+      "properties": { "name": "Red Fort (Lal Qila)", "city": "New Delhi", "state": "Delhi", "country": "India", "countrycode": "IN" }
+    }
+  ]
+}
