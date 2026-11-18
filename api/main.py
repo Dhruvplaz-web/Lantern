@@ -666,57 +666,8 @@ async def get_live_footfall(
         "timestamp": time.time()
     }
 
-# ------------------------------------------------------------------------------
-# Mappls Backend Proxy (Server-side MAPPLS_API_KEY only — zero browser CORS/key leaks)
-# ------------------------------------------------------------------------------
-
-@app.get("/api/mappls/route")
-async def mappls_route_proxy(locations: str = Query(...), profile: str = Query("driving")):
-    api_key = os.getenv("MAPPLS_API_KEY", "").strip()
-    if not api_key:
-        raise HTTPException(status_code=503, detail="MAPPLS_API_KEY not configured on backend server.")
-    url = f"https://apis.mappls.com/advancedmaps/v1/{api_key}/route_adv/{profile}/{locations}?geometries=geojson&steps=true&overview=full"
-    async with httpx.AsyncClient(timeout=6.0) as client:
-        resp = await client.get(url)
-    if resp.status_code != 200:
-        raise HTTPException(status_code=502, detail=f"Mappls upstream returned HTTP {resp.status_code}")
-    data = resp.json()
-    routes = data.get("routes") or []
-    if not routes:
-        raise HTTPException(status_code=404, detail="No Mappls route geometry returned")
-    r0 = routes[0]
-    coords = [[round(c[1], 5), round(c[0], 5)] for c in r0.get("geometry", {}).get("coordinates", [])]
-    return {
-        "coordinates": coords,
-        "distanceMeters": round(r0.get("distance", 0)),
-        "durationMinutes": max(1, round(r0.get("duration", 60) / 60)),
-        "maneuvers": [],
-        "source": "mappls"
-    }
-
-@app.get("/api/mappls/nearby")
-async def mappls_nearby_proxy(lat: float = Query(..., ge=6.0, le=38.0), lon: float = Query(..., ge=68.0, le=98.0), keywords: str = Query("police,hospital")):
-    api_key = os.getenv("MAPPLS_API_KEY", "").strip()
-    if not api_key:
-        raise HTTPException(status_code=503, detail="MAPPLS_API_KEY not configured on backend server.")
-    url = f"https://atlas.mappls.com/api/places/nearby/json?keywords={keywords}&refLocation={lat:.5f},{lon:.5f}&radius=2500"
-    async with httpx.AsyncClient(timeout=6.0) as client:
-        resp = await client.get(url, headers={"Authorization": f"Bearer {api_key}"})
-    if resp.status_code != 200:
-        raise HTTPException(status_code=502, detail=f"Mappls nearby returned HTTP {resp.status_code}")
-    return {"havens": resp.json().get("suggestedLocations", [])}
-
-@app.get("/api/mappls/autosuggest")
-async def mappls_autosuggest_proxy(query: str = Query(..., min_length=2, max_length=120)):
-    api_key = os.getenv("MAPPLS_API_KEY", "").strip()
-    if not api_key:
-        raise HTTPException(status_code=503, detail="MAPPLS_API_KEY not configured on backend server.")
-    url = f"https://atlas.mappls.com/api/places/search/json?query={query}"
-    async with httpx.AsyncClient(timeout=6.0) as client:
-        resp = await client.get(url, headers={"Authorization": f"Bearer {api_key}"})
-    if resp.status_code != 200:
-        raise HTTPException(status_code=502, detail=f"Mappls autosuggest returned HTTP {resp.status_code}")
-    return {"suggestions": resp.json().get("suggestedLocations", [])}
+from api.mappls import router as mappls_router
+app.include_router(mappls_router)
 
 if __name__ == "__main__":
     import uvicorn
