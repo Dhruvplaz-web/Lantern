@@ -2,7 +2,8 @@ import { RouteOption, FactorBreakdown, DynamicEvent, TravelProfile, RouteManeuve
 import { calculateModeDurationMinutes } from '../graphRouter';
 import { 
   getMinDistanceToHavens, 
-  calculateHazardPenalty, 
+  evaluateCorridorFactors,
+  resolveOsrmMode,
   createSemanticSegments, 
   generateRouteManeuvers,
   fetchOsrmRoutes,
@@ -15,8 +16,7 @@ import {
 
 /**
  * Autonomous Swift & Safe Route Solver (Route 2 · ⚡ Swift & Safe - Everyday Favorite)
- * Balances travel time against safety along the Pareto frontier.
- * Solves: Cost = duration * (1.0 + 0.80*Hazard - 0.20*Illumination)
+ * Uses canonical OSRM profile and geometry-derived factor scoring.
  */
 export async function solveSwiftSafeRoute(
   origin: [number, number],
@@ -26,16 +26,16 @@ export async function solveSwiftSafeRoute(
   baselineFastestCoords?: [number, number][],
   baselineSafeCoords?: [number, number][]
 ): Promise<RouteOption> {
-  const preferredMode = profile === 'pedestrian' ? 'foot' : profile === 'two_wheeler' ? 'bike' : 'driving';
+  const osrmMode = resolveOsrmMode(profile);
 
-  // Step 1: Identify 24/7 commercial necessity avenue waypoint
+  // Step 1: Identify commercial necessity avenue waypoint
   const rawSwiftWp = findCorridorWaypoint(origin, dest, 'necessity');
-  const snappedSwiftWp = await snapToNearestRoad(rawSwiftWp, preferredMode);
+  const snappedSwiftWp = await snapToNearestRoad(rawSwiftWp, osrmMode);
 
-  // Step 2: Fetch corridor routes and direct routes
+  // Step 2: Fetch corridor routes and direct routes using the same OSRM profile
   const [corridorRoutes, directRoutes] = await Promise.all([
-    fetchOsrmRoutes([origin, snappedSwiftWp, dest], preferredMode, false),
-    fetchOsrmRoutes([origin, dest], preferredMode, true)
+    fetchOsrmRoutes([origin, snappedSwiftWp, dest], osrmMode, false),
+    fetchOsrmRoutes([origin, dest], osrmMode, true)
   ]);
 
   const candidates: OsrmRouteResult[] = [
@@ -49,9 +49,8 @@ export async function solveSwiftSafeRoute(
 
   // First pass: look for a distinct candidate from both fastest and safe
   for (const cand of candidates) {
-    const hazard = calculateHazardPenalty(cand.coordinates, activeEvents);
-    const lighting = profile === 'pedestrian' ? 0.82 : 0.78;
-    const cost = calculateSwiftSafeCost(cand.durationMinutes, hazard, lighting);
+    const f = evaluateCorridorFactors(cand.coordinates, activeEvents, cand.maneuvers);
+    const cost = calculateSwiftSafeCost(cand.durationMinutes, f.incidentPenalty, f.lighting);
 
     const isDistinctFromFastest = baselineFastestCoords 
       ? areRouteCoordinatesDistinct(cand.coordinates, baselineFastestCoords, 30) 
@@ -105,18 +104,8 @@ export function calculateSwiftSafeRoute(
   engineSource: 'mappls' | 'osrm' | 'nasa_blended' | 'offline_fallback' = 'osrm',
   isOfflineSynthetic: boolean = false
 ): RouteOption {
-  const isPedestrian = profile === 'pedestrian';
   const minHavenDist = getMinDistanceToHavens(coords);
-  const hazardPenalty = calculateHazardPenalty(coords, activeEvents);
-
-  const factors: FactorBreakdown = {
-    lighting: isPedestrian ? 0.82 : 0.78,
-    activity: 0.78,
-    transit: 0.82,
-    emergency: minHavenDist <= 500 ? 0.80 : 0.68,
-    incidentPenalty: hazardPenalty * 0.8,
-    compositeScore: Math.max(30, Math.round(82 - hazardPenalty * 80))
-  };
+  const factors: FactorBreakdown = evaluateCorridorFactors(coords, activeEvents, providedManeuvers);
 
   const durationMinutes = (providedDurationMinutes && providedDurationMinutes > 0)
     ? providedDurationMinutes

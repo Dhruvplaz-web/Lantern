@@ -2,7 +2,8 @@ import { RouteOption, FactorBreakdown, DynamicEvent, TravelProfile, RouteManeuve
 import { calculateModeDurationMinutes } from '../graphRouter';
 import { 
   getMinDistanceToHavens, 
-  calculateHazardPenalty, 
+  evaluateCorridorFactors,
+  resolveOsrmMode,
   createSemanticSegments, 
   generateRouteManeuvers,
   fetchOsrmRoutes,
@@ -12,7 +13,7 @@ import { fetchMapplsRoute } from '../../services/mapplsRoutingService';
 
 /**
  * Autonomous Fastest Route Solver (Route 3 · ⏱️ Direct Cut - Fastest)
- * Solves strictly for minimal travel time and shortest direct path.
+ * Uses the exact same OSRM profile and geometry-derived factor scoring as Safe and SwiftSafe.
  */
 export async function solveFastestRoute(
   origin: [number, number],
@@ -20,12 +21,12 @@ export async function solveFastestRoute(
   profile: TravelProfile = 'pedestrian',
   activeEvents: DynamicEvent[] = []
 ): Promise<RouteOption> {
-  const preferredMode = profile === 'pedestrian' ? 'foot' : profile === 'two_wheeler' ? 'bike' : 'driving';
+  const osrmMode = resolveOsrmMode(profile);
 
-  // Fetch direct point-to-point routes from both Mappls and OSRM in parallel
+  // Fetch direct point-to-point routes using canonical OSRM profile
   const [routes, mapplsRoute] = await Promise.all([
-    fetchOsrmRoutes([origin, dest], preferredMode, true),
-    fetchMapplsRoute([origin, dest], preferredMode === 'foot' ? 'walking' : preferredMode === 'bike' ? 'biking' : 'driving')
+    fetchOsrmRoutes([origin, dest], osrmMode, true),
+    fetchMapplsRoute([origin, dest], osrmMode === 'foot' ? 'walking' : 'driving')
   ]);
 
   const candidates: OsrmRouteResult[] = [
@@ -69,17 +70,7 @@ export function calculateFastestRoute(
   isOfflineSynthetic: boolean = false
 ): RouteOption {
   const minHavenDist = getMinDistanceToHavens(coords);
-  const hazardPenalty = calculateHazardPenalty(coords, activeEvents);
-  const fastestHazard = Math.min(0.75, hazardPenalty + 0.12);
-
-  const factors: FactorBreakdown = {
-    lighting: 0.38,
-    activity: 0.34,
-    transit: 0.42,
-    emergency: 0.32,
-    incidentPenalty: fastestHazard,
-    compositeScore: Math.max(25, Math.round(48 - fastestHazard * 100))
-  };
+  const factors: FactorBreakdown = evaluateCorridorFactors(coords, activeEvents, providedManeuvers);
 
   const durationMinutes = (providedDurationMinutes && providedDurationMinutes > 0)
     ? providedDurationMinutes

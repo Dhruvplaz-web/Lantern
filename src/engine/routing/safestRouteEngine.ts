@@ -3,6 +3,8 @@ import { calculateModeDurationMinutes } from '../graphRouter';
 import { 
   getMinDistanceToHavens, 
   calculateHazardPenalty, 
+  evaluateCorridorFactors,
+  resolveOsrmMode,
   createSemanticSegments, 
   generateRouteManeuvers,
   fetchOsrmRoutes,
@@ -13,12 +15,10 @@ import {
   OsrmRouteResult
 } from './routeHelpers';
 import { fetchMapplsRoute } from '../../services/mapplsRoutingService';
-import { getNasaNightRadianceLux } from '../../services/nasaBlackMarbleService';
 
 /**
  * Autonomous Safest Route Solver (Route 1 · 🛡️ Surakshit Maximum Shield)
- * Evaluates candidate corridors using the Shield Formula:
- * Cost = distance * (1.0 - 0.40*Illumination - 0.35*HavenProximity - 0.15*Vibrancy + 1.50*Hazard)
+ * Evaluates candidate corridors using the Shield Formula derived from each candidate's actual geometry.
  */
 export async function solveSafestRoute(
   origin: [number, number],
@@ -26,18 +26,17 @@ export async function solveSafestRoute(
   profile: TravelProfile = 'pedestrian',
   activeEvents: DynamicEvent[] = []
 ): Promise<RouteOption> {
-  const preferredMode = profile === 'pedestrian' ? 'foot' : profile === 'two_wheeler' ? 'bike' : 'driving';
-  const corridorTravelMode = profile === 'pedestrian' ? 'foot' : profile === 'two_wheeler' ? 'bike' : 'driving';
+  const osrmMode = resolveOsrmMode(profile);
 
   // Step 1: Identify best verified Safe Haven or illuminated arterial corridor waypoint
   const rawSafeWp = findCorridorWaypoint(origin, dest, 'safe_haven');
-  const snappedSafeWp = await snapToNearestRoad(rawSafeWp, corridorTravelMode);
+  const snappedSafeWp = await snapToNearestRoad(rawSafeWp, osrmMode);
 
-  // Step 2: Fetch via-haven corridor, Mappls house-level route, and OSRM direct alternatives in parallel
+  // Step 2: Fetch via-haven corridor, Mappls (when proxy enabled), and OSRM direct alternatives in parallel
   const [corridorRoutes, directRoutes, mapplsRoute] = await Promise.all([
-    fetchOsrmRoutes([origin, snappedSafeWp, dest], corridorTravelMode, false),
-    fetchOsrmRoutes([origin, dest], preferredMode, true),
-    fetchMapplsRoute([origin, snappedSafeWp, dest], corridorTravelMode === 'foot' ? 'walking' : corridorTravelMode === 'bike' ? 'biking' : 'driving')
+    fetchOsrmRoutes([origin, snappedSafeWp, dest], osrmMode, false),
+    fetchOsrmRoutes([origin, dest], osrmMode, true),
+    fetchMapplsRoute([origin, snappedSafeWp, dest], osrmMode === 'foot' ? 'walking' : 'driving')
   ]);
 
   const candidates: OsrmRouteResult[] = [
@@ -46,29 +45,20 @@ export async function solveSafestRoute(
     ...directRoutes
   ].filter(r => r.coordinates && r.coordinates.length > 1);
 
-  // Step 3: Evaluate each candidate with the Shield Cost Formula
+  // Step 3: Evaluate each candidate independently from its OWN geometry
   let bestCandidate: OsrmRouteResult | null = null;
   let bestShieldCost = Infinity;
 
-  const midpoint = candidates.length > 0 && candidates[0].coordinates.length > 0
-    ? candidates[0].coordinates[Math.floor(candidates[0].coordinates.length / 2)]
-    : origin;
-  const nasaRadiance = getNasaNightRadianceLux(midpoint[0], midpoint[1]);
-
   for (const cand of candidates) {
     const havenDist = getMinDistanceToHavens(cand.coordinates);
-    const hazard = calculateHazardPenalty(cand.coordinates, activeEvents);
-    // Blend local profile lighting with objective NASA Black Marble satellite radiance
-    const baseLighting = profile === 'pedestrian' ? 0.94 : 0.89;
-    const lighting = Number(((baseLighting * 0.7) + ((nasaRadiance.radianceLux / 100) * 0.3)).toFixed(2));
-    const activity = 0.88;
+    const f = evaluateCorridorFactors(cand.coordinates, activeEvents, cand.maneuvers);
 
     const shieldCost = calculateShieldCost(
       cand.distanceMeters,
-      lighting,
+      f.lighting,
       havenDist,
-      activity,
-      hazard
+      f.activity,
+      f.incidentPenalty
     );
 
     if (shieldCost < bestShieldCost) {
@@ -110,19 +100,8 @@ export function calculateSafestRoute(
   engineSource: 'mappls' | 'osrm' | 'nasa_blended' | 'offline_fallback' = 'osrm',
   isOfflineSynthetic: boolean = false
 ): RouteOption {
-  const isPedestrian = profile === 'pedestrian';
-  const isTwoWheeler = profile === 'two_wheeler';
   const minHavenDist = getMinDistanceToHavens(coords);
-  const hazardPenalty = calculateHazardPenalty(coords, activeEvents);
-
-  const factors: FactorBreakdown = {
-    lighting: isPedestrian ? 0.94 : 0.89,
-    activity: isPedestrian ? 0.88 : 0.84,
-    transit: 0.82,
-    emergency: minHavenDist <= 350 ? 0.92 : 0.78,
-    incidentPenalty: isTwoWheeler ? hazardPenalty * 1.15 : hazardPenalty,
-    compositeScore: Math.max(35, Math.round((isPedestrian ? 93 : 90) - hazardPenalty * 100))
-  };
+  const factors: FactorBreakdown = evaluateCorridorFactors(coords, activeEvents, providedManeuvers);
 
   const durationMinutes = (providedDurationMinutes && providedDurationMinutes > 0)
     ? providedDurationMinutes

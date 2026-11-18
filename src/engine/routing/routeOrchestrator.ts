@@ -10,7 +10,8 @@ import {
   snapToNearestRoad, 
   fetchOsrmRoutes, 
   analyzeRouteDivergence,
-  parseOsrmSteps 
+  parseOsrmSteps,
+  resolveOsrmMode
 } from './routeHelpers';
 
 export type { RouteCollection };
@@ -69,7 +70,7 @@ export async function getOrchestratedRoutes(
     return ORCHESTRATOR_CACHE.get(cacheKey)!;
   }
 
-  const preferredMode = profile === 'pedestrian' ? 'foot' : profile === 'two_wheeler' ? 'bike' : 'driving';
+  const preferredMode = resolveOsrmMode(profile);
 
   try {
     // Phase 1: Concurrently launch Fastest and Safest solvers
