@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback, Suspense } from 'react';
 import { useAuth } from './context/AuthContext';
 import { Header } from './components/Common/Header';
 import { ErrorBoundary } from './components/Common/ErrorBoundary';
@@ -12,30 +12,32 @@ import { SafeSheltersModal, FilterCategory } from './components/Sidebar/SafeShel
 import { NearestPoliceCard } from './components/Sidebar/NearestPoliceCard';
 import { ExplainabilityRadar } from './components/Sidebar/ExplainabilityRadar';
 import { TreeShapWaterfall } from './components/Sidebar/TreeShapWaterfall';
-import { CivicAdminDashboard } from './components/Admin/CivicAdminDashboard';
 import { INITIAL_CITIZEN_REPORTS } from './data/civicAdminData';
-import { VolunteerCockpit } from './components/Volunteer/VolunteerCockpit';
-import { ReportHazardModal } from './components/Community/ReportHazardModal';
 import { RouteShareModal } from './components/Sidebar/RouteShareModal';
 import { MapCockpit } from './components/Map/MapCockpit';
-import { calculatePuneRoutes } from './engine/graphRouter';
 import { getRoadAlignedRoutes } from './services/roadRoutingService';
 import { calculateCrossTrackDistance, evaluateTelemetryAnomaly } from './engine/telemetryWatchdog';
 import { TelematicsKalmanFilter } from './engine/kalmanFilter';
 import { audioGuidance } from './services/audioGuidance';
-import { offlineStore } from './services/offlineRoutingStore';
+import { offlineStore, saveOfflineCorridor } from './services/offlineRoutingStore';
 import { DynamicEvent, TelemetryState, AnomalyCheckState, RouteOption, SafeHaven, UserRole, CitizenReport, AppLanguage, TravelProfile } from './types/routing';
 import { createDynamicEventFromReport } from './services/hazardService';
-import { ZeroInstallGuardianView } from './components/Guardian/ZeroInstallGuardianView';
-import { PUNE_LANDMARKS, PuneLocation, getUserCurrentLocation, reverseGeocode, watchUserLiveLocation } from './services/geocodingService';
+import { realtimeTelemetry, LiveTelemetryPacket } from './services/realtimeTelemetryBridge';
+import { PUNE_LANDMARKS, PAN_INDIA_LANDMARKS, PuneLocation, getUserCurrentLocation, reverseGeocode, watchUserLiveLocation } from './services/geocodingService';
 import { PUNE_SAFE_HAVENS } from './data/safeHavens';
 import { getKnownSafeHavensSync, fetchLiveSafeHavens } from './services/liveShelterService';
-import { 
-  fetchLiveRoadClosures, 
-  detectClosureIntersections, 
-  convertClosuresToDynamicEvents, 
-  LiveRoadClosure, 
-  PUNE_VERIFIED_ROADWORKS 
+
+// High-Performance Lazy Loading of Heavy Role & Secondary Cockpits
+const CivicAdminDashboard = React.lazy(() => import('./components/Admin/CivicAdminDashboard').then(m => ({ default: m.CivicAdminDashboard })));
+const EnterpriseCockpit = React.lazy(() => import('./components/Enterprise/EnterpriseCockpit').then(m => ({ default: m.EnterpriseCockpit })));
+const VolunteerCockpit = React.lazy(() => import('./components/Volunteer/VolunteerCockpit').then(m => ({ default: m.VolunteerCockpit })));
+const ZeroInstallGuardianView = React.lazy(() => import('./components/Guardian/ZeroInstallGuardianView').then(m => ({ default: m.ZeroInstallGuardianView })));
+import {
+  fetchLiveRoadClosures,
+  detectClosureIntersections,
+  convertClosuresToDynamicEvents,
+  LiveRoadClosure,
+  PUNE_VERIFIED_ROADWORKS
 } from './services/liveClosureService';
 import { WeatherRiskProfile, WEATHER_PROFILES } from './components/Commuter/NocturnalWeatherCard';
 import { AlertCircle, ArrowRight, ChevronDown, ChevronUp, Sliders, ListFilter, PanelLeftClose, PanelLeftOpen, ShieldCheck, Cpu } from 'lucide-react';
@@ -55,12 +57,15 @@ import { FloatingSosButton } from './components/Emergency/FloatingSosButton';
 import { EmergencyAssistCard } from './components/Emergency/EmergencyAssistCard';
 import { FakeCallModal } from './components/Emergency/FakeCallModal';
 import { LocationShareModal } from './components/Emergency/LocationShareModal';
-import { CabRideShieldModal } from './components/Commuter/CabRideShieldModal';
 import { TripFeedbackModal } from './components/Commuter/TripFeedbackModal';
-import { StreetViewModal, StreetViewData } from './components/Map/StreetViewModal';
+import { StreetViewData } from './components/Map/StreetViewModal';
 import { getStreetViewDataForSegment } from './data/streetViewData';
 import { SafetyCheckModal } from './components/Simulation/SafetyCheckModal';
-import { SurakshitKavachCockpit } from './components/Hardware/SurakshitKavachCockpit';
+
+const ReportHazardModal = React.lazy(() => import('./components/Community/ReportHazardModal').then(m => ({ default: m.ReportHazardModal })));
+const CabRideShieldModal = React.lazy(() => import('./components/Commuter/CabRideShieldModal').then(m => ({ default: m.CabRideShieldModal })));
+const StreetViewModal = React.lazy(() => import('./components/Map/StreetViewModal').then(m => ({ default: m.StreetViewModal })));
+const SurakshitKavachCockpit = React.lazy(() => import('./components/Hardware/SurakshitKavachCockpit').then(m => ({ default: m.SurakshitKavachCockpit })));
 
 export const App: React.FC = () => {
   // Read initial state from URL parameters (URL-First State Architecture with Boundary Validation)
@@ -68,14 +73,14 @@ export const App: React.FC = () => {
     const params = new URLSearchParams(window.location.search);
     const betaRaw = parseFloat(params.get('beta') || '0.8');
     const betaParam = isNaN(betaRaw) ? 0.8 : Math.max(0.0, Math.min(1.5, betaRaw));
-    
+
     const rawRoute = params.get('route') || 'route_safe';
     const routeParam = ['route_safe', 'route_fastest', 'route_balanced', 'route_transit'].includes(rawRoute) ? rawRoute : 'route_safe';
-    
+
     const originParam = params.get('origin');
     const destParam = params.get('dest');
-    
-    const validRoles: UserRole[] = ['commuter', 'guardian', 'volunteer', 'admin'];
+
+    const validRoles: UserRole[] = ['commuter', 'guardian', 'volunteer', 'admin', 'enterprise'];
     const rawRole = params.get('role') as UserRole;
     const roleParam = validRoles.includes(rawRole) ? rawRole : 'commuter';
 
@@ -132,7 +137,7 @@ export const App: React.FC = () => {
           };
         }
       }
-      const landmark = PUNE_LANDMARKS.find(l => l.id === id);
+      const landmark = PAN_INDIA_LANDMARKS.find(l => l.id === id) || PUNE_LANDMARKS.find(l => l.id === id);
       if (landmark) return landmark;
       const haven = getKnownSafeHavensSync().find(h => h.id === id) || PUNE_SAFE_HAVENS.find(h => h.id === id);
       if (haven) {
@@ -147,9 +152,24 @@ export const App: React.FC = () => {
       return fallback;
     };
 
-    // Default origin: Tathawade
-    const defaultOrigin = PUNE_LANDMARKS[0];
-    // Default destination: Kothrud
+    // Default origin: prioritize saved GPS from last session
+    let defaultOrigin = PUNE_LANDMARKS[0];
+    try {
+      const cachedGps = localStorage.getItem('surakshit_last_gps');
+      if (cachedGps) {
+        const parsed = JSON.parse(cachedGps);
+        if (Array.isArray(parsed) && parsed.length === 2 && !isNaN(parsed[0]) && !isNaN(parsed[1])) {
+          defaultOrigin = {
+            id: 'last_known_gps',
+            name: '📍 Your Saved Vicinity',
+            subtitle: `${parsed[0].toFixed(4)}°N, ${parsed[1].toFixed(4)}°E (Cached GPS)`,
+            coordinates: [parsed[0], parsed[1]],
+            category: 'landmark'
+          };
+        }
+      }
+    } catch { }
+    // Default destination: Kothrud / Secondary Hub
     const defaultDest = PUNE_LANDMARKS[13] || PUNE_LANDMARKS[1];
 
     const originLoc = originParam ? resolveLocation(originParam, defaultOrigin) : defaultOrigin;
@@ -250,6 +270,46 @@ export const App: React.FC = () => {
     url.searchParams.set('theme', theme);
     window.history.replaceState({}, '', url.toString());
   }, [theme]);
+
+  // Real-Time Pan-India Auto-Geolocation on Startup:
+  // Detects the user's real GPS coordinates, centers the map, and sets local origin
+  useEffect(() => {
+    if (typeof window === 'undefined' || !navigator.geolocation) return;
+
+    // If explicit origin was provided in URL query, keep it
+    const searchParams = new URLSearchParams(window.location.search);
+    if (searchParams.get('origin')) return;
+
+    // Check if we have a recent cached GPS fix to hydrate immediately
+    try {
+      const cached = localStorage.getItem('surakshit_last_gps');
+      if (cached) {
+        const [cLat, cLng] = JSON.parse(cached);
+        if (cLat && cLng && !isNaN(cLat) && !isNaN(cLng)) {
+          setOrigin(prev => ({
+            ...prev,
+            coordinates: [cLat, cLng],
+            subtitle: `Saved GPS: ${cLat.toFixed(4)}°N, ${cLng.toFixed(4)}°E`
+          }));
+          setTelemetry(prev => ({
+            ...prev,
+            currentPosition: [cLat, cLng]
+          }));
+        }
+      }
+    } catch { }
+
+    // Request active device location using instant-fallback hybrid engine
+    getUserCurrentLocation(true).then(loc => {
+      setOrigin(loc);
+      setTelemetry(prev => ({
+        ...prev,
+        currentPosition: loc.coordinates
+      }));
+    }).catch(err => {
+      console.warn('[App] Geolocation initial resolution fallback:', err);
+    });
+  }, []);
 
   const handleToggleTheme = () => {
     setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
@@ -365,26 +425,27 @@ export const App: React.FC = () => {
     window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}`);
   }, [userRole, currentLanguage, beta, activeRouteId, origin, destination, travelProfile]);
 
-  // Calculate Pune & Maharashtra routes: initialized immediately with local road-aligned geometry,
-  // then asynchronously upgraded with live OpenStreetMap OSRM real-road geometry
-  const [routes, setRoutes] = useState<{ fastest: RouteOption; safe: RouteOption; balanced: RouteOption; transit?: RouteOption } | null>(() => {
-    if (!initialParams.destination) return null;
-    return calculatePuneRoutes(beta, dynamicEvents, origin.coordinates, initialParams.destination.coordinates, travelProfile);
-  });
+  const [routes, setRoutes] = useState<{ fastest: RouteOption; safe: RouteOption; balanced: RouteOption; transit?: RouteOption } | null>(null);
+  const [routeError, setRouteError] = useState<string | null>(null);
+  const [isCalculatingRoutes, setIsCalculatingRoutes] = useState<boolean>(false);
 
   useEffect(() => {
     if (!destination) {
       setRoutes(null);
+      setRouteError(null);
+      setIsCalculatingRoutes(false);
       return;
     }
 
     let isCancelled = false;
+    setRouteError(null);
+    setIsCalculatingRoutes(true);
 
     // Smart Inter-City & Long-Distance Mode Switcher (eliminates walking 1500+ mins bug)
     const dLat = (destination.coordinates[0] - origin.coordinates[0]) * 111139;
     const dLng = (destination.coordinates[1] - origin.coordinates[1]) * 105000;
     const distKm = Math.sqrt(dLat * dLat + dLng * dLng) / 1000;
-    if (distKm > 8 && travelProfile === 'pedestrian') {
+    if (distKm > 8 && distKm <= 3000 && travelProfile === 'pedestrian') {
       setTravelProfile('two_wheeler');
       audioGuidance.speakSafetyCue(
         `Long-distance commute detected (${distKm.toFixed(0)} kilometers). Switched to Two-Wheeler travel profile for realistic navigation.`,
@@ -392,28 +453,7 @@ export const App: React.FC = () => {
       );
     }
 
-    // Immediately provide local road-aligned routes
-    const immediateRoutes = calculatePuneRoutes(beta, dynamicEvents, origin.coordinates, destination.coordinates, travelProfile);
-    
-    // Apply weather risk multiplier if nocturnal weather active
-    if (weatherProfile && weatherProfile.mode !== 'clear') {
-      const { lightingMultiplier, scorePenalty } = weatherProfile;
-      immediateRoutes.safe.safetyScore = Math.max(25, immediateRoutes.safe.safetyScore - scorePenalty);
-      if (immediateRoutes.safe.factors) {
-        immediateRoutes.safe.factors.lighting = Number((immediateRoutes.safe.factors.lighting * lightingMultiplier).toFixed(2));
-      }
-      immediateRoutes.fastest.safetyScore = Math.max(10, immediateRoutes.fastest.safetyScore - Math.round(scorePenalty * 1.4));
-      if (immediateRoutes.fastest.factors) {
-        immediateRoutes.fastest.factors.lighting = Number((immediateRoutes.fastest.factors.lighting * lightingMultiplier).toFixed(2));
-      }
-      immediateRoutes.balanced.safetyScore = Math.max(20, immediateRoutes.balanced.safetyScore - scorePenalty);
-      if (immediateRoutes.balanced.factors) {
-        immediateRoutes.balanced.factors.lighting = Number((immediateRoutes.balanced.factors.lighting * lightingMultiplier).toFixed(2));
-      }
-    }
-    setRoutes(immediateRoutes);
-
-    // Asynchronously upgrade with live OSRM real-road geometry
+    // Fetch live road-aligned routes (no silent fake calculatePuneRoutes fallback)
     getRoadAlignedRoutes(origin.coordinates, destination.coordinates, beta, dynamicEvents, travelProfile)
       .then(liveRoutes => {
         if (!isCancelled && liveRoutes) {
@@ -433,10 +473,16 @@ export const App: React.FC = () => {
             }
           }
           setRoutes(liveRoutes);
+          setRouteError(null);
+          setIsCalculatingRoutes(false);
         }
       })
-      .catch(() => {
-        // Keeps immediateRoutes safely
+      .catch((err: any) => {
+        if (!isCancelled) {
+          setRoutes(null);
+          setRouteError(err?.message || 'Unable to compute safe route for the selected coordinates.');
+          setIsCalculatingRoutes(false);
+        }
       });
 
     return () => {
@@ -481,6 +527,14 @@ export const App: React.FC = () => {
       setSelectedEdgeId(activeRoute.segments[0].edgeId);
     }
   }, [activeRoute]);
+
+  // Auto-Persist Active Corridor to IndexedDB for 100% Zero-Signal Offline Navigation
+  useEffect(() => {
+    if (activeRoute.coordinates.length > 1) {
+      const havens = getKnownSafeHavensSync(origin.coordinates);
+      saveOfflineCorridor(activeRoute, havens, user?.trustedGuardians);
+    }
+  }, [activeRoute, origin.coordinates, user?.trustedGuardians]);
 
   const handleOpenStreetView = useCallback((edgeId: string) => {
     const seg = activeRoute.segments.find(s => s.edgeId === edgeId);
@@ -535,9 +589,11 @@ export const App: React.FC = () => {
 
   const animationStepRef = useRef<number>(0);
   const simulationTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const anomalySnoozeUntilRef = useRef<number>(0);
 
-  // Anomaly Evaluator with Proactive Audio Cue (15s Check-in Countdown)
+  // Anomaly Evaluator with Proactive Audio Cue (15s Check-in Countdown) & Cloud Guardian Broadcast
   const triggerAnomalyCheck = useCallback((reason: 'deviation' | 'stationary') => {
+    if (Date.now() < anomalySnoozeUntilRef.current) return;
     setIsSimulating(false);
     setAnomalyState({
       isOpen: true,
@@ -553,25 +609,54 @@ export const App: React.FC = () => {
         : 'Alert: Prolonged stationary dwell detected. Are you safe? Initiating 15-second safety check-in.',
       true
     );
-  }, []);
 
-  // Real-Time Live GPS Corridor Watchdog
+    // Broadcast emergency packet immediately across cloud pub/sub to Guardian devices
+    realtimeTelemetry.publishTelemetry({
+      tripId: trackingTripId || 'safe_commute_live',
+      type: 'EMERGENCY_SOS',
+      commuterName: user?.displayName || 'Citizen Commuter',
+      coordinates: telemetry.currentPosition,
+      speedKmh: telemetry.speedKmh,
+      batteryPercent: 88,
+      crossTrackMeters: telemetry.crossTrackDistanceMeters,
+      isDeviated: reason === 'deviation',
+      isStationary: reason === 'stationary',
+      activeRouteName: activeRoute.name,
+      activeRouteCoordinates: activeRoute.coordinates,
+      progressPercent: telemetry.progressPercent,
+      isSilentDuress: false,
+      emergencyReason: reason === 'deviation' ? 'Critical off-route corridor deviation (>85m)' : 'Prolonged stationary dwell anomaly',
+      timestamp: Date.now()
+    });
+  }, [trackingTripId, user?.displayName, telemetry, activeRoute]);
+
+  // Real-Time Live GPS Safety Radar & Corridor Watchdog
   useEffect(() => {
-    if (!isLiveGpsActive) return;
+    // Active if user enabled live navigation OR is in Safe Radar Aura mode (no destination selected yet)
+    const shouldTrackGps = isLiveGpsActive || (!destination && !isSimulating);
+    if (!shouldTrackGps) return;
 
-    audioGuidance.speakSafetyCue(
-      `Live corridor watchdog active. 50-meter safety geofence armed along ${activeRoute.name.split('·')[0].trim()}.`
-    );
+    if (isLiveGpsActive) {
+      audioGuidance.speakSafetyCue(
+        `Live corridor watchdog active. 50-meter safety geofence armed along ${activeRoute.name.split('·')[0].trim()}.`
+      );
+    }
 
     const stopWatch = watchUserLiveLocation(
       (rawCoords: [number, number], accuracy: number) => {
         const kalmanResult = kalmanFilterRef.current.update(rawCoords, accuracy);
         const smoothedPos = kalmanResult.smoothedCoords;
-        const crossTrack = calculateCrossTrackDistance(smoothedPos, activeRoute);
+        const crossTrack = destination ? calculateCrossTrackDistance(smoothedPos, activeRoute) : 0;
         const speedKmh = kalmanResult.speedKmh > 0 ? kalmanResult.speedKmh : 0;
         const isStationary = speedKmh < 1.0;
 
         setTelemetry(prev => {
+          // Micro-movement bail-out: If user moved < 2 meters and speed change is negligible, do not re-render
+          const dLat = Math.abs(prev.currentPosition[0] - smoothedPos[0]);
+          const dLng = Math.abs(prev.currentPosition[1] - smoothedPos[1]);
+          if (dLat < 0.00002 && dLng < 0.00002 && prev.isStationary === isStationary && Math.abs(prev.speedKmh - speedKmh) < 0.5) {
+            return prev;
+          }
           const newDwell = isStationary ? prev.dwellTimeSeconds + 2 : 0;
           return {
             ...prev,
@@ -584,7 +669,23 @@ export const App: React.FC = () => {
           };
         });
 
-        if (crossTrack > 85 && !anomalyState.isOpen) {
+        // In Radar Aura mode, only update origin if commuter has moved > 250 meters away to prevent continuous re-rendering
+        if (!destination) {
+          setOrigin(prev => {
+            const dLatM = (prev.coordinates[0] - smoothedPos[0]) * 111000;
+            const dLngM = (prev.coordinates[1] - smoothedPos[1]) * 105000;
+            const distM = Math.sqrt(dLatM * dLatM + dLngM * dLngM);
+            if (distM > 250) {
+              return {
+                ...prev,
+                coordinates: smoothedPos
+              };
+            }
+            return prev;
+          });
+        }
+
+        if (destination && crossTrack > 85 && !anomalyState.isOpen) {
           triggerAnomalyCheck('deviation');
         }
       },
@@ -596,7 +697,7 @@ export const App: React.FC = () => {
     return () => {
       stopWatch();
     };
-  }, [isLiveGpsActive, activeRoute, anomalyState.isOpen, triggerAnomalyCheck]);
+  }, [isLiveGpsActive, destination, isSimulating, activeRoute, anomalyState.isOpen, triggerAnomalyCheck]);
 
   // Stationary Dwell Anomaly Watchdog: 180s (3 minutes) in isolated segment
   useEffect(() => {
@@ -647,12 +748,56 @@ export const App: React.FC = () => {
     };
   }, [isSimulating, anomalyState.isOpen, activeRoute]);
 
+  const handleDismissAnomaly = useCallback((snoozeDurationMs: number = 90000) => {
+    anomalySnoozeUntilRef.current = Date.now() + snoozeDurationMs;
+    setAnomalyState(prev => ({ ...prev, isOpen: false }));
+    audioGuidance.speakSafetyCue('Safety check-in acknowledged. Corridor watchdog paused for 90 seconds.');
+  }, []);
+
   useEffect(() => {
+    if (Date.now() < anomalySnoozeUntilRef.current) return;
     const { hasAnomaly, reason } = evaluateTelemetryAnomaly(telemetry, isSimulating);
     if (hasAnomaly && reason && !anomalyState.isOpen && (isSimulating || isLiveGpsActive)) {
       triggerAnomalyCheck(reason);
     }
   }, [telemetry, anomalyState.isOpen, isSimulating, isLiveGpsActive, triggerAnomalyCheck]);
+
+  // Broadcast continuous live telematics stream across cellular & cloud to Guardian devices
+  useEffect(() => {
+    if (!isSimulating && !isLiveGpsActive && !isCabShieldOpen) return;
+
+    const packet: LiveTelemetryPacket = {
+      tripId: trackingTripId || 'safe_commute_live',
+      type: 'TELEMETRY_UPDATE',
+      commuterName: user?.displayName || 'Citizen Commuter',
+      coordinates: telemetry.currentPosition,
+      speedKmh: telemetry.speedKmh,
+      batteryPercent: 88,
+      crossTrackMeters: telemetry.crossTrackDistanceMeters,
+      isDeviated: telemetry.isDeviated,
+      isStationary: telemetry.isStationary,
+      activeRouteName: activeRoute.name,
+      activeRouteCoordinates: activeRoute.coordinates,
+      progressPercent: telemetry.progressPercent,
+      timestamp: Date.now()
+    };
+
+    realtimeTelemetry.publishTelemetry(packet);
+  }, [
+    telemetry.currentPosition,
+    telemetry.speedKmh,
+    telemetry.crossTrackDistanceMeters,
+    telemetry.isDeviated,
+    telemetry.isStationary,
+    telemetry.progressPercent,
+    isSimulating,
+    isLiveGpsActive,
+    isCabShieldOpen,
+    activeRoute.name,
+    activeRoute.coordinates,
+    trackingTripId,
+    user?.displayName
+  ]);
 
   // Location Handlers
   const handleSwapLocations = () => {
@@ -903,34 +1048,36 @@ export const App: React.FC = () => {
           {userRole === 'admin' && (
             <section className="sidebar-section">
               <ErrorBoundary fallbackTitle="Admin Dashboard Error">
-                <CivicAdminDashboard
-                  onHighlightEdge={setSelectedEdgeId}
-                  citizenReports={citizenReports}
-                  onUpdateCitizenReport={(reportId: string, newStatus: CitizenReport['status']) => {
-                    const rep = citizenReports.find(r => r.id === reportId);
-                    setCitizenReports(prev => prev.map(r => r.id === reportId ? { ...r, status: newStatus } : r));
+                <Suspense fallback={<div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>Loading Civic Dashboard...</div>}>
+                  <CivicAdminDashboard
+                    onHighlightEdge={setSelectedEdgeId}
+                    citizenReports={citizenReports}
+                    onUpdateCitizenReport={(reportId: string, newStatus: CitizenReport['status']) => {
+                      const rep = citizenReports.find(r => r.id === reportId);
+                      setCitizenReports(prev => prev.map(r => r.id === reportId ? { ...r, status: newStatus } : r));
 
-                    if (newStatus === 'investigating') {
-                      setCivicToast({
-                        title: '🚧 Municipal Dispatch Order Initiated',
-                        detail: `PMC Work Order dispatched to ${rep?.landmarkName || 'reported location'}. Repair crew mobilized.`,
-                        points: 4,
-                        timestamp: Date.now()
-                      });
-                      audioGuidance.speakSafetyCue('Municipal repair crew mobilized for citizen report.');
-                    } else if (newStatus === 'resolved') {
-                      setCivicToast({
-                        title: '🎉 Closed-Loop Civic Resolution',
-                        detail: `Municipal electrical team repaired lighting at ${rep?.landmarkName || 'reported dark spot'}. Arterial illumination restored (+10 pts Safety Confidence)!`,
-                        points: 10,
-                        timestamp: Date.now()
-                      });
-                      audioGuidance.speakSafetyCue('Civic resolution complete. Lighting restored along corridor.');
-                      setDynamicEvents(prev => prev.filter(e => !e.title.toLowerCase().includes('blackout')));
-                    }
-                    setTimeout(() => setCivicToast(null), 7000);
-                  }}
-                />
+                      if (newStatus === 'investigating') {
+                        setCivicToast({
+                          title: '🚧 Municipal Dispatch Order Initiated',
+                          detail: `PMC Work Order dispatched to ${rep?.landmarkName || 'reported location'}. Repair crew mobilized.`,
+                          points: 4,
+                          timestamp: Date.now()
+                        });
+                        audioGuidance.speakSafetyCue('Municipal repair crew mobilized for citizen report.');
+                      } else if (newStatus === 'resolved') {
+                        setCivicToast({
+                          title: '🎉 Closed-Loop Civic Resolution',
+                          detail: `Municipal electrical team repaired lighting at ${rep?.landmarkName || 'reported dark spot'}. Arterial illumination restored (+10 pts Safety Confidence)!`,
+                          points: 10,
+                          timestamp: Date.now()
+                        });
+                        audioGuidance.speakSafetyCue('Civic resolution complete. Lighting restored along corridor.');
+                        setDynamicEvents(prev => prev.filter(e => !e.title.toLowerCase().includes('blackout')));
+                      }
+                      setTimeout(() => setCivicToast(null), 7000);
+                    }}
+                  />
+                </Suspense>
               </ErrorBoundary>
             </section>
           )}
@@ -938,7 +1085,19 @@ export const App: React.FC = () => {
           {userRole === 'volunteer' && (
             <section className="sidebar-section">
               <ErrorBoundary fallbackTitle="Volunteer Cockpit Error">
-                <VolunteerCockpit />
+                <Suspense fallback={<div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>Loading Volunteer Cockpit...</div>}>
+                  <VolunteerCockpit />
+                </Suspense>
+              </ErrorBoundary>
+            </section>
+          )}
+
+          {userRole === 'enterprise' && (
+            <section className="sidebar-section">
+              <ErrorBoundary fallbackTitle="Enterprise Transport Cockpit Error">
+                <Suspense fallback={<div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>Loading Enterprise Cockpit...</div>}>
+                  <EnterpriseCockpit />
+                </Suspense>
               </ErrorBoundary>
             </section>
           )}
@@ -1041,6 +1200,54 @@ export const App: React.FC = () => {
                 </div>
               )}
 
+              {/* Explicit Route Calculation Error / Loading State */}
+              {routeError && (
+                <section className="sidebar-section" role="alert">
+                  <div style={{
+                    padding: '12px 14px',
+                    backgroundColor: 'rgba(239, 68, 68, 0.14)',
+                    border: '1px solid rgba(239, 68, 68, 0.45)',
+                    borderRadius: '10px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '8px'
+                  }}>
+                    <div style={{ fontSize: '12px', fontWeight: 800, color: '#f87171' }}>
+                      Route Unavailable
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#fecaca', lineHeight: 1.4 }}>
+                      {routeError}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDestination(null);
+                        setRouteError(null);
+                      }}
+                      className="btn-civic"
+                      style={{ alignSelf: 'flex-start', padding: '5px 10px', fontSize: '11px', fontWeight: 700 }}
+                    >
+                      Clear Destination
+                    </button>
+                  </div>
+                </section>
+              )}
+
+              {isCalculatingRoutes && !routes && !routeError && destination && (
+                <section className="sidebar-section">
+                  <div style={{
+                    padding: '14px',
+                    backgroundColor: 'var(--surface-elevated)',
+                    borderRadius: '10px',
+                    border: '1px solid var(--border-subtle)',
+                    fontSize: '12px',
+                    color: 'var(--text-secondary)'
+                  }}>
+                    Calculating real-road routes within India...
+                  </div>
+                </section>
+              )}
+
               {/* Section 1: Route Alternatives (When Destination Selected) or Safe Radar View */}
               {routes && destination ? (
                 <section className="sidebar-section">
@@ -1058,6 +1265,11 @@ export const App: React.FC = () => {
                       }}
                       onOpenShelters={() => setIsSheltersModalOpen(true)}
                       onOpenRideShield={() => setIsCabShieldOpen(true)}
+                      onStartNavigation={() => {
+                        setIsLiveGpsActive(true);
+                        setIsSidebarCollapsed(true);
+                        audioGuidance.speakSafetyCue(`Live corridor watchdog engaged for ${activeRoute.name.split('·')[0].trim()}. 50-meter safety geofence armed.`);
+                      }}
                       currentLanguage={currentLanguage}
                     />
                   </ErrorBoundary>
@@ -1284,6 +1496,7 @@ export const App: React.FC = () => {
               onSelectSegment={setSelectedEdgeId}
               isPickingOnMap={isPickingOnMap}
               onMapPickLocation={handleMapPickLocation}
+              onCancelPickOnMap={() => setIsPickingOnMap(null)}
               citizenReports={citizenReports}
               theme={theme}
               travelProfile={travelProfile}
@@ -1305,13 +1518,15 @@ export const App: React.FC = () => {
       </main>
 
       {/* Community Citizen Incident Reporting Modal */}
-      <ReportHazardModal
-        isOpen={isReportModalOpen}
-        currentCoordinates={telemetry.currentPosition}
-        onClose={() => setIsReportModalOpen(false)}
-        onSubmitReport={handleNewCitizenReport}
-        onTriggerSos={() => setIsSosOpen(true)}
-      />
+      <Suspense fallback={null}>
+        <ReportHazardModal
+          isOpen={isReportModalOpen}
+          currentCoordinates={telemetry.currentPosition}
+          onClose={() => setIsReportModalOpen(false)}
+          onSubmitReport={handleNewCitizenReport}
+          onTriggerSos={() => setIsSosOpen(true)}
+        />
+      </Suspense>
 
       {/* Share Safe Route Pass Modal */}
       <RouteShareModal
@@ -1319,23 +1534,28 @@ export const App: React.FC = () => {
         activeRoute={activeRoute}
         origin={origin}
         destination={destination || origin}
+        tripId={trackingTripId}
         onClose={() => setIsShareModalOpen(false)}
       />
 
       {/* Zero-Install Guardian Live Tracking Interface */}
       {isTrackingMode && (
-        <ZeroInstallGuardianView
-          tripId={trackingTripId}
-          activeRoute={activeRoute}
-          telemetry={telemetry}
-          onExitTracking={() => {
-            setIsTrackingMode(false);
-            const url = new URL(window.location.href);
-            url.searchParams.delete('mode');
-            url.searchParams.delete('trip');
-            window.history.pushState({}, '', url.pathname.startsWith('/track') ? '/' : url.toString());
-          }}
-        />
+        <Suspense fallback={<div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>Loading Guardian Interface...</div>}>
+          <ZeroInstallGuardianView
+            tripId={trackingTripId}
+            activeRoute={activeRoute}
+            telemetry={telemetry}
+            commuterName={user?.displayName}
+            commuterPhone={user?.phoneNumber || undefined}
+            onExitTracking={() => {
+              setIsTrackingMode(false);
+              const url = new URL(window.location.href);
+              url.searchParams.delete('mode');
+              url.searchParams.delete('trip');
+              window.history.pushState({}, '', url.pathname.startsWith('/track') ? '/' : url.toString());
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Docked Civic Footer with Legal & A11y Links */}
@@ -1389,20 +1609,23 @@ export const App: React.FC = () => {
         currentPosition={activeUserCoordinates}
         activeRouteName={activeRoute.name}
         crossTrackDistanceMeters={telemetry.crossTrackDistanceMeters}
+        tripId={trackingTripId}
       />
 
       {/* Safe Cab & Auto Ride Shield Modal */}
-      <CabRideShieldModal
-        isOpen={isCabShieldOpen}
-        onClose={() => setIsCabShieldOpen(false)}
-        origin={origin}
-        destination={destination || origin}
-        activeRoute={activeRoute}
-        telemetry={telemetry}
-        onTripCompleted={() => setIsFeedbackOpen(true)}
-        onOpenSos={() => setIsSosOpen(true)}
-        currentLanguage={currentLanguage}
-      />
+      <Suspense fallback={null}>
+        <CabRideShieldModal
+          isOpen={isCabShieldOpen}
+          onClose={() => setIsCabShieldOpen(false)}
+          origin={origin}
+          destination={destination || origin}
+          activeRoute={activeRoute}
+          telemetry={telemetry}
+          onTripCompleted={() => setIsFeedbackOpen(true)}
+          onOpenSos={() => setIsSosOpen(true)}
+          currentLanguage={currentLanguage}
+        />
+      </Suspense>
 
       {/* 2-Tier Commuter End-of-Trip Feedback Modal */}
       <TripFeedbackModal
@@ -1414,11 +1637,13 @@ export const App: React.FC = () => {
       />
 
       {/* Ground-Level Street Audit 360° Modal */}
-      <StreetViewModal
-        isOpen={isStreetViewOpen}
-        data={streetViewData}
-        onClose={() => setIsStreetViewOpen(false)}
-      />
+      <Suspense fallback={null}>
+        <StreetViewModal
+          isOpen={isStreetViewOpen}
+          data={streetViewData}
+          onClose={() => setIsStreetViewOpen(false)}
+        />
+      </Suspense>
 
       {/* Simulated Incoming Decoy Fake Call Screen */}
       <FakeCallModal
@@ -1433,11 +1658,13 @@ export const App: React.FC = () => {
       />
 
       {/* Surakshit Kavach BLE Safety Charm & Mesh Hardware Modal */}
-      <SurakshitKavachCockpit
-        isOpen={isKavachModalOpen}
-        onClose={() => setIsKavachModalOpen(false)}
-        onTriggerSos={() => setIsSosOpen(true)}
-      />
+      <Suspense fallback={null}>
+        <SurakshitKavachCockpit
+          isOpen={isKavachModalOpen}
+          onClose={() => setIsKavachModalOpen(false)}
+          onTriggerSos={() => setIsSosOpen(true)}
+        />
+      </Suspense>
 
       {/* Active Corridor Safety Check-in Anomaly Modal */}
       {anomalyState.isOpen && (
@@ -1445,7 +1672,8 @@ export const App: React.FC = () => {
           anomalyState={anomalyState}
           telemetry={telemetry}
           activeRoute={activeRoute}
-          onDismiss={() => setAnomalyState(prev => ({ ...prev, isOpen: false }))}
+          tripId={trackingTripId}
+          onDismiss={() => handleDismissAnomaly(90000)}
           onSosDispatched={() => {
             setAnomalyState(prev => ({ ...prev, sosDispatched: true }));
             setIsSosOpen(true);

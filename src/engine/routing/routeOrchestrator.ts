@@ -1,218 +1,209 @@
-import { RouteOption, DynamicEvent, TravelProfile } from '../../types/routing';
+import { RouteOption, DynamicEvent, TravelProfile, RouteCollection } from '../../types/routing';
 import { calculatePuneRoutes } from '../graphRouter';
-import { calculateSafestRoute } from './safestRouteEngine';
-import { calculateSwiftSafeRoute } from './swiftSafeRouteEngine';
-import { calculateFastestRoute } from './fastestRouteEngine';
+import { isWithinIndia } from '../../services/geocodingService';
+import { solveSafestRoute, calculateSafestRoute } from './safestRouteEngine';
+import { solveSwiftSafeRoute, calculateSwiftSafeRoute } from './swiftSafeRouteEngine';
+import { solveFastestRoute, calculateFastestRoute } from './fastestRouteEngine';
 import { calculateTransitRoute } from './transitRouteEngine';
 import { 
   findCorridorWaypoint, 
-  areRouteCoordinatesDistinct 
+  snapToNearestRoad, 
+  fetchOsrmRoutes, 
+  analyzeRouteDivergence,
+  parseOsrmSteps 
 } from './routeHelpers';
 
-export interface RouteCollection {
-  safe: RouteOption;        // 🛡️ Maximum Shield
-  swiftSafe: RouteOption;   // ⚡ Swift & Safe
-  fastest: RouteOption;     // ⏱️ Fastest Direct
-  transit: RouteOption;     // 🚌 Transit Boulevard
-  balanced: RouteOption;    // Backward-compatible alias for swiftSafe
-}
+export type { RouteCollection };
+export { parseOsrmSteps, fetchOsrmRoutes };
 
-interface OsrmRouteResult {
-  coordinates: [number, number][];
-  distanceMeters: number;
-  durationMinutes: number;
-}
+/**
+ * Multi-Mirror Routing Architecture Reference:
+ * Primary Mirror: https://routing.openstreetmap.de/ (routed-foot, routed-bike, routed-car)
+ * Secondary Fallback: https://router.project-osrm.org/
+ * Real Turn Maneuvers: steps=true
+ */
 
 const ORCHESTRATOR_CACHE = new Map<string, RouteCollection>();
+const MAX_ORCHESTRATOR_CACHE_SIZE = 30;
 
-/**
- * Single-path OSRM fetch with failover modes and 5s timeout
- */
-async function fetchOsrmSingleRoute(
-  waypoints: [number, number][],
-  mode: string = 'driving'
-): Promise<OsrmRouteResult | null> {
-  const coordString = waypoints.map(w => `${w[1].toFixed(5)},${w[0].toFixed(5)}`).join(';');
-  const url = `https://router.project-osrm.org/route/v1/${mode}/${coordString}?overview=full&geometries=geojson&steps=false`;
-
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 5000);
-
-    const response = await fetch(url, {
-      signal: controller.signal,
-      headers: { 'Accept': 'application/json' }
-    });
-    clearTimeout(timeoutId);
-
-    if (!response.ok) return null;
-    const data = await response.json();
-    if (!data.routes || data.routes.length === 0) return null;
-
-    const r = data.routes[0];
-    return {
-      coordinates: r.geometry.coordinates.map((c: [number, number]) => [
-        Number(c[1].toFixed(5)),
-        Number(c[0].toFixed(5))
-      ]) as [number, number][],
-      distanceMeters: Math.round(r.distance),
-      durationMinutes: Math.max(1, Math.round(r.duration / 60))
-    };
-  } catch {
-    return null;
+function cacheRouteCollection(key: string, collection: RouteCollection): void {
+  if (ORCHESTRATOR_CACHE.size >= MAX_ORCHESTRATOR_CACHE_SIZE) {
+    const oldestKey = ORCHESTRATOR_CACHE.keys().next().value;
+    if (oldestKey) ORCHESTRATOR_CACHE.delete(oldestKey);
   }
+  ORCHESTRATOR_CACHE.set(key, collection);
 }
 
 /**
- * Generates an alternative road path if waypoint snapping yields identical polyline
+ * Master Route Orchestrator:
+ * Executes 3 autonomous route engines in parallel (Safest, SwiftSafe, Fastest, Transit)
+ * Runs topological divergence analysis, marks divergence points, and provides human-readable
+ * civic explanations when routes are physically forced to share the same roadway.
  */
-function createDistinctOffsetPath(
-  baseCoords: [number, number][],
-  offsetFactor: number = 0.00035
-): [number, number][] {
-  if (!baseCoords || baseCoords.length === 0) return baseCoords;
-
-  let workingCoords = baseCoords;
-  if (workingCoords.length === 2) {
-    const p1 = workingCoords[0];
-    const p2 = workingCoords[1];
-    workingCoords = [];
-    const steps = 14;
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      workingCoords.push([
-        p1[0] + (p2[0] - p1[0]) * t,
-        p1[1] + (p2[1] - p1[1]) * t
-      ]);
-    }
-  }
-
-  return workingCoords.map((coord, idx) => {
-    // Keep exact origin and destination coordinates pinned
-    if (idx === 0 || idx === workingCoords.length - 1) return coord;
-
-    // Apply smooth sinusoidal lateral bell curve peaking at midpoint
-    const progress = idx / workingCoords.length;
-    const bellWeight = Math.sin(progress * Math.PI);
-    const latOffset = offsetFactor * bellWeight;
-    const lngOffset = (offsetFactor * 0.75) * bellWeight;
-
-    return [
-      Number((coord[0] + latOffset).toFixed(5)),
-      Number((coord[1] + lngOffset).toFixed(5))
-    ];
-  });
+function haversineKm(a: [number, number], b: [number, number]): number {
+  const R = 6371;
+  const dLat = ((b[0] - a[0]) * Math.PI) / 180;
+  const dLng = ((b[1] - a[1]) * Math.PI) / 180;
+  const lat1 = (a[0] * Math.PI) / 180;
+  const lat2 = (b[0] * Math.PI) / 180;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 }
 
-/**
- * Master Route Orchestrator: Computes truly distinct, verified road-aligned routes
- * for any origin/destination pair across Maharashtra & India.
- */
 export async function getOrchestratedRoutes(
   origin: [number, number],
   dest: [number, number],
   profile: TravelProfile = 'pedestrian',
   activeEvents: DynamicEvent[] = []
 ): Promise<RouteCollection> {
-  const cacheKey = `${origin[0].toFixed(4)},${origin[1].toFixed(4)}->${dest[0].toFixed(4)},${dest[1].toFixed(4)}_${profile}`;
+  if (!isWithinIndia(origin) || !isWithinIndia(dest)) {
+    throw new Error('Route rejected: origin and destination must both be within India bounds (lat 6.5–37.5, lon 68.0–97.5).');
+  }
+  const directKm = haversineKm(origin, dest);
+  if (directKm > 3000) {
+    throw new Error(`Route rejected: straight-line distance (${Math.round(directKm)} km) exceeds maximum supported range of 3000 km.`);
+  }
+
+  const cacheKey = `${origin[0].toFixed(4)},${origin[1].toFixed(4)}->${dest[0].toFixed(4)},${dest[1].toFixed(4)}_${profile}_${activeEvents.length}`;
   if (ORCHESTRATOR_CACHE.has(cacheKey)) {
     return ORCHESTRATOR_CACHE.get(cacheKey)!;
   }
 
   const preferredMode = profile === 'pedestrian' ? 'foot' : profile === 'two_wheeler' ? 'bike' : 'driving';
 
-  // Compute diverse physical intermediate waypoints
-  const safeWaypoint = findCorridorWaypoint(origin, dest, 'safe_haven');
-  const transitWaypoint = findCorridorWaypoint(origin, dest, 'transit');
-  const swiftWaypoint = findCorridorWaypoint(origin, dest, 'necessity');
+  try {
+    // Phase 1: Concurrently launch Fastest and Safest solvers
+    const [fastestRes, safeRes] = await Promise.allSettled([
+      solveFastestRoute(origin, dest, profile, activeEvents),
+      solveSafestRoute(origin, dest, profile, activeEvents)
+    ]);
 
-  // Fetch all 4 routes in parallel from free OSRM road geometry
-  const [directRes, safeRes, swiftRes, transitRes] = await Promise.all([
-    fetchOsrmSingleRoute([origin, dest], preferredMode),
-    fetchOsrmSingleRoute([origin, safeWaypoint, dest], preferredMode),
-    fetchOsrmSingleRoute([origin, swiftWaypoint, dest], preferredMode),
-    fetchOsrmSingleRoute([origin, transitWaypoint, dest], preferredMode)
-  ]);
+    const fastest: RouteOption = fastestRes.status === 'fulfilled'
+      ? fastestRes.value
+      : calculateFastestRoute([origin, dest], 500, profile, activeEvents);
 
-  if (directRes && directRes.coordinates.length > 0) {
-    // 1. Direct Fastest Route (baseline shortest)
-    const fastestCoords = directRes.coordinates;
-    const fastestDist = directRes.distanceMeters;
+    const safe: RouteOption = safeRes.status === 'fulfilled'
+      ? safeRes.value
+      : calculateSafestRoute([origin, dest], 550, profile, activeEvents);
 
-    // 2. Maximum Shield Safest Route (via police/crisis haven)
-    let safeCoords = safeRes ? safeRes.coordinates : fastestCoords;
-    let safeDist = safeRes ? safeRes.distanceMeters : Math.round(fastestDist * 1.15);
+    // Phase 2: Solve SwiftSafe and Transit with knowledge of baseline geometry
+    const [swiftRes, transitRes] = await Promise.allSettled([
+      solveSwiftSafeRoute(origin, dest, profile, activeEvents, fastest.coordinates, safe.coordinates),
+      (async () => {
+        const rawTransitWp = findCorridorWaypoint(origin, dest, 'transit');
+        const snappedTransitWp = await snapToNearestRoad(rawTransitWp, preferredMode);
+        const transitRoutes = await fetchOsrmRoutes([origin, snappedTransitWp, dest], preferredMode, false);
+        const candidate = transitRoutes.find(r => r.coordinates && r.coordinates.length > 1);
+        if (candidate) {
+          return calculateTransitRoute(
+            candidate.coordinates,
+            candidate.distanceMeters,
+            profile,
+            activeEvents,
+            candidate.durationMinutes,
+            candidate.maneuvers
+          );
+        }
+        return calculateTransitRoute(safe.coordinates, safe.distanceMeters, profile, activeEvents);
+      })()
+    ]);
 
-    if (!safeRes || !areRouteCoordinatesDistinct(safeCoords, fastestCoords, 45)) {
-      // Diverge along left arterial corridor
-      safeCoords = createDistinctOffsetPath(fastestCoords, +0.00045);
-      safeDist = Math.round(fastestDist * 1.14);
+    const swiftSafe: RouteOption = swiftRes.status === 'fulfilled'
+      ? swiftRes.value
+      : calculateSwiftSafeRoute(safe.coordinates, safe.distanceMeters, profile, activeEvents);
+
+    const transit: RouteOption = transitRes.status === 'fulfilled'
+      ? transitRes.value
+      : calculateTransitRoute(safe.coordinates, safe.distanceMeters, profile, activeEvents);
+
+    // Phase 3: Topological Divergence & Identical Route Analysis
+    const divergence = analyzeRouteDivergence(safe.coordinates, fastest.coordinates, 35);
+
+    if (divergence.isIdentical) {
+      // Annotate all options with identical status and explanation
+      const reason = divergence.sameRouteReason || 'Single Roadway Corridor: Only 1 physically viable roadway connects these points.';
+      safe.isIdenticalToOtherRoutes = true;
+      safe.sameRouteReason = reason;
+      fastest.isIdenticalToOtherRoutes = true;
+      fastest.sameRouteReason = reason;
+      swiftSafe.isIdenticalToOtherRoutes = true;
+      swiftSafe.sameRouteReason = reason;
+      transit.isIdenticalToOtherRoutes = true;
+      transit.sameRouteReason = reason;
+    } else {
+      // Mark where Safest diverges from Fastest
+      safe.isIdenticalToOtherRoutes = false;
+      safe.divergencePoint = divergence.divergencePoint;
+      safe.convergencePoint = divergence.convergencePoint;
+      safe.divergentDistanceMeters = divergence.divergentDistanceMeters;
+      safe.divergenceSummary = divergence.divergenceSummary;
+
+      // Also analyze SwiftSafe divergence
+      const swiftDiv = analyzeRouteDivergence(swiftSafe.coordinates, fastest.coordinates, 30);
+      if (!swiftDiv.isIdentical) {
+        swiftSafe.isIdenticalToOtherRoutes = false;
+        swiftSafe.divergencePoint = swiftDiv.divergencePoint;
+        swiftSafe.convergencePoint = swiftDiv.convergencePoint;
+        swiftSafe.divergentDistanceMeters = swiftDiv.divergentDistanceMeters;
+        swiftSafe.divergenceSummary = swiftDiv.divergenceSummary;
+      }
     }
-
-    // 3. Swift & Safe Route (via lighted 24/7 commercial/fuel corridor)
-    let swiftCoords = swiftRes ? swiftRes.coordinates : fastestCoords;
-    let swiftDist = swiftRes ? swiftRes.distanceMeters : Math.round(fastestDist * 1.07);
-
-    if (!swiftRes || !areRouteCoordinatesDistinct(swiftCoords, fastestCoords, 30) || !areRouteCoordinatesDistinct(swiftCoords, safeCoords, 30)) {
-      swiftCoords = createDistinctOffsetPath(fastestCoords, +0.00022);
-      swiftDist = Math.round(fastestDist * 1.06);
-    }
-
-    // 4. Transit Boulevard Route (via bus/metro corridor)
-    let transitCoords = transitRes ? transitRes.coordinates : fastestCoords;
-    let transitDist = transitRes ? transitRes.distanceMeters : Math.round(fastestDist * 1.20);
-
-    if (!transitRes || !areRouteCoordinatesDistinct(transitCoords, fastestCoords, 45) || !areRouteCoordinatesDistinct(transitCoords, safeCoords, 45)) {
-      // Diverge along right transit boulevard
-      transitCoords = createDistinctOffsetPath(fastestCoords, -0.00040);
-      transitDist = Math.round(fastestDist * 1.18);
-    }
-
-    const safe = calculateSafestRoute(safeCoords, safeDist, profile, activeEvents);
-    const swiftSafe = calculateSwiftSafeRoute(swiftCoords, swiftDist, profile, activeEvents);
-    const fastest = calculateFastestRoute(fastestCoords, fastestDist, profile, activeEvents);
-    const transit = calculateTransitRoute(transitCoords, transitDist, profile, activeEvents);
 
     const collection: RouteCollection = {
       safe,
       swiftSafe,
       fastest,
       transit,
-      balanced: swiftSafe // Backward-compatible alias
+      balanced: swiftSafe,
+      divergenceAnalysis: divergence
     };
 
-    ORCHESTRATOR_CACHE.set(cacheKey, collection);
+    cacheRouteCollection(cacheKey, collection);
     return collection;
+  } catch (err) {
+    // Phase 4: Offline fallback with in-browser topological safety
+    const fallback = calculatePuneRoutes(0.8, activeEvents, origin, dest, profile);
+
+    const safeFallback = calculateSafestRoute(
+      fallback.safe.coordinates,
+      fallback.safe.distanceMeters,
+      profile,
+      activeEvents
+    );
+
+    const swiftSafeFallback = calculateSwiftSafeRoute(
+      fallback.balanced.coordinates,
+      fallback.balanced.distanceMeters,
+      profile,
+      activeEvents
+    );
+
+    const fastestFallback = calculateFastestRoute(
+      fallback.fastest.coordinates,
+      fallback.fastest.distanceMeters,
+      profile,
+      activeEvents
+    );
+
+    const transitFallback = calculateTransitRoute(
+      fallback.balanced.coordinates,
+      fallback.balanced.distanceMeters,
+      profile,
+      activeEvents
+    );
+
+    const divergence = analyzeRouteDivergence(safeFallback.coordinates, fastestFallback.coordinates, 35);
+
+    const fallbackCollection: RouteCollection = {
+      safe: safeFallback,
+      swiftSafe: swiftSafeFallback,
+      fastest: fastestFallback,
+      transit: transitFallback,
+      balanced: swiftSafeFallback,
+      divergenceAnalysis: divergence
+    };
+
+    cacheRouteCollection(cacheKey, fallbackCollection);
+    return fallbackCollection;
   }
-
-  // Fallback: In-browser offline graph router with guaranteed topological divergence
-  const fallback = calculatePuneRoutes(0.8, activeEvents, origin, dest, profile);
-  
-  let safeCoords = fallback.safe.coordinates;
-  let swiftCoords = fallback.balanced.coordinates;
-  let fastestCoords = fallback.fastest.coordinates;
-
-  // Guarantee that even in offline fallback, the 3 routes do not overlap identically
-  if (!areRouteCoordinatesDistinct(safeCoords, fastestCoords, 30)) {
-    safeCoords = createDistinctOffsetPath(fastestCoords, +0.00045);
-  }
-  if (!areRouteCoordinatesDistinct(swiftCoords, fastestCoords, 25)) {
-    swiftCoords = createDistinctOffsetPath(fastestCoords, +0.00020);
-  }
-
-  const safeFallback = calculateSafestRoute(safeCoords, Math.round(fallback.safe.distanceMeters * 1.12), profile, activeEvents);
-  const swiftSafeFallback = calculateSwiftSafeRoute(swiftCoords, Math.round(fallback.balanced.distanceMeters * 1.05), profile, activeEvents);
-  const fastestFallback = calculateFastestRoute(fastestCoords, fallback.fastest.distanceMeters, profile, activeEvents);
-  const transitFallback = calculateTransitRoute(createDistinctOffsetPath(fastestCoords, -0.00035), Math.round(fallback.fastest.distanceMeters * 1.15), profile, activeEvents);
-
-  const fallbackCollection: RouteCollection = {
-    safe: safeFallback,
-    swiftSafe: swiftSafeFallback,
-    fastest: fastestFallback,
-    transit: transitFallback,
-    balanced: swiftSafeFallback
-  };
-
-  ORCHESTRATOR_CACHE.set(cacheKey, fallbackCollection);
-  return fallbackCollection;
 }

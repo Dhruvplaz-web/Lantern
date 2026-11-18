@@ -1,3 +1,22 @@
+export const INDIA_BBOX = {
+  minLng: 68.0,
+  minLat: 6.5,
+  maxLng: 97.5,
+  maxLat: 37.5
+} as const;
+
+export function isWithinIndia(coords: [number, number]): boolean {
+  if (!Array.isArray(coords) || coords.length < 2) return false;
+  const [lat, lng] = coords;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+  return (
+    lat >= INDIA_BBOX.minLat &&
+    lat <= INDIA_BBOX.maxLat &&
+    lng >= INDIA_BBOX.minLng &&
+    lng <= INDIA_BBOX.maxLng
+  );
+}
+
 export type MaharashtraRegion = 
   | 'all'
   | 'pune' 
@@ -495,8 +514,282 @@ export const MAHARASHTRA_LANDMARKS: PuneLocation[] = [
   }
 ];
 
+export const NATIONAL_METRO_LANDMARKS: PuneLocation[] = [
+  // Delhi NCR
+  {
+    id: 'loc_delhi_cp',
+    name: 'Connaught Place (Rajiv Chowk)',
+    subtitle: 'Central Metro Interchange, New Delhi',
+    coordinates: [28.6315, 77.2167],
+    category: 'transit',
+    region: 'all'
+  },
+  {
+    id: 'loc_delhi_cyberhub',
+    name: 'DLF Cyber City / Cyber Hub',
+    subtitle: 'Rapid Metro Hub, Gurgaon, NCR',
+    coordinates: [28.4950, 77.0895],
+    category: 'it_hub',
+    region: 'all'
+  },
+  {
+    id: 'loc_delhi_noida62',
+    name: 'Noida Sector 62 (Electronic City)',
+    subtitle: 'Blue Line Metro Terminal, Noida, NCR',
+    coordinates: [28.6280, 77.3649],
+    category: 'it_hub',
+    region: 'all'
+  },
+  // Bengaluru
+  {
+    id: 'loc_blr_koramangala',
+    name: 'Koramangala Sony World Signal',
+    subtitle: 'Intermediate Ring Road, Bengaluru',
+    coordinates: [12.9352, 77.6245],
+    category: 'landmark',
+    region: 'all'
+  },
+  {
+    id: 'loc_blr_indiranagar',
+    name: 'Indiranagar 100ft Road',
+    subtitle: 'Metro Purple Line, Bengaluru',
+    coordinates: [12.9784, 77.6408],
+    category: 'transit',
+    region: 'all'
+  },
+  {
+    id: 'loc_blr_electronic_city',
+    name: 'Electronic City Toll Gate',
+    subtitle: 'Hosur Elevated Expressway, Bengaluru',
+    coordinates: [12.8452, 77.6602],
+    category: 'it_hub',
+    region: 'all'
+  },
+  // Hyderabad
+  {
+    id: 'loc_hyd_hitec_city',
+    name: 'Cyber Towers, Hitec City',
+    subtitle: 'Madhapur IT Corridor, Hyderabad',
+    coordinates: [17.4504, 78.3808],
+    category: 'it_hub',
+    region: 'all'
+  },
+  {
+    id: 'loc_hyd_gachibowli',
+    name: 'Gachibowli Outer Ring Road Junction',
+    subtitle: 'Financial District, Hyderabad',
+    coordinates: [17.4401, 78.3489],
+    category: 'it_hub',
+    region: 'all'
+  },
+  // Kolkata
+  {
+    id: 'loc_kol_park_street',
+    name: 'Park Street Metro Station',
+    subtitle: 'Jawaharlal Nehru Road, Kolkata',
+    coordinates: [22.5535, 88.3518],
+    category: 'transit',
+    region: 'all'
+  },
+  {
+    id: 'loc_kol_saltlake_sec5',
+    name: 'Salt Lake Sector V IT Hub',
+    subtitle: 'Bidhannagar Green Line Metro, Kolkata',
+    coordinates: [22.5802, 88.4357],
+    category: 'it_hub',
+    region: 'all'
+  },
+  // Chennai
+  {
+    id: 'loc_chn_omr',
+    name: 'OMR IT Expressway (Tidel Park)',
+    subtitle: 'Rajiv Gandhi Salai, Taramani, Chennai',
+    coordinates: [12.9890, 80.2474],
+    category: 'it_hub',
+    region: 'all'
+  },
+  {
+    id: 'loc_chn_central',
+    name: 'Chennai Central MGR Station',
+    subtitle: 'Central Metro Hub, Park Town, Chennai',
+    coordinates: [13.0827, 80.2707],
+    category: 'transit',
+    region: 'all'
+  },
+  // Ahmedabad & Gujarat Corridors
+  {
+    id: 'loc_amd_sg_highway',
+    name: 'SG Highway (ISKCON Cross Road)',
+    subtitle: 'Commercial Corridor, Ahmedabad, Gujarat',
+    coordinates: [23.0298, 72.5074],
+    category: 'landmark',
+    region: 'all'
+  },
+  {
+    id: 'loc_amd_gift_city',
+    name: 'GIFT City Financial Hub',
+    subtitle: 'Gandhinagar-Ahmedabad Tech Corridor, Gujarat',
+    coordinates: [23.1610, 72.6841],
+    category: 'it_hub',
+    region: 'all'
+  },
+  {
+    id: 'loc_surat_ringroad',
+    name: 'Surat (Athwa Gate / Ring Road)',
+    subtitle: 'Dumas Road & Diamond Bourse Hub, Surat, Gujarat',
+    coordinates: [21.1702, 72.8311],
+    category: 'district_hq',
+    region: 'all'
+  },
+  {
+    id: 'loc_vadodara_alkapuri',
+    name: 'Vadodara (Alkapuri / Central Station)',
+    subtitle: 'RC Dutt Road Commercial Hub, Vadodara, Gujarat',
+    coordinates: [22.3106, 73.1812],
+    category: 'district_hq',
+    region: 'all'
+  },
+  // Rajasthan
+  {
+    id: 'loc_jaipur_mi_road',
+    name: 'Jaipur (MI Road / Malviya Nagar Hub)',
+    subtitle: 'Jawahar Circle & Central Arterial, Jaipur, Rajasthan',
+    coordinates: [26.8530, 75.8050],
+    category: 'district_hq',
+    region: 'all'
+  },
+  // Uttar Pradesh
+  {
+    id: 'loc_lucknow_gomtinagar',
+    name: 'Lucknow (Gomti Nagar / Hazratganj)',
+    subtitle: 'Shaheed Path & IT City Corridor, Lucknow, UP',
+    coordinates: [26.8500, 80.9950],
+    category: 'district_hq',
+    region: 'all'
+  },
+  {
+    id: 'loc_kanpur_mallroad',
+    name: 'Kanpur (Mall Road / Z Square)',
+    subtitle: 'Civil Lines Arterial, Kanpur, Uttar Pradesh',
+    coordinates: [26.4670, 80.3500],
+    category: 'district_hq',
+    region: 'all'
+  },
+  {
+    id: 'loc_varanasi_cantt',
+    name: 'Varanasi (Cantt Station / Sigra)',
+    subtitle: 'Godowlia-Varanasi Junction Corridor, Uttar Pradesh',
+    coordinates: [25.3280, 82.9860],
+    category: 'transit',
+    region: 'all'
+  },
+  // Madhya Pradesh
+  {
+    id: 'loc_indore_vijaynagar',
+    name: 'Indore (Vijay Nagar / Super Corridor)',
+    subtitle: 'BRTS Corridor & IT Park, Indore, Madhya Pradesh',
+    coordinates: [22.7533, 75.8937],
+    category: 'it_hub',
+    region: 'all'
+  },
+  {
+    id: 'loc_bhopal_mpnagar',
+    name: 'Bhopal (MP Nagar Zone 1 / VIP Road)',
+    subtitle: 'Capital Commercial Corridor, Bhopal, MP',
+    coordinates: [23.2330, 77.4340],
+    category: 'district_hq',
+    region: 'all'
+  },
+  // Punjab & Haryana
+  {
+    id: 'loc_chandigarh_sec17',
+    name: 'Chandigarh (Sector 17 Plaza / IT Park)',
+    subtitle: 'Madhya Marg Arterial, Chandigarh Tricity',
+    coordinates: [30.7398, 76.7827],
+    category: 'district_hq',
+    region: 'all'
+  },
+  // Bihar & Jharkhand
+  {
+    id: 'loc_patna_dakbungalow',
+    name: 'Patna (Dak Bungalow / Bailey Road)',
+    subtitle: 'Frazer Road Commercial Junction, Patna, Bihar',
+    coordinates: [25.6090, 85.1370],
+    category: 'district_hq',
+    region: 'all'
+  },
+  {
+    id: 'loc_ranchi_mainroad',
+    name: 'Ranchi (Albert Ekka Chowk / Main Road)',
+    subtitle: 'Harmu Bypass Corridor, Ranchi, Jharkhand',
+    coordinates: [23.3640, 85.3240],
+    category: 'district_hq',
+    region: 'all'
+  },
+  // Odisha
+  {
+    id: 'loc_bbsr_infocity',
+    name: 'Bhubaneswar (Patia InfoCity / KIIT)',
+    subtitle: 'Janpath & Nandankanan Road, Bhubaneswar, Odisha',
+    coordinates: [20.3533, 85.8190],
+    category: 'it_hub',
+    region: 'all'
+  },
+  // Kerala
+  {
+    id: 'loc_kochi_mgroad',
+    name: 'Kochi (MG Road / Infopark Kakkanad)',
+    subtitle: 'Kochi Metro Corridor & Seaport-Airport Road, Kerala',
+    coordinates: [9.9723, 76.2784],
+    category: 'it_hub',
+    region: 'all'
+  },
+  // Andhra Pradesh
+  {
+    id: 'loc_vizag_siripuram',
+    name: 'Visakhapatnam (Siripuram / Beach Road)',
+    subtitle: 'VIP Road & Madhurawada IT SEZ, Visakhapatnam, AP',
+    coordinates: [17.7210, 83.3150],
+    category: 'it_hub',
+    region: 'all'
+  },
+  // Assam & North East
+  {
+    id: 'loc_guwahati_gsroad',
+    name: 'Guwahati (GS Road / Dispur Capital Hub)',
+    subtitle: 'Christian Basti & Supermarket Junction, Guwahati, Assam',
+    coordinates: [26.1445, 91.7900],
+    category: 'district_hq',
+    region: 'all'
+  },
+  // Uttarakhand & Himachal
+  {
+    id: 'loc_dehradun_rajpur',
+    name: 'Dehradun (Clock Tower / Rajpur Road)',
+    subtitle: 'Central Arterial Corridor, Dehradun, Uttarakhand',
+    coordinates: [30.3256, 78.0437],
+    category: 'district_hq',
+    region: 'all'
+  },
+  // Goa
+  {
+    id: 'loc_goa_panaji',
+    name: 'Goa (Panaji Dayanand Bandodkar Marg)',
+    subtitle: 'Miramar-Panaji Coastal Strip, Goa',
+    coordinates: [15.4909, 73.8278],
+    category: 'district_hq',
+    region: 'all'
+  }
+];
+
+// Comprehensive pan-India landmark and transit headquarters database
+export const PAN_INDIA_LANDMARKS: PuneLocation[] = [
+  ...NATIONAL_METRO_LANDMARKS,
+  ...MAHARASHTRA_LANDMARKS
+];
+
 // Backward-compatible alias for existing imports
-export const PUNE_LANDMARKS = MAHARASHTRA_LANDMARKS;
+export const PUNE_LANDMARKS = PAN_INDIA_LANDMARKS;
 
 // Quick Strategic Highway Corridors across Maharashtra
 export const STRATEGIC_CORRIDORS: StrategicCorridor[] = [
@@ -558,37 +851,48 @@ export const STRATEGIC_CORRIDORS: StrategicCorridor[] = [
   }
 ];
 
+// High-performance In-Memory Spatial & Geocoding Caches (10-minute TTL)
+const searchMemoryCache = new Map<string, { timestamp: number; results: PuneLocation[] }>();
+const reverseMemoryCache = new Map<string, PuneLocation>();
+
 /**
  * Searches locations across all 36 Maharashtra districts + live OpenStreetMap Nominatim
  */
 export async function searchPuneLocations(
   query: string, 
-  regionFilter: MaharashtraRegion = 'all'
+  regionFilter: MaharashtraRegion = 'all',
+  userCoords?: [number, number]
 ): Promise<PuneLocation[]> {
   const sanitized = query.replace(/[<>'";&]/g, '').trim().slice(0, 100);
   const trimmed = sanitized.toLowerCase();
 
-  // If query is empty, provide balanced, high-priority recommendations across Maharashtra
+  // If query is empty, provide balanced, high-priority recommendations across Pan-India
   if (!trimmed) {
     if (regionFilter === 'all') {
       const curatedPickIds = [
-        'loc_jspm_tathawade',
+        'loc_delhi_cp',
         'loc_mumbai_bkc',
+        'loc_blr_indiranagar',
+        'loc_hyd_hitech',
+        'loc_jspm_tathawade',
         'loc_mumbai_csmt',
         'loc_nashik_panchavati',
-        'loc_aurangabad_sambhaji',
-        'loc_nagpur_zeromile',
-        'loc_kolhapur_mahalaxmi',
-        'loc_solapur_siddheshwar',
-        'loc_kothrud_stand'
+        'loc_nagpur_zeromile'
       ];
-      return MAHARASHTRA_LANDMARKS.filter(l => curatedPickIds.includes(l.id));
+      return PAN_INDIA_LANDMARKS.filter(l => curatedPickIds.includes(l.id));
     }
-    return MAHARASHTRA_LANDMARKS.filter(l => l.region === regionFilter).slice(0, 8);
+    return PAN_INDIA_LANDMARKS.filter(l => l.region === regionFilter).slice(0, 8);
+  }
+
+  // Check in-memory search cache to eliminate duplicate network calls
+  const cacheKey = `${trimmed}_${regionFilter}_${userCoords ? `${userCoords[0].toFixed(2)}_${userCoords[1].toFixed(2)}` : 'all'}`;
+  const cached = searchMemoryCache.get(cacheKey);
+  if (cached && (Date.now() - cached.timestamp < 600000)) {
+    return cached.results;
   }
 
   // 1. Instant local search across curated landmarks
-  const localMatches = MAHARASHTRA_LANDMARKS.filter(loc => {
+  const localMatches = PAN_INDIA_LANDMARKS.filter(loc => {
     const matchesRegion = regionFilter === 'all' || loc.region === regionFilter;
     const matchesText = loc.name.toLowerCase().includes(trimmed) || 
                         loc.subtitle.toLowerCase().includes(trimmed);
@@ -599,12 +903,14 @@ export async function searchPuneLocations(
     return localMatches.slice(0, 8);
   }
 
-  // 2. Pan-India Live Search via Photon API (Fast, Free, No State Bias)
+  // 2. Pan-India Live Search via Photon API (Fast, Free, Localized around user position)
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 3500);
 
-    const photonUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=8&lang=en`;
+    const biasLat = userCoords && isWithinIndia(userCoords) ? userCoords[0] : 20.5937;
+    const biasLon = userCoords && isWithinIndia(userCoords) ? userCoords[1] : 78.9629;
+    const photonUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=12&lang=en&lat=${biasLat}&lon=${biasLon}&bbox=68,6.5,97.5,37.5`;
     const res = await fetch(photonUrl, {
       signal: controller.signal,
       headers: { 'Accept': 'application/json' }
@@ -614,7 +920,20 @@ export async function searchPuneLocations(
     if (res.ok) {
       const data = await res.json();
       if (data && data.features && data.features.length > 0) {
-        const photonLocations: PuneLocation[] = data.features.map((f: any, idx: number) => {
+        // Strictly filter to features inside India bounds and India countrycode (rejects e.g. Lahore PK inside rect bbox)
+        const indianFeatures = data.features.filter((f: any) => {
+          const rawCoords = f?.geometry?.coordinates;
+          if (!Array.isArray(rawCoords) || rawCoords.length < 2) return false;
+          const coords: [number, number] = [Number(rawCoords[1]), Number(rawCoords[0])];
+          if (!isWithinIndia(coords)) return false;
+          const cc = String(f?.properties?.countrycode || '').toUpperCase();
+          const country = String(f?.properties?.country || '').toLowerCase();
+          if (cc && cc !== 'IN') return false;
+          if (country && !country.includes('india')) return false;
+          return true;
+        });
+
+        const photonLocations: PuneLocation[] = indianFeatures.map((f: any, idx: number) => {
           const props = f.properties || {};
           const coords: [number, number] = [
             Number(f.geometry.coordinates[1].toFixed(5)),
@@ -634,20 +953,23 @@ export async function searchPuneLocations(
           };
         });
 
-        // Prepend any strong local matches
-        return [...localMatches.slice(0, 2), ...photonLocations].slice(0, 8);
+        if (photonLocations.length > 0 || localMatches.length > 0) {
+          const combined = [...localMatches.slice(0, 2), ...photonLocations].slice(0, 8);
+          searchMemoryCache.set(cacheKey, { timestamp: Date.now(), results: combined });
+          return combined;
+        }
       }
     }
   } catch {
     // Photon timeout, fallback to Nominatim
   }
 
-  // 3. Fallback: OpenStreetMap Nominatim Pan-India Geocoding
+  // 3. Fallback: OpenStreetMap Nominatim Pan-India Geocoding (strictly bounded to India)
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 3500);
 
-    const nominatimUrl = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query + ', India')}&limit=8`;
+    const nominatimUrl = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=in&viewbox=68,37.5,97.5,6.5&bounded=1&q=${encodeURIComponent(query)}&limit=8`;
     const res = await fetch(nominatimUrl, {
       signal: controller.signal,
       headers: { 'Accept': 'application/json' }
@@ -657,25 +979,32 @@ export async function searchPuneLocations(
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data) && data.length > 0) {
-        const nomLocations: PuneLocation[] = data.map((item: any, idx: number) => ({
-          id: `nom_${item.place_id || idx}`,
-          name: item.display_name.split(',')[0].trim(),
-          subtitle: item.display_name.split(',').slice(1, 4).join(',').trim(),
-          coordinates: [
-            Number(parseFloat(item.lat).toFixed(5)),
-            Number(parseFloat(item.lon).toFixed(5))
-          ],
-          category: 'landmark',
-          region: 'all'
-        }));
-        return nomLocations;
+        const nomLocations: PuneLocation[] = data
+          .map((item: any, idx: number) => ({
+            id: `nom_${item.place_id || idx}`,
+            name: item.display_name.split(',')[0].trim(),
+            subtitle: item.display_name.split(',').slice(1, 4).join(',').trim(),
+            coordinates: [
+              Number(parseFloat(item.lat).toFixed(5)),
+              Number(parseFloat(item.lon).toFixed(5))
+            ] as [number, number],
+            category: 'landmark' as const,
+            region: 'all' as const
+          }))
+          .filter(loc => isWithinIndia(loc.coordinates));
+        if (nomLocations.length > 0) {
+          searchMemoryCache.set(cacheKey, { timestamp: Date.now(), results: nomLocations });
+          return nomLocations;
+        }
       }
     }
   } catch {
     // Return local matches if network fails
   }
 
-  return localMatches.slice(0, 8);
+  const finalLocal = localMatches.slice(0, 8);
+  searchMemoryCache.set(cacheKey, { timestamp: Date.now(), results: finalLocal });
+  return finalLocal;
 }
 
 export function parseCoordinates(query: string): [number, number] | null {
@@ -711,131 +1040,156 @@ export function parseCoordinates(query: string): [number, number] | null {
 
 export async function reverseGeocode(coords: [number, number]): Promise<PuneLocation> {
   const [lat, lng] = coords;
+  const reverseKey = `${lat.toFixed(4)}_${lng.toFixed(4)}`;
+  const cachedLoc = reverseMemoryCache.get(reverseKey);
+  if (cachedLoc) return cachedLoc;
+
   try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 3500);
     const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`, {
+      signal: controller.signal,
       headers: { 'Accept': 'application/json' }
     });
+    clearTimeout(timeoutId);
     if (res.ok) {
       const data = await res.json();
       const road = data.address?.road || data.address?.neighbourhood || data.address?.suburb;
-      const city = data.address?.city || data.address?.town || data.address?.county || 'Pune';
+      const city = data.address?.city || data.address?.town || data.address?.county || data.address?.state || 'India';
       const name = data.name || road || `Location (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
       const subtitle = [data.address?.suburb || road, city, data.address?.state].filter(Boolean).join(', ');
-      return {
+      const locObj: PuneLocation = {
         id: `custom_${lat.toFixed(5)}_${lng.toFixed(5)}`,
         name,
         subtitle: subtitle || `${lat.toFixed(4)}°N, ${lng.toFixed(4)}°E`,
         coordinates: coords,
         category: 'landmark'
       };
+      reverseMemoryCache.set(reverseKey, locObj);
+      return locObj;
     }
   } catch {
     // fallback
   }
 
-  return {
+  const fallbackLoc: PuneLocation = {
     id: `custom_${lat.toFixed(5)}_${lng.toFixed(5)}`,
     name: `Custom Location (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
     subtitle: `Coordinates: ${lat.toFixed(5)}, ${lng.toFixed(5)}`,
     coordinates: coords,
     category: 'landmark'
   };
+  reverseMemoryCache.set(reverseKey, fallbackLoc);
+  return fallbackLoc;
 }
 
-export function getUserCurrentLocation(): Promise<PuneLocation> {
+export function getUserCurrentLocation(forceFresh: boolean = false): Promise<PuneLocation> {
   return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
       reject(new Error('Geolocation is not supported by your browser'));
       return;
     }
 
-    const processCoords = async (latitude: number, longitude: number, isFallback = false): Promise<PuneLocation> => {
-      const coords: [number, number] = [
-        Number(latitude.toFixed(5)),
-        Number(longitude.toFixed(5))
-      ];
+    let hasResolved = false;
 
-      try {
-        localStorage.setItem('surakshit_last_gps', JSON.stringify(coords));
-      } catch {
-        // ignore
-      }
+    const commitAndResolve = async (lat: number, lng: number, isRealGps: boolean = true) => {
+      if (hasResolved) return;
+      hasResolved = true;
 
-      const freshId = `gps_${Date.now()}`;
+      const coords: [number, number] = [Number(lat.toFixed(5)), Number(lng.toFixed(5))];
 
-      try {
-        const loc = await reverseGeocode(coords);
-        loc.id = freshId;
-        loc.name = '📍 Your Current Location';
-        loc.subtitle = `${loc.subtitle} (GPS Live)`;
-        loc.coordinates = coords;
-        return loc;
-      } catch {
-        return {
-          id: freshId,
-          name: '📍 Your Current Location',
-          subtitle: `GPS: ${coords[0].toFixed(4)}°N, ${coords[1].toFixed(4)}°E${isFallback ? ' (Network)' : ''}`,
-          coordinates: coords,
-          category: 'landmark'
-        };
-      }
-    };
-
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
+      if (isRealGps) {
         try {
-          const loc = await processCoords(pos.coords.latitude, pos.coords.longitude, false);
-          resolve(loc);
-        } catch (e) {
-          reject(e);
-        }
-      },
-      async (err1) => {
-        console.warn('Fast GPS attempt timed out or failed, checking cached coordinates...', err1.message);
-
-        try {
-          const cached = localStorage.getItem('surakshit_last_gps');
-          if (cached) {
-            const parsed: [number, number] = JSON.parse(cached);
-            if (Array.isArray(parsed) && parsed.length === 2) {
-              resolve({
-                id: `gps_cached_${Date.now()}`,
-                name: '📍 Last Known Location',
-                subtitle: `GPS: ${parsed[0].toFixed(4)}°N, ${parsed[1].toFixed(4)}°E (Saved)`,
-                coordinates: parsed,
-                category: 'landmark'
-              });
-              return;
-            }
-          }
+          localStorage.setItem('surakshit_last_gps', JSON.stringify(coords));
         } catch {
           // ignore
         }
+      }
 
-        // Stage 3: Low accuracy fallback
-        navigator.geolocation.getCurrentPosition(
-          async (pos) => {
-            try {
-              const loc = await processCoords(pos.coords.latitude, pos.coords.longitude, true);
-              resolve(loc);
-            } catch (e) {
-              reject(e);
+      try {
+        const enriched = await reverseGeocode(coords);
+        enriched.id = `gps_${Date.now()}`;
+        enriched.name = enriched.name || '📍 Your Live Location';
+        enriched.subtitle = `${enriched.subtitle} (Live GPS)`;
+        resolve(enriched);
+      } catch {
+        resolve({
+          id: `gps_${Date.now()}`,
+          name: '📍 Your Live Location',
+          subtitle: `GPS: ${coords[0].toFixed(4)}°N, ${coords[1].toFixed(4)}°E`,
+          coordinates: coords,
+          category: 'landmark'
+        });
+      }
+    };
+
+    // If NOT forceFresh, check if we have a recent GPS fix in localStorage
+    if (!forceFresh) {
+      try {
+        const cached = localStorage.getItem('surakshit_last_gps');
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed) && parsed.length === 2 && !isNaN(parsed[0]) && !isNaN(parsed[1])) {
+            commitAndResolve(parsed[0], parsed[1], true);
+            return;
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    // Stage 1: High-Accuracy GPS (GNSS Satellites + Real Wi-Fi Precision Triangulation)
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        commitAndResolve(pos.coords.latitude, pos.coords.longitude, true);
+      },
+      (err1) => {
+        console.warn('[Geolocation] High-accuracy fix unavailable or timed out:', err1.message);
+
+        // If user explicitly denied permission (code 1), do not retry browser API
+        if (err1.code === 1) {
+          detectCityFromIp().then((ipLoc) => {
+            if (ipLoc) {
+              resolve(ipLoc);
+            } else {
+              reject(new Error('Location access denied. Please allow location access in your browser.'));
             }
+          }).catch(() => {
+            reject(new Error('Location access denied. Please allow location access in your browser.'));
+          });
+          return;
+        }
+
+        // Stage 2: Coarse Network Triangulation Fallback
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            commitAndResolve(pos.coords.latitude, pos.coords.longitude, true);
           },
           (err2) => {
-            reject(err2);
+            console.warn('[Geolocation] Coarse geolocation failed:', err2.message);
+            // Stage 3: Network IP estimation (last resort fallback only)
+            detectCityFromIp().then((ipLoc) => {
+              if (ipLoc) {
+                resolve(ipLoc);
+              } else {
+                reject(err2);
+              }
+            }).catch(() => {
+              reject(err2);
+            });
           },
           {
             enableHighAccuracy: false,
-            maximumAge: 120000,
-            timeout: 10000
+            maximumAge: forceFresh ? 0 : 60000,
+            timeout: 3500
           }
         );
       },
       {
         enableHighAccuracy: true,
-        maximumAge: 60000,
-        timeout: 4000
+        maximumAge: forceFresh ? 0 : 15000,
+        timeout: 4500
       }
     );
   });
@@ -847,41 +1201,140 @@ export function watchUserLiveLocation(
 ): () => void {
   if (!navigator.geolocation) return () => {};
 
-  let consecutiveErrors = 0;
+  let activeWatchId: number | null = null;
+  let useHighAccuracy = true;
 
-  const watchId = navigator.geolocation.watchPosition(
-    (pos) => {
-      consecutiveErrors = 0;
-      const coords: [number, number] = [
-        Number(pos.coords.latitude.toFixed(5)),
-        Number(pos.coords.longitude.toFixed(5))
-      ];
-      try {
-        localStorage.setItem('surakshit_last_gps', JSON.stringify(coords));
-      } catch {
-        // ignore
+  // Immediately emit cached GPS coordinates if available to eliminate startup freeze
+  try {
+    const cached = localStorage.getItem('surakshit_last_gps');
+    if (cached) {
+      const parsed: [number, number] = JSON.parse(cached);
+      if (Array.isArray(parsed) && parsed.length === 2) {
+        onUpdate(parsed, 45); // Seed with moderate accuracy estimate
       }
-      onUpdate(coords, pos.coords.accuracy || 10);
-    },
-    (err) => {
-      if (err.code === 3) {
-        consecutiveErrors++;
-        if (consecutiveErrors <= 1) {
-          console.warn('Live GPS watchPosition timeout, keeping last valid location.');
-        }
-        return;
-      }
-      if (onError) onError(err);
-    },
-    {
-      enableHighAccuracy: true, // Use real GPS satellite/chip positioning
-      maximumAge: 2000,
-      timeout: 10000
     }
-  );
+  } catch {}
+
+  const startWatcher = (highAccuracy: boolean) => {
+    if (activeWatchId !== null) {
+      navigator.geolocation.clearWatch(activeWatchId);
+      activeWatchId = null;
+    }
+
+    let lastEmitTime = 0;
+    activeWatchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const now = Date.now();
+        if (now - lastEmitTime < 800) return; // Throttle to prevent main thread saturation
+        lastEmitTime = now;
+        const coords: [number, number] = [
+          Number(pos.coords.latitude.toFixed(5)),
+          Number(pos.coords.longitude.toFixed(5))
+        ];
+        try {
+          localStorage.setItem('surakshit_last_gps', JSON.stringify(coords));
+        } catch {}
+        onUpdate(coords, pos.coords.accuracy || 10);
+      },
+      (err) => {
+        // Code 3 = TIMEOUT, Code 2 = POSITION_UNAVAILABLE
+        if ((err.code === 3 || err.code === 2) && useHighAccuracy) {
+          console.warn('[LiveGPS] High-accuracy satellite timeout, switching to fused network provider.');
+          useHighAccuracy = false;
+          startWatcher(false);
+          return;
+        }
+        if (onError) onError(err);
+      },
+      {
+        enableHighAccuracy: highAccuracy,
+        maximumAge: highAccuracy ? 2000 : 8000,
+        timeout: highAccuracy ? 5000 : 8000
+      }
+    );
+  };
+
+  // Start with High-Accuracy GPS first for true street-level precision
+  startWatcher(true);
 
   return () => {
-    navigator.geolocation.clearWatch(watchId);
+    if (activeWatchId !== null) {
+      navigator.geolocation.clearWatch(activeWatchId);
+      activeWatchId = null;
+    }
   };
 }
+
+/**
+ * Resolves approximate commuter city location using client-side open-source IP lookup with multi-endpoint failover
+ */
+export async function detectCityFromIp(): Promise<PuneLocation | null> {
+  const fetchWithTimeout = async (url: string, timeoutMs = 2000): Promise<any> => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { signal: controller.signal, headers: { 'Accept': 'application/json' } });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.json();
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
+
+  const queries = [
+    // Open-source Mirror 1: freeipapi.com (CORS enabled, HTTPS, high rate limit)
+    fetchWithTimeout('https://freeipapi.com/api/json').then(data => {
+      if (typeof data?.latitude === 'number' && typeof data?.longitude === 'number' && (data.latitude !== 0 || data.longitude !== 0)) {
+        return {
+          lat: data.latitude,
+          lng: data.longitude,
+          city: data.cityName || 'Current City',
+          region: data.regionName || data.countryName || 'India'
+        };
+      }
+      throw new Error('Invalid coordinates');
+    }),
+    // Open-source Mirror 2: ipwho.is (CORS enabled, HTTPS)
+    fetchWithTimeout('https://ipwho.is/').then(data => {
+      if (data?.success !== false && typeof data?.latitude === 'number' && typeof data?.longitude === 'number' && (data.latitude !== 0 || data.longitude !== 0)) {
+        return {
+          lat: data.latitude,
+          lng: data.longitude,
+          city: data.city || 'Current City',
+          region: data.region || data.country || 'India'
+        };
+      }
+      throw new Error('Invalid coordinates');
+    }),
+    // Fallback Mirror 3: ipapi.co
+    fetchWithTimeout('https://ipapi.co/json/').then(data => {
+      if (typeof data?.latitude === 'number' && typeof data?.longitude === 'number' && (data.latitude !== 0 || data.longitude !== 0)) {
+        return {
+          lat: data.latitude,
+          lng: data.longitude,
+          city: data.city || 'Current City',
+          region: data.region || data.country_name || 'India'
+        };
+      }
+      throw new Error('Invalid coordinates');
+    })
+  ];
+
+  try {
+    const result = await Promise.any(queries);
+    const coords: [number, number] = [Number(result.lat.toFixed(5)), Number(result.lng.toFixed(5))];
+    return {
+      id: `ip_${Date.now()}`,
+      name: `📍 ${result.city}`,
+      subtitle: `${result.region} (Network Location)`,
+      coordinates: coords,
+      category: 'landmark',
+      region: 'all'
+    };
+  } catch {
+    return null;
+  }
+}
+
+export const searchPanIndiaLocations = searchPuneLocations;
 
