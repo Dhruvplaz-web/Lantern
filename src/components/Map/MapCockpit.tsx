@@ -987,7 +987,7 @@ export const MapCockpit: React.FC<Props> = ({
           >
             <Layers size={14} color="var(--accent-amber)" />
             <span>
-              {mapStyle === 'google_roads' ? '🗺️ Google Maps' : mapStyle === 'google_hybrid' ? '🛰️ Google Hybrid' : mapStyle === 'google_terrain' ? '⛰️ Google Terrain' : mapStyle === 'osm_dark' ? '🌙 Night Map' : '🌐 OpenStreetMap'}
+              {mapStyle === 'google_roads' ? '🗺️ Google Maps' : mapStyle === 'nasa_night' ? '🛰️ NASA Night (~500m)' : mapStyle === 'google_hybrid' ? '🛰️ Google Hybrid' : mapStyle === 'google_terrain' ? '⛰️ Google Terrain' : mapStyle === 'osm_dark' ? '🌙 Night Map' : '🌐 OpenStreetMap'}
             </span>
             <ChevronDown size={13} style={{ transform: isLayerMenuOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s ease', color: 'var(--text-muted)' }} />
           </button>
