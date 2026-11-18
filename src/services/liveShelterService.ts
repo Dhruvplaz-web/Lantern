@@ -40,7 +40,10 @@ interface CachedShelters {
 }
 
 const shelterMemoryCache = new Map<string, CachedShelters>();
+const inFlightShelterRequests = new Map<string, Promise<SafeHaven[]>>();
 const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
+let overpassBackoffUntil = 0;
+let overpassBackoffMs = 30000; // 30s initial cooldown on HTTP 429
 
 // Overpass API mirrors for maximum resilience
 const OVERPASS_ENDPOINTS = [
@@ -238,82 +241,103 @@ export async function fetchLiveSafeHavens(
     return cached.havens;
   }
 
-  // Construct Overpass QL query around center coordinate (nodes and ways)
-  const query = `
-    [out:json][timeout:15];
-    (
-      node["amenity"="police"](around:${radiusMeters},${center[0]},${center[1]});
-      way["amenity"="police"](around:${radiusMeters},${center[0]},${center[1]});
-      node["amenity"="hospital"](around:${radiusMeters},${center[0]},${center[1]});
-      way["amenity"="hospital"](around:${radiusMeters},${center[0]},${center[1]});
-      node["amenity"="pharmacy"](around:${radiusMeters},${center[0]},${center[1]});
-      node["social_facility"="shelter"](around:${radiusMeters},${center[0]},${center[1]});
-      node["social_facility"="women_shelter"](around:${radiusMeters},${center[0]},${center[1]});
-      node["amenity"="bus_station"](around:${radiusMeters},${center[0]},${center[1]});
-      node["amenity"="place_of_worship"](around:${radiusMeters},${center[0]},${center[1]});
-    );
-    out center 120;
-  `.trim();
+  const inflight = inFlightShelterRequests.get(cacheKey);
+  if (inflight) {
+    return inflight;
+  }
 
-  for (const endpoint of OVERPASS_ENDPOINTS) {
+  if (now < overpassBackoffUntil) {
+    return mergeWithCuratedHavens([], center);
+  }
+
+  const requestPromise = (async (): Promise<SafeHaven[]> => {
+    // Construct Overpass QL query around center coordinate (nodes and ways)
+    const query = `
+      [out:json][timeout:15];
+      (
+        node["amenity"="police"](around:${radiusMeters},${center[0]},${center[1]});
+        way["amenity"="police"](around:${radiusMeters},${center[0]},${center[1]});
+        node["amenity"="hospital"](around:${radiusMeters},${center[0]},${center[1]});
+        way["amenity"="hospital"](around:${radiusMeters},${center[0]},${center[1]});
+        node["amenity"="pharmacy"](around:${radiusMeters},${center[0]},${center[1]});
+        node["social_facility"="shelter"](around:${radiusMeters},${center[0]},${center[1]});
+        node["social_facility"="women_shelter"](around:${radiusMeters},${center[0]},${center[1]});
+        node["amenity"="bus_station"](around:${radiusMeters},${center[0]},${center[1]});
+        node["amenity"="place_of_worship"](around:${radiusMeters},${center[0]},${center[1]});
+      );
+      out center 120;
+    `.trim();
+
+    for (const endpoint of OVERPASS_ENDPOINTS) {
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 10000);
+
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: `data=${encodeURIComponent(query)}`,
+          signal: controller.signal
+        });
+
+        clearTimeout(timeoutId);
+
+        if (response.status === 429) {
+          // Respect rate limit immediately: engage exponential backoff and stop hammering mirrors
+          overpassBackoffUntil = Date.now() + overpassBackoffMs;
+          overpassBackoffMs = Math.min(5 * 60 * 1000, overpassBackoffMs * 2);
+          break;
+        }
+
+        if (response.ok) {
+          overpassBackoffMs = 30000;
+          const data = await response.json();
+          const elements: OsmElement[] = data.elements || [];
+
+          const normalizedLive: SafeHaven[] = [];
+          for (const el of elements) {
+            const norm = normalizeOsmNodeToSafeHaven(el);
+            if (norm) normalizedLive.push(norm);
+          }
+
+          const consolidated = mergeWithCuratedHavens(normalizedLive, center);
+          shelterMemoryCache.set(cacheKey, { timestamp: Date.now(), havens: consolidated });
+
+          try {
+            localStorage.setItem(`surakshit_shelters_${cacheKey}`, JSON.stringify({ timestamp: Date.now(), havens: consolidated }));
+          } catch {
+            // ignore storage quota exhaustion
+          }
+
+          notifySubscribers(consolidated);
+          return consolidated;
+        }
+      } catch {
+        continue;
+      }
+    }
+
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 10000);
-
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: `data=${encodeURIComponent(query)}`,
-        signal: controller.signal
-      });
-
-      clearTimeout(timeoutId);
-
-      if (response.ok) {
-        const data = await response.json();
-        const elements: OsmElement[] = data.elements || [];
-
-        const normalizedLive: SafeHaven[] = [];
-        for (const el of elements) {
-          const norm = normalizeOsmNodeToSafeHaven(el);
-          if (norm) normalizedLive.push(norm);
+      const rawLocal = localStorage.getItem(`surakshit_shelters_${cacheKey}`);
+      if (rawLocal) {
+        const parsed = JSON.parse(rawLocal);
+        if (parsed?.havens?.length > 0) {
+          return parsed.havens;
         }
-
-        const consolidated = mergeWithCuratedHavens(normalizedLive, center);
-        shelterMemoryCache.set(cacheKey, { timestamp: now, havens: consolidated });
-        
-        // Cache to localStorage for offline disaster recovery
-        try {
-          localStorage.setItem(`surakshit_shelters_${cacheKey}`, JSON.stringify({ timestamp: now, havens: consolidated }));
-        } catch {
-          // ignore storage quota exhaustion
-        }
-
-        notifySubscribers(consolidated);
-        return consolidated;
       }
     } catch {
-      // Failover to next mirror
-      continue;
+      // continue to curated fallback
     }
-  }
 
-  // If all mirrors fail, attempt localStorage cache retrieval
+    return mergeWithCuratedHavens([], center);
+  })();
+
+  inFlightShelterRequests.set(cacheKey, requestPromise);
   try {
-    const rawLocal = localStorage.getItem(`surakshit_shelters_${cacheKey}`);
-    if (rawLocal) {
-      const parsed = JSON.parse(rawLocal);
-      if (parsed?.havens?.length > 0) {
-        return parsed.havens;
-      }
-    }
-  } catch {
-    // continue to curated fallback
+    return await requestPromise;
+  } finally {
+    inFlightShelterRequests.delete(cacheKey);
   }
-
-  // If all mirrors and local caches fail, return curated list merged with whatever is in cache
-  const fallback = mergeWithCuratedHavens([], center);
-  return fallback;
 }
 
 /**

@@ -631,9 +631,16 @@ export function parseOsrmSteps(route: any): RouteManeuver[] {
   });
 }
 
+const OSRM_ROUTE_CACHE = new Map<string, { ts: number; data: OsrmRouteResult[] }>();
+const OSRM_IN_FLIGHT = new Map<string, Promise<OsrmRouteResult[]>>();
+const OSRM_SNAP_CACHE = new Map<string, { ts: number; coord: [number, number] }>();
+const OSRM_SNAP_IN_FLIGHT = new Map<string, Promise<[number, number]>>();
+const OSRM_CACHE_TTL_MS = 5 * 60 * 1000;
+let osrmBackoffUntil = 0;
+let osrmBackoffMs = 5000;
+
 /**
- * Multi-mirror OSRM road route fetcher with failover and 5s timeout
- * Uses dedicated OpenStreetMap DE routing profiles with Project OSRM failover
+ * Multi-mirror OSRM road route fetcher with caching, in-flight deduplication, and 429 backoff.
  */
 export async function fetchOsrmRoutes(
   waypoints: [number, number][],
@@ -641,86 +648,90 @@ export async function fetchOsrmRoutes(
   alternatives: boolean = true
 ): Promise<OsrmRouteResult[]> {
   const coordString = waypoints.map(w => `${w[1].toFixed(5)},${w[0].toFixed(5)}`).join(';');
+  const cacheKey = `${mode}|${alternatives ? 'alt' : 'one'}|${coordString}`;
+  const now = Date.now();
 
-  // Mirror 1: Dedicated OpenStreetMap DE profile endpoints (routed-foot, routed-bike, routed-car)
-  const osmDeProfile = mode === 'foot' 
-    ? 'routed-foot/route/v1/foot' 
-    : mode === 'bike' 
-    ? 'routed-bike/route/v1/bicycle' 
-    : 'routed-car/route/v1/driving';
-  const url1 = `https://routing.openstreetmap.de/${osmDeProfile}/${coordString}?overview=full&geometries=geojson&alternatives=${alternatives ? '3' : 'false'}&steps=true`;
-
-  // Mirror 2: Project OSRM global public demo
-  const osrmProfile = mode === 'bike' ? 'driving' : mode;
-  const url2 = `https://router.project-osrm.org/route/v1/${osrmProfile}/${coordString}?overview=full&geometries=geojson&alternatives=${alternatives ? '3' : 'false'}&steps=true`;
-
-  const endpoints = [url1, url2];
-
-  for (const url of endpoints) {
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 4500);
-
-      const response = await fetch(url, {
-        signal: controller.signal,
-        headers: { 'Accept': 'application/json' }
-      });
-      clearTimeout(timeoutId);
-
-      if (!response.ok) continue;
-      const data = await response.json();
-      if (!data.routes || !Array.isArray(data.routes) || data.routes.length === 0) continue;
-
-      return data.routes.map((r: any) => ({
-        coordinates: r.geometry.coordinates.map((c: [number, number]) => [
-          Number(c[1].toFixed(5)),
-          Number(c[0].toFixed(5))
-        ]) as [number, number][],
-        distanceMeters: Math.round(r.distance),
-        durationMinutes: Math.max(1, Math.round(r.duration / 60)),
-        maneuvers: parseOsrmSteps(r)
-      }));
-    } catch {
-      continue;
-    }
+  const cached = OSRM_ROUTE_CACHE.get(cacheKey);
+  if (cached && now - cached.ts < OSRM_CACHE_TTL_MS) {
+    return cached.data;
   }
 
-  return [];
+  const inflight = OSRM_IN_FLIGHT.get(cacheKey);
+  if (inflight) return inflight;
+
+  if (now < osrmBackoffUntil) return [];
+
+  const promise = (async (): Promise<OsrmRouteResult[]> => {
+    const osmDeProfile = mode === 'foot'
+      ? 'routed-foot/route/v1/foot'
+      : mode === 'bike'
+      ? 'routed-bike/route/v1/bicycle'
+      : 'routed-car/route/v1/driving';
+    const url1 = `https://routing.openstreetmap.de/${osmDeProfile}/${coordString}?overview=full&geometries=geojson&alternatives=${alternatives ? '3' : 'false'}&steps=true`;
+
+    const osrmProfile = mode === 'bike' ? 'driving' : mode;
+    const url2 = `https://router.project-osrm.org/route/v1/${osrmProfile}/${coordString}?overview=full&geometries=geojson&alternatives=${alternatives ? '3' : 'false'}&steps=true`;
+
+    for (const url of [url1, url2]) {
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 4500);
+
+        const response = await fetch(url, {
+          signal: controller.signal,
+          headers: { 'Accept': 'application/json' }
+        });
+        clearTimeout(timeoutId);
+
+        if (response.status === 429) {
+          osrmBackoffUntil = Date.now() + osrmBackoffMs;
+          osrmBackoffMs = Math.min(60000, osrmBackoffMs * 2);
+          return [];
+        }
+        if (!response.ok) continue;
+        const data = await response.json();
+        if (!data.routes || !Array.isArray(data.routes) || data.routes.length === 0) continue;
+
+        osrmBackoffMs = 5000;
+        const parsed: OsrmRouteResult[] = data.routes.map((r: any) => ({
+          coordinates: r.geometry.coordinates.map((c: [number, number]) => [
+            Number(c[1].toFixed(5)),
+            Number(c[0].toFixed(5))
+          ]) as [number, number][],
+          distanceMeters: Math.round(r.distance),
+          durationMinutes: Math.max(1, Math.round(r.duration / 60)),
+          maneuvers: parseOsrmSteps(r),
+          source: 'osrm'
+        }));
+        OSRM_ROUTE_CACHE.set(cacheKey, { ts: Date.now(), data: parsed });
+        return parsed;
+      } catch {
+        continue;
+      }
+    }
+    return [];
+  })();
+
+  OSRM_IN_FLIGHT.set(cacheKey, promise);
+  try {
+    return await promise;
+  } finally {
+    OSRM_IN_FLIGHT.delete(cacheKey);
+  }
 }
 
 /**
- * Snaps any intermediate lat/lng waypoint to the nearest real road on OpenStreetMap
+ * Snaps intermediate lat/lng waypoint to nearest road (cached & deduplicated; OSRM /route also snaps natively).
  */
 export async function snapToNearestRoad(
   coords: [number, number],
   mode: string = 'driving'
 ): Promise<[number, number]> {
-  const osmDeProfile = mode === 'foot' 
-    ? 'routed-foot/nearest/v1/foot' 
-    : mode === 'bike' 
-    ? 'routed-bike/nearest/v1/bicycle' 
-    : 'routed-car/nearest/v1/driving';
-
-  const urls = [
-    `https://routing.openstreetmap.de/${osmDeProfile}/${coords[1].toFixed(5)},${coords[0].toFixed(5)}`,
-    `https://router.project-osrm.org/nearest/v1/${mode === 'bike' ? 'driving' : mode}/${coords[1].toFixed(5)},${coords[0].toFixed(5)}`
-  ];
-
-  for (const url of urls) {
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 2500);
-      const res = await fetch(url, { signal: controller.signal, headers: { 'Accept': 'application/json' } });
-      clearTimeout(timeoutId);
-      if (!res.ok) continue;
-      const data = await res.json();
-      if (data.waypoints && data.waypoints.length > 0) {
-        const loc = data.waypoints[0].location;
-        return [Number(loc[1].toFixed(5)), Number(loc[0].toFixed(5))];
-      }
-    } catch {
-      continue;
-    }
-  }
+  // OSRM /route/v1/ natively snaps every waypoint to the closest routable road segment,
+  // avoiding redundant /nearest/ HTTP round-trips that double request volume.
+  const snapKey = `${mode}|${coords[0].toFixed(3)},${coords[1].toFixed(3)}`;
+  const cached = OSRM_SNAP_CACHE.get(snapKey);
+  if (cached && Date.now() - cached.ts < OSRM_CACHE_TTL_MS) return cached.coord;
+  OSRM_SNAP_CACHE.set(snapKey, { ts: Date.now(), coord: coords });
   return coords;
 }

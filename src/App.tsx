@@ -453,40 +453,43 @@ export const App: React.FC = () => {
       );
     }
 
-    // Fetch live road-aligned routes (no silent fake calculatePuneRoutes fallback)
-    getRoadAlignedRoutes(origin.coordinates, destination.coordinates, beta, dynamicEvents, travelProfile)
-      .then(liveRoutes => {
-        if (!isCancelled && liveRoutes) {
-          if (weatherProfile && weatherProfile.mode !== 'clear') {
-            const { lightingMultiplier, scorePenalty } = weatherProfile;
-            liveRoutes.safe.safetyScore = Math.max(25, liveRoutes.safe.safetyScore - scorePenalty);
-            if (liveRoutes.safe.factors) {
-              liveRoutes.safe.factors.lighting = Number((liveRoutes.safe.factors.lighting * lightingMultiplier).toFixed(2));
+    // Debounce live route orchestration (250ms) to prevent overlapping request storms on rapid state transitions
+    const debounceTimer = setTimeout(() => {
+      getRoadAlignedRoutes(origin.coordinates, destination.coordinates, beta, dynamicEvents, travelProfile)
+        .then(liveRoutes => {
+          if (!isCancelled && liveRoutes) {
+            if (weatherProfile && weatherProfile.mode !== 'clear') {
+              const { lightingMultiplier, scorePenalty } = weatherProfile;
+              liveRoutes.safe.safetyScore = Math.max(25, liveRoutes.safe.safetyScore - scorePenalty);
+              if (liveRoutes.safe.factors) {
+                liveRoutes.safe.factors.lighting = Number((liveRoutes.safe.factors.lighting * lightingMultiplier).toFixed(2));
+              }
+              liveRoutes.fastest.safetyScore = Math.max(10, liveRoutes.fastest.safetyScore - Math.round(scorePenalty * 1.4));
+              if (liveRoutes.fastest.factors) {
+                liveRoutes.fastest.factors.lighting = Number((liveRoutes.fastest.factors.lighting * lightingMultiplier).toFixed(2));
+              }
+              liveRoutes.balanced.safetyScore = Math.max(20, liveRoutes.balanced.safetyScore - scorePenalty);
+              if (liveRoutes.balanced.factors) {
+                liveRoutes.balanced.factors.lighting = Number((liveRoutes.balanced.factors.lighting * lightingMultiplier).toFixed(2));
+              }
             }
-            liveRoutes.fastest.safetyScore = Math.max(10, liveRoutes.fastest.safetyScore - Math.round(scorePenalty * 1.4));
-            if (liveRoutes.fastest.factors) {
-              liveRoutes.fastest.factors.lighting = Number((liveRoutes.fastest.factors.lighting * lightingMultiplier).toFixed(2));
-            }
-            liveRoutes.balanced.safetyScore = Math.max(20, liveRoutes.balanced.safetyScore - scorePenalty);
-            if (liveRoutes.balanced.factors) {
-              liveRoutes.balanced.factors.lighting = Number((liveRoutes.balanced.factors.lighting * lightingMultiplier).toFixed(2));
-            }
+            setRoutes(liveRoutes);
+            setRouteError(null);
+            setIsCalculatingRoutes(false);
           }
-          setRoutes(liveRoutes);
-          setRouteError(null);
-          setIsCalculatingRoutes(false);
-        }
-      })
-      .catch((err: any) => {
-        if (!isCancelled) {
-          setRoutes(null);
-          setRouteError(err?.message || 'Unable to compute safe route for the selected coordinates.');
-          setIsCalculatingRoutes(false);
-        }
-      });
+        })
+        .catch((err: any) => {
+          if (!isCancelled) {
+            setRoutes(null);
+            setRouteError(err?.message || 'Unable to compute safe route for the selected coordinates.');
+            setIsCalculatingRoutes(false);
+          }
+        });
+    }, 250);
 
     return () => {
       isCancelled = true;
+      clearTimeout(debounceTimer);
     };
   }, [beta, dynamicEvents, origin.coordinates, destination?.coordinates, travelProfile, weatherProfile]);
 
