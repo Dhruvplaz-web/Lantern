@@ -281,7 +281,28 @@ export const SheltersDropdown: React.FC<Props> = ({
               gap: '4px'
             }}
           >
-            {categories.map(cat => {
+            {havensWithDistance.length === 0 ? (
+              <div style={{ padding: '16px 12px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
+                <div style={{ fontSize: '12px', fontWeight: 700, color: '#f8fafc' }}>
+                  No verified havens nearby. Call 112
+                </div>
+                <a
+                  href="tel:112"
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: '6px',
+                    backgroundColor: 'rgba(239, 68, 68, 0.2)',
+                    border: '1px solid rgba(239, 68, 68, 0.5)',
+                    color: '#fca5a5',
+                    fontSize: '11px',
+                    fontWeight: 800,
+                    textDecoration: 'none'
+                  }}
+                >
+                  Call 112 Now
+                </a>
+              </div>
+            ) : categories.map(cat => {
               const closest = getClosestForCategory(cat.filterTypes);
               const count = liveHavens.filter(h => cat.filterTypes.includes(h.type)).length;
               const distText = closest

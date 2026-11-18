@@ -283,7 +283,7 @@ export const SafeSheltersModal: React.FC<Props> = ({
                 </span>
               </div>
               <p style={{ margin: '2px 0 0', fontSize: '11px', color: 'var(--text-muted, #94a3b8)' }}>
-                {liveHavens.length} real-time verified facilities &amp; crisis shelters available across Pune
+                {liveHavens.length} real-time verified facilities &amp; crisis shelters monitored near your corridor &amp; region
               </p>
             </div>
           </div>
@@ -458,10 +458,35 @@ export const SafeSheltersModal: React.FC<Props> = ({
                   padding: '32px 16px',
                   textAlign: 'center',
                   color: 'var(--text-muted, #94a3b8)',
-                  fontSize: '12px'
+                  fontSize: '12px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: '12px'
                 }}
               >
-                No verified safe shelters found matching your search. Try changing the category filter.
+                <div style={{ fontWeight: 700, color: '#f8fafc', fontSize: '13px' }}>
+                  No verified havens nearby. Call 112
+                </div>
+                <a
+                  href="tel:112"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '8px 16px',
+                    borderRadius: '8px',
+                    backgroundColor: 'rgba(239, 68, 68, 0.2)',
+                    border: '1px solid rgba(239, 68, 68, 0.5)',
+                    color: '#fca5a5',
+                    fontWeight: 800,
+                    textDecoration: 'none',
+                    fontSize: '12px'
+                  }}
+                >
+                  <Phone size={14} />
+                  <span>Call Emergency 112</span>
+                </a>
               </div>
             ) : (
               filteredHavens.map(haven => {

@@ -1,25 +1,35 @@
 import { useState, useEffect } from 'react';
 import { SafeHaven, SafeHavenType } from '../types/routing';
 import { PUNE_SAFE_HAVENS } from '../data/safeHavens';
+import PAN_INDIA_OPEN_DATA from '../data/panIndiaOpenData.json';
 
 interface OsmElement {
   id: number;
-  lat: number;
-  lon: number;
+  type?: string;
+  lat?: number;
+  lon?: number;
+  center?: {
+    lat: number;
+    lon: number;
+  };
   tags?: {
     name?: string;
     'name:en'?: string;
     amenity?: string;
     emergency?: string;
+    social_facility?: string;
     'addr:street'?: string;
     'addr:suburb'?: string;
     'addr:city'?: string;
+    'addr:district'?: string;
+    'addr:state'?: string;
     phone?: string;
     'contact:phone'?: string;
     opening_hours?: string;
     wheelchair?: string;
     operator?: string;
     healthcare?: string;
+    brand?: string;
   };
 }
 
@@ -63,97 +73,149 @@ function getDistanceMeters(c1: [number, number], c2: [number, number]): number {
 }
 
 /**
- * Maps OSM tag amenity to our internal SafeHavenType
+ * Maps OSM tags to our internal SafeHavenType with pan-India taxonomy
  */
-function mapOsmAmenityToSafeHavenType(amenity?: string): SafeHavenType | null {
-  if (!amenity) return null;
-  switch (amenity.toLowerCase()) {
-    case 'police':
-      return 'police';
-    case 'hospital':
-    case 'clinic':
-    case 'doctors':
-      return 'hospital';
-    case 'pharmacy':
-      return 'pharmacy';
-    case 'place_of_worship':
-      return 'temple_sanctuary';
-    case 'bus_station':
-      return 'transit_hub';
-    default:
-      return null;
-  }
+function mapOsmAmenityToSafeHavenType(tags?: OsmElement['tags']): SafeHavenType | null {
+  if (!tags) return null;
+  const amenity = tags.amenity?.toLowerCase();
+  const social = tags.social_facility?.toLowerCase();
+  const emergency = tags.emergency?.toLowerCase();
+
+  if (amenity === 'police') return 'police';
+  if (social === 'shelter' || social === 'crisis_centre' || social === 'women_shelter') return 'women_shelter';
+  if (emergency === 'ambulance_station') return 'hospital';
+  if (amenity === 'hospital' || amenity === 'clinic' || amenity === 'doctors') return 'hospital';
+  if (amenity === 'pharmacy') return 'pharmacy';
+  if (amenity === 'place_of_worship') return 'temple_sanctuary';
+  if (amenity === 'bus_station') return 'transit_hub';
+  if (amenity === 'fuel' && tags.opening_hours === '24/7') return 'supermart_247';
+
+  return null;
 }
 
 /**
- * Normalizes an OSM node into a high-fidelity SafeHaven record
+ * Normalizes an OSM node or way into a verified SafeHaven record with honest hours confidence.
+ * Never fabricates "24/7" timing when OpenStreetMap lacks an opening_hours tag.
  */
 function normalizeOsmNodeToSafeHaven(node: OsmElement): SafeHaven | null {
-  const type = mapOsmAmenityToSafeHavenType(node.tags?.amenity);
+  const type = mapOsmAmenityToSafeHavenType(node.tags);
   if (!type) return null;
 
-  const rawName = node.tags?.name || node.tags?.['name:en'];
-  if (!rawName) return null; // Ignore un-named facilities
+  const lat = node.lat ?? node.center?.lat;
+  const lon = node.lon ?? node.center?.lon;
+  if (lat === undefined || lon === undefined) return null;
 
   const street = node.tags?.['addr:street'];
   const suburb = node.tags?.['addr:suburb'];
-  const city = node.tags?.['addr:city'] || 'Pune';
-  const addressParts = [street, suburb, city].filter(Boolean);
-  const address = addressParts.length > 0 
-    ? addressParts.join(', ') 
-    : `Near coordinates (${node.lat.toFixed(4)}, ${node.lon.toFixed(4)}), ${city}`;
+  const city = node.tags?.['addr:city'] || node.tags?.['addr:district'] || node.tags?.['addr:state'] || 'Local Area';
 
-  const timing = node.tags?.opening_hours || (
-    type === 'police' 
-      ? '24/7 Guarded Police Chowki' 
-      : type === 'hospital' 
-        ? '24/7 Emergency Casualty & Trauma' 
-        : 'Open Regular Operating Hours'
+  const rawName = node.tags?.name || node.tags?.['name:en'] || (
+    type === 'police'
+      ? (node.tags?.operator || `${suburb || city} Police Post`)
+      : type === 'hospital'
+        ? (node.tags?.healthcare ? `Healthcare (${node.tags.healthcare})` : `${suburb || city} Hospital`)
+        : type === 'pharmacy'
+          ? `Pharmacy (${suburb || city})`
+          : type === 'women_shelter'
+            ? 'Women Shelter / Crisis Centre'
+            : type === 'supermart_247'
+              ? (node.tags?.brand ? `${node.tags.brand} Fuel Station` : 'Fuel Station')
+              : 'Community Place'
   );
+
+  const addressParts = [street, suburb, city].filter(Boolean);
+  const address = addressParts.length > 0
+    ? addressParts.join(', ')
+    : `Near coordinates (${lat.toFixed(4)}, ${lon.toFixed(4)}), ${city}`;
+
+  const rawHours = node.tags?.opening_hours?.trim();
+  let hoursConfidence: 'verified_24_7' | 'likely' | 'unknown' = 'unknown';
+  let timing = 'Operating hours unknown';
+  let is24x7 = false;
+
+  if (rawHours) {
+    timing = rawHours;
+    if (/24\/7/i.test(rawHours)) {
+      hoursConfidence = 'verified_24_7';
+      is24x7 = true;
+    } else {
+      hoursConfidence = 'unknown';
+    }
+  } else if (type === 'police' || type === 'hospital' || type === 'women_shelter') {
+    hoursConfidence = 'likely';
+    timing = 'Hours unverified (likely open)';
+  }
 
   const contact = node.tags?.phone || node.tags?.['contact:phone'] || (
-    type === 'police' ? '112 / 100 (Emergency)' : type === 'hospital' ? '108 / 102 (Ambulance)' : undefined
+    type === 'police' ? '112' : type === 'hospital' ? '108' : type === 'women_shelter' ? '181' : undefined
   );
 
-  const facilities: string[] = ['OpenStreetMap Verified'];
-  if (type === 'police') facilities.push('Police Personnel', 'Emergency Wireless');
-  if (type === 'hospital') facilities.push('Emergency Ward', 'Trauma Care');
-  if (type === 'pharmacy') facilities.push('Medical Supplies', 'Night Pharmacy');
+  const facilities: string[] = ['OpenStreetMap Node'];
   if (node.tags?.wheelchair === 'yes') facilities.push('Wheelchair Accessible');
-  if (node.tags?.opening_hours === '24/7') facilities.push('24/7 Monitored');
+  if (is24x7) facilities.push('OSM opening_hours=24/7');
 
-  const trustScore = type === 'police' ? 98 : type === 'hospital' ? 95 : 90;
+  const trustScore = hoursConfidence === 'verified_24_7' ? 92 : hoursConfidence === 'likely' ? 78 : 65;
 
   return {
     id: `osm_${node.id}`,
     name: rawName,
     type,
-    coordinates: [node.lat, node.lon],
+    coordinates: [Number(lat.toFixed(5)), Number(lon.toFixed(5))],
     address,
     timing,
+    hoursConfidence,
+    is24x7,
     contact,
     trustScore,
-    verifiedBy: 'OpenStreetMap Live Overpass Engine',
+    verifiedBy: 'OpenStreetMap (Overpass)',
     facilities
   };
 }
 
 /**
- * Merges live OSM havens with curated seed havens (deduplicating by coordinate proximity < 40m)
+ * Merges live OSM havens with verified curated seed havens (deduplicating by coordinate proximity < 80m).
+ * Never synthesizes fake havens or emits unverified placeholders.
  */
-function mergeWithCuratedHavens(liveHavens: SafeHaven[]): SafeHaven[] {
-  const merged: SafeHaven[] = [...PUNE_SAFE_HAVENS];
+function mergeWithCuratedHavens(liveHavens: SafeHaven[], center?: [number, number]): SafeHaven[] {
+  const isNearPune = Boolean(
+    center &&
+    center[0] >= 18.2 && center[0] <= 18.9 &&
+    center[1] >= 73.5 && center[1] <= 74.2
+  );
 
-  for (const live of liveHavens) {
+  const verifiedPmbjpHavens: SafeHaven[] = (PAN_INDIA_OPEN_DATA.pmbjp_247_pharmacies || [])
+    .filter((p: any) => p.verified === true && (!center || getDistanceMeters(center, p.coordinates) <= 8000))
+    .map((p: any) => ({
+      id: p.id,
+      name: p.name,
+      type: 'pharmacy' as SafeHavenType,
+      coordinates: p.coordinates as [number, number],
+      address: p.address,
+      timing: p.timing || 'Operating hours unknown',
+      hoursConfidence: (p.hoursConfidence || 'unknown') as 'verified_24_7' | 'likely' | 'unknown',
+      is24x7: p.hoursConfidence === 'verified_24_7',
+      trustScore: p.trustScore || 75,
+      verifiedBy: 'PMBJP Registry'
+    }));
+
+  const basePool: SafeHaven[] = [
+    ...(isNearPune ? PUNE_SAFE_HAVENS : []),
+    ...verifiedPmbjpHavens
+  ];
+
+  // Start with live havens as highest priority
+  const merged: SafeHaven[] = [...liveHavens];
+
+  for (const base of basePool) {
     const isDuplicate = merged.some(existing => {
-      const dist = getDistanceMeters(existing.coordinates, live.coordinates);
-      const nameMatch = existing.name.toLowerCase().includes(live.name.toLowerCase().slice(0, 10)) ||
-                        live.name.toLowerCase().includes(existing.name.toLowerCase().slice(0, 10));
-      return dist < 60 || (dist < 200 && nameMatch);
+      const dist = getDistanceMeters(existing.coordinates, base.coordinates);
+      const nameMatch = existing.name.toLowerCase().includes(base.name.toLowerCase().slice(0, 10)) ||
+                        base.name.toLowerCase().includes(existing.name.toLowerCase().slice(0, 10));
+      return dist < 80 || (dist < 300 && nameMatch);
     });
 
     if (!isDuplicate) {
-      merged.push(live);
+      merged.push(base);
     }
   }
 
@@ -176,23 +238,27 @@ export async function fetchLiveSafeHavens(
     return cached.havens;
   }
 
-  // Construct Overpass QL query around center coordinate
+  // Construct Overpass QL query around center coordinate (nodes and ways)
   const query = `
     [out:json][timeout:15];
     (
       node["amenity"="police"](around:${radiusMeters},${center[0]},${center[1]});
+      way["amenity"="police"](around:${radiusMeters},${center[0]},${center[1]});
       node["amenity"="hospital"](around:${radiusMeters},${center[0]},${center[1]});
+      way["amenity"="hospital"](around:${radiusMeters},${center[0]},${center[1]});
       node["amenity"="pharmacy"](around:${radiusMeters},${center[0]},${center[1]});
+      node["social_facility"="shelter"](around:${radiusMeters},${center[0]},${center[1]});
+      node["social_facility"="women_shelter"](around:${radiusMeters},${center[0]},${center[1]});
       node["amenity"="bus_station"](around:${radiusMeters},${center[0]},${center[1]});
       node["amenity"="place_of_worship"](around:${radiusMeters},${center[0]},${center[1]});
     );
-    out body 90;
+    out center 120;
   `.trim();
 
   for (const endpoint of OVERPASS_ENDPOINTS) {
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 6000);
+      const timeoutId = setTimeout(() => controller.abort(), 10000);
 
       const response = await fetch(endpoint, {
         method: 'POST',
@@ -213,8 +279,16 @@ export async function fetchLiveSafeHavens(
           if (norm) normalizedLive.push(norm);
         }
 
-        const consolidated = mergeWithCuratedHavens(normalizedLive);
+        const consolidated = mergeWithCuratedHavens(normalizedLive, center);
         shelterMemoryCache.set(cacheKey, { timestamp: now, havens: consolidated });
+        
+        // Cache to localStorage for offline disaster recovery
+        try {
+          localStorage.setItem(`surakshit_shelters_${cacheKey}`, JSON.stringify({ timestamp: now, havens: consolidated }));
+        } catch {
+          // ignore storage quota exhaustion
+        }
+
         notifySubscribers(consolidated);
         return consolidated;
       }
@@ -224,28 +298,50 @@ export async function fetchLiveSafeHavens(
     }
   }
 
-  // If all mirrors fail, return curated list merged with whatever is in cache
-  const fallback = mergeWithCuratedHavens([]);
+  // If all mirrors fail, attempt localStorage cache retrieval
+  try {
+    const rawLocal = localStorage.getItem(`surakshit_shelters_${cacheKey}`);
+    if (rawLocal) {
+      const parsed = JSON.parse(rawLocal);
+      if (parsed?.havens?.length > 0) {
+        return parsed.havens;
+      }
+    }
+  } catch {
+    // continue to curated fallback
+  }
+
+  // If all mirrors and local caches fail, return curated list merged with whatever is in cache
+  const fallback = mergeWithCuratedHavens([], center);
   return fallback;
 }
 
 /**
- * Returns latest known safe havens synchronously (uses cache or seed)
+ * Returns latest known safe havens synchronously (uses memory cache, offline localStorage, or seed)
  */
 export function getKnownSafeHavensSync(center?: [number, number]): SafeHaven[] {
   if (center) {
     const key = `${center[0].toFixed(2)}_${center[1].toFixed(2)}_6500`;
     const cached = shelterMemoryCache.get(key);
     if (cached) return cached.havens;
+
+    try {
+      const rawLocal = localStorage.getItem(`surakshit_shelters_${key}`);
+      if (rawLocal) {
+        const parsed = JSON.parse(rawLocal);
+        if (parsed?.havens) return parsed.havens;
+      }
+    } catch {
+      // ignore
+    }
   }
 
-  // Check any existing cache
-  const firstCached = shelterMemoryCache.values().next().value;
-  if (firstCached && firstCached.havens.length > 0) {
-    return firstCached.havens;
-  }
-
-  return PUNE_SAFE_HAVENS;
+  const isNearPune = Boolean(
+    center &&
+    center[0] >= 18.2 && center[0] <= 18.9 &&
+    center[1] >= 73.5 && center[1] <= 74.2
+  );
+  return isNearPune ? PUNE_SAFE_HAVENS : [];
 }
 
 /**

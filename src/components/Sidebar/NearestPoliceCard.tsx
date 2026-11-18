@@ -1,8 +1,9 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useLiveShelters } from '../../services/liveShelterService';
 import { SafeHaven, AppLanguage } from '../../types/routing';
 import { getTranslation } from '../../services/localizationService';
-import { Shield, Phone, Navigation, AlertOctagon, Radio } from 'lucide-react';
+import { initiateDirectCall, sanitizePhoneNumber } from '../../services/directActionService';
+import { Shield, Phone, Navigation, AlertOctagon, Radio, Check } from 'lucide-react';
 
 interface Props {
   currentCoordinates: [number, number];
@@ -130,14 +131,31 @@ export const NearestPoliceCard: React.FC<Props> = ({
   const t = getTranslation(currentLanguage);
   const { havens: liveHavens } = useLiveShelters(currentCoordinates);
 
+  const isNearPune = useMemo(() => {
+    return (
+      currentCoordinates[0] >= 18.2 && currentCoordinates[0] <= 18.9 &&
+      currentCoordinates[1] >= 73.5 && currentCoordinates[1] <= 74.2
+    );
+  }, [currentCoordinates[0], currentCoordinates[1]]);
+
   // Dynamically compute closest police station in REAL TIME using currentCoordinates
   const { station, distanceMeters } = useMemo(() => {
     // 1. Merge live Overpass police stations with verified directory
     const livePolice = liveHavens.filter(h => h.type === 'police');
     const existingIds = new Set(livePolice.map(p => p.id));
-    const allPolice = [...livePolice, ...VERIFIED_PUNE_POLICE_STATIONS.filter(p => !existingIds.has(p.id))];
+    
+    // Only use Pune seed directory if commuter is within Pune metropolitan bounds
+    const candidateDirectory = isNearPune ? VERIFIED_PUNE_POLICE_STATIONS : [];
+    const allPolice = [...livePolice, ...candidateDirectory.filter(p => !existingIds.has(p.id))];
 
-    let closest = allPolice[0] || VERIFIED_PUNE_POLICE_STATIONS[0];
+    if (allPolice.length === 0) {
+      return {
+        station: null as SafeHaven | null,
+        distanceMeters: 0
+      };
+    }
+
+    let closest = allPolice[0];
     let minDistSq = Infinity;
 
     for (const p of allPolice) {
@@ -152,21 +170,65 @@ export const NearestPoliceCard: React.FC<Props> = ({
     }
 
     return {
-      station: closest,
-      distanceMeters: Math.round(Math.sqrt(minDistSq))
+      station: closest as SafeHaven | null,
+      distanceMeters: minDistSq === Infinity ? 0 : Math.round(Math.sqrt(minDistSq))
     };
   }, [currentCoordinates[0], currentCoordinates[1], liveHavens]);
 
-  // Extract direct phone digits for tel: link
-  const rawPhone = (station.contact || '112').split('/')[0].replace(/[^0-9]/g, '');
+  // Extract robust sanitized phone number for direct dialer and clipboard
+  const cleanStationPhone = sanitizePhoneNumber(station?.contact || '112');
+  const [callFeedback, setCallFeedback] = useState<string | null>(null);
+
+  const handleCall = (e: React.MouseEvent, phone: string, name: string) => {
+    e.preventDefault();
+    initiateDirectCall(phone, name);
+    setCallFeedback(`Calling ${name}... Number copied!`);
+    setTimeout(() => setCallFeedback(null), 3000);
+  };
+
+  if (!station) {
+    return (
+      <div
+        style={{
+          backgroundColor: 'rgba(239, 68, 68, 0.10)',
+          border: '1px solid rgba(239, 68, 68, 0.35)',
+          borderRadius: 'var(--radius-lg)',
+          padding: '12px 14px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '10px'
+        }}
+      >
+        <div style={{ fontSize: '12px', fontWeight: 700, color: '#fecaca' }}>
+          No verified havens nearby. Call 112
+        </div>
+        <button
+          type="button"
+          onClick={(e) => handleCall(e, '112', 'Emergency 112')}
+          className="btn-civic"
+          style={{
+            padding: '6px 12px',
+            borderRadius: '8px',
+            backgroundColor: 'rgba(239, 68, 68, 0.25)',
+            border: '1px solid rgba(239, 68, 68, 0.5)',
+            color: '#fff',
+            fontSize: '11px',
+            fontWeight: 800,
+            cursor: 'pointer'
+          }}
+        >
+          Call 112
+        </button>
+      </div>
+    );
+  }
   const walkingEtaMinutes = Math.max(1, Math.ceil(distanceMeters / 75));
   const drivingEtaMinutes = Math.max(1, Math.ceil(distanceMeters / 450));
 
-  const policeSubtitle = currentLanguage === 'mr'
-    ? 'पुणे शहर पोलीस बीट गस्त'
-    : currentLanguage === 'hi'
-      ? 'पुणे नगर पुलिस गश्ती दल'
-      : 'Pune City Police Beat Patrol';
+  const policeSubtitle = isNearPune
+    ? (currentLanguage === 'mr' ? 'पुणे शहर पोलीस बीट गस्त' : currentLanguage === 'hi' ? 'पुणे नगर पुलिस गश्ती दल' : 'Pune City Police Beat Patrol')
+    : (currentLanguage === 'mr' ? 'स्थानिक पोलीस गस्त आणि 112 नियंत्रण कक्ष' : currentLanguage === 'hi' ? 'स्थानीय पुलिस गश्ती दल व 112 कंट्रोल' : 'Local Police Beat Patrol & ERSS 112');
 
   const callStationLabel = currentLanguage === 'mr'
     ? 'ठाण्यात कॉल करा'
@@ -259,10 +321,17 @@ export const NearestPoliceCard: React.FC<Props> = ({
         <strong style={{ color: '#fff' }}>{station.name}</strong> · {station.address}
       </div>
 
+      {callFeedback && (
+        <div style={{ fontSize: '10px', color: 'var(--safe-emerald)', backgroundColor: 'rgba(16,185,129,0.15)', padding: '3px 8px', borderRadius: '4px', display: 'flex', alignItems: 'center', gap: '4px', fontWeight: 700 }}>
+          <Check size={11} /> {callFeedback}
+        </div>
+      )}
+
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '2px' }}>
         {/* Direct Call to Station */}
         <a
-          href={`tel:${rawPhone}`}
+          href={`tel:${cleanStationPhone}`}
+          onClick={(e) => handleCall(e, cleanStationPhone, station.name)}
           className="btn-civic"
           style={{
             flex: 1,
@@ -278,7 +347,7 @@ export const NearestPoliceCard: React.FC<Props> = ({
             borderColor: 'rgba(59, 130, 246, 0.4)',
             color: '#60a5fa'
           }}
-          title={`Call ${station.name} at ${station.contact}`}
+          title={`Direct Call: ${station.name} (${cleanStationPhone})`}
         >
           <Phone size={12} />
           <span>{callStationLabel}</span>
@@ -311,6 +380,7 @@ export const NearestPoliceCard: React.FC<Props> = ({
         {/* 112 National Emergency Helpline */}
         <a
           href="tel:112"
+          onClick={(e) => handleCall(e, '112', 'National Emergency Police')}
           className="btn-civic"
           style={{
             display: 'flex',
@@ -325,7 +395,7 @@ export const NearestPoliceCard: React.FC<Props> = ({
             borderColor: 'rgba(239, 68, 68, 0.5)',
             color: '#f87171'
           }}
-          title="Call 112 All-India National Emergency Helpline"
+          title="Direct Call 112 All-India National Emergency Helpline"
         >
           <AlertOctagon size={12} />
           <span>112</span>

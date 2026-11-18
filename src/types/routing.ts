@@ -95,6 +95,33 @@ export interface RouteOption {
   maneuvers?: RouteManeuver[];
   isRecommendedNightRoute?: boolean;
   warningNotice?: string;
+  isIdenticalToOtherRoutes?: boolean;
+  sameRouteReason?: string;
+  divergencePoint?: [number, number]; // [lat, lng] where this route splits from fastest/safe
+  convergencePoint?: [number, number]; // [lat, lng] where this route rejoins
+  divergentDistanceMeters?: number; // length of divergent stretch
+  divergenceSummary?: string; // e.g. "Diverges for 1.2 km via Lighted Service Road"
+  bifurcationManeuverIndex?: number; // index of the maneuver where divergence happens
+  engineSource?: 'mappls' | 'osrm' | 'nasa_blended';
+}
+
+export interface RouteDivergenceAnalysis {
+  isIdentical: boolean;
+  sameRouteReason?: string;
+  divergencePoint?: [number, number];
+  convergencePoint?: [number, number];
+  divergentDistanceMeters?: number;
+  divergenceSummary?: string;
+  routePairCompared?: string; // e.g. "Safest vs Fastest"
+}
+
+export interface RouteCollection {
+  safe: RouteOption;        // 🛡️ Maximum Shield
+  swiftSafe: RouteOption;   // ⚡ Swift & Safe
+  fastest: RouteOption;     // ⏱️ Fastest Direct
+  transit: RouteOption;     // 🚌 Transit Boulevard
+  balanced: RouteOption;    // Backward-compatible alias for swiftSafe
+  divergenceAnalysis?: RouteDivergenceAnalysis;
 }
 
 export type SafeHavenType =
@@ -118,6 +145,7 @@ export interface SafeHaven {
   coordinates: [number, number];
   address: string;
   timing: string;
+  hoursConfidence?: 'verified_24_7' | 'likely' | 'unknown';
   contact?: string;
   trustScore?: number;
   verifiedBy?: string;
@@ -163,7 +191,7 @@ export interface AnomalyCheckState {
   timestamp?: number;
 }
 
-export type UserRole = 'commuter' | 'admin' | 'guardian' | 'volunteer';
+export type UserRole = 'commuter' | 'admin' | 'guardian' | 'volunteer' | 'enterprise';
 
 export type AppLanguage = 'en' | 'mr' | 'hi';
 

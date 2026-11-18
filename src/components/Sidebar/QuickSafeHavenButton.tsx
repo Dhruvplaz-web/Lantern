@@ -22,8 +22,16 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
   const { havens: liveHavens, isLiveOverpass } = useLiveShelters(currentCoordinates);
   const [divertSuccess, setDivertSuccess] = useState(false);
 
-  // If activeRoute is available, find closest haven along active route corridor; else find Euclidean closest
-  const getTargetHaven = (): { haven: SafeHaven; distanceMeters: number; isOnCorridor: boolean } => {
+  // If activeRoute is available, find closest verified haven along active route corridor; else null (never fabricate pins)
+  const getTargetHaven = (): { haven: SafeHaven | null; distanceMeters: number; isOnCorridor: boolean } => {
+    if (!liveHavens || liveHavens.length === 0) {
+      return {
+        haven: null,
+        distanceMeters: 0,
+        isOnCorridor: false
+      };
+    }
+
     if (activeRoute && activeRoute.coordinates && activeRoute.coordinates.length > 1) {
       const metrics = analyzeRouteShelters(activeRoute.coordinates, liveHavens);
       if (metrics.closestShelter) {
@@ -51,15 +59,53 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
 
     return {
       haven: closest,
-      distanceMeters: Math.round(Math.sqrt(minDistSq)),
+      distanceMeters: minDistSq === Infinity ? 0 : Math.round(Math.sqrt(minDistSq)),
       isOnCorridor: false
     };
   };
 
   const { haven: closestHaven, distanceMeters, isOnCorridor } = getTargetHaven();
+
+  if (!closestHaven) {
+    return (
+      <div
+        style={{
+          backgroundColor: 'rgba(239, 68, 68, 0.10)',
+          border: '1px solid rgba(239, 68, 68, 0.35)',
+          borderRadius: 'var(--radius-lg, 12px)',
+          padding: '12px 14px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '10px'
+        }}
+      >
+        <div style={{ fontSize: '12px', fontWeight: 700, color: '#fecaca' }}>
+          No verified havens nearby. Call 112
+        </div>
+        <a
+          href="tel:112"
+          style={{
+            padding: '6px 12px',
+            borderRadius: '8px',
+            backgroundColor: 'rgba(239, 68, 68, 0.25)',
+            border: '1px solid rgba(239, 68, 68, 0.5)',
+            color: '#fff',
+            fontSize: '11px',
+            fontWeight: 800,
+            textDecoration: 'none',
+            whiteSpace: 'nowrap'
+          }}
+        >
+          Call 112
+        </a>
+      </div>
+    );
+  }
+
   const walkingEtaMinutes = Math.max(1, Math.ceil(distanceMeters / 75));
 
-  const getTypeBadge = (type: SafeHavenType) => {
+  const getTypeBadge = (type?: SafeHavenType) => {
     switch (type) {
       case 'women_shelter':
       case 'crisis_shelter':
@@ -310,7 +356,7 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
                 u.lang = 'en-IN';
                 window.speechSynthesis.speak(u);
               }
-            } catch (_) {}
+            } catch (_) { }
             setTimeout(() => setDivertSuccess(false), 5000);
           }}
           className="gmaps-start-btn"

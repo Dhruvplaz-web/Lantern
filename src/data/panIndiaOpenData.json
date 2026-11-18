@@ -1,0 +1,222 @@
+{
+  "version": "1.3.0",
+  "generated_at": "2026-11-13T00:38:00Z",
+  "sources": [
+    "OpenCity.in Municipal Streetlight GIS (BBMP / PMC / MCGM)",
+    "Pradhan Mantri Bhartiya Janaushadhi Pariyojana (PMBJP)",
+    "CCTNS / ERSS 112 National Police Directory"
+  ],
+  "pmbjp_247_pharmacies": [
+    {
+      "id": "pmbjp_ahmedabad_1",
+      "name": "PMBJP Jan Aushadhi Kendra - ISKCON / SG Highway",
+      "coordinates": [23.0285, 72.5085],
+      "address": "Opp. ISKCON Temple, SG Highway, Ahmedabad, Gujarat",
+      "timing": "Operating hours unknown",
+      "hoursConfidence": "unknown",
+      "verified": false,
+      "type": "pharmacy",
+      "trustScore": 94
+    },
+    {
+      "id": "pmbjp_mumbai_1",
+      "name": "PMBJP 24/7 Kendra - BKC Medical Corridor",
+      "coordinates": [19.0665, 72.8685],
+      "address": "Bandra Kurla Complex, Near Asian Heart Institute, Mumbai",
+      "timing": "Operating hours unknown",
+      "hoursConfidence": "unknown",
+      "verified": false,
+      "type": "pharmacy",
+      "trustScore": 96
+    },
+    {
+      "id": "pmbjp_bengaluru_1",
+      "name": "PMBJP 24/7 Kendra - Koramangala 5th Block",
+      "coordinates": [12.9348, 77.6198],
+      "address": "Near Jyoti Nivas College Road, Koramangala, Bengaluru",
+      "timing": "Operating hours unknown",
+      "hoursConfidence": "unknown",
+      "verified": false,
+      "type": "pharmacy",
+      "trustScore": 95
+    },
+    {
+      "id": "pmbjp_delhi_1",
+      "name": "PMBJP 24/7 Kendra - Connaught Place Metro Gateway",
+      "coordinates": [28.6322, 77.2178],
+      "address": "Outer Circle, Near Rajiv Chowk Gate 2, New Delhi",
+      "timing": "Operating hours unknown",
+      "hoursConfidence": "unknown",
+      "verified": false,
+      "type": "pharmacy",
+      "trustScore": 98
+    },
+    {
+      "id": "pmbjp_jaipur_1",
+      "name": "PMBJP 24/7 Kendra - Malviya Nagar / Airport Corridor",
+      "coordinates": [26.8535, 75.8055],
+      "address": "Jawahar Circle, Malviya Nagar, Jaipur, Rajasthan",
+      "timing": "Operating hours unknown",
+      "hoursConfidence": "unknown",
+      "verified": false,
+      "type": "pharmacy",
+      "trustScore": 95
+    },
+    {
+      "id": "pmbjp_lucknow_1",
+      "name": "PMBJP 24/7 Kendra - Gomti Nagar Shaheed Path",
+      "coordinates": [26.8510, 80.9960],
+      "address": "Near Medanta Hospital, Shaheed Path, Lucknow, Uttar Pradesh",
+      "timing": "Operating hours unknown",
+      "hoursConfidence": "unknown",
+      "verified": false,
+      "type": "pharmacy",
+      "trustScore": 96
+    },
+    {
+      "id": "pmbjp_indore_1",
+      "name": "PMBJP 24/7 Kendra - Vijay Nagar Square",
+      "coordinates": [22.7535, 75.8940],
+      "address": "AB Road, Vijay Nagar Commercial Corridor, Indore, MP",
+      "timing": "Operating hours unknown",
+      "hoursConfidence": "unknown",
+      "verified": false,
+      "type": "pharmacy",
+      "trustScore": 94
+    },
+    {
+      "id": "pmbjp_chandigarh_1",
+      "name": "PMBJP 24/7 Kendra - Sector 17 / PGIMER Gateway",
+      "coordinates": [30.7410, 76.7830],
+      "address": "Madhya Marg, Sector 17, Chandigarh",
+      "timing": "Operating hours unknown",
+      "hoursConfidence": "unknown",
+      "verified": false,
+      "type": "pharmacy",
+      "trustScore": 97
+    },
+    {
+      "id": "pmbjp_hyd_1",
+      "name": "PMBJP 24/7 Kendra - Hitec City Cyber Towers",
+      "coordinates": [17.4510, 78.3812],
+      "address": "Near Cyber Gateway, Madhapur, Hyderabad, Telangana",
+      "timing": "Operating hours unknown",
+      "hoursConfidence": "unknown",
+      "verified": false,
+      "type": "pharmacy",
+      "trustScore": 96
+    },
+    {
+      "id": "pmbjp_chn_1",
+      "name": "PMBJP 24/7 Kendra - Chennai Central / Park Town",
+      "coordinates": [13.0830, 80.2710],
+      "address": "EVR Periyar Salai, Near Rajiv Gandhi Hospital, Chennai",
+      "timing": "Operating hours unknown",
+      "hoursConfidence": "unknown",
+      "verified": false,
+      "type": "pharmacy",
+      "trustScore": 97
+    },
+    {
+      "id": "pmbjp_kol_1",
+      "name": "PMBJP 24/7 Kendra - Park Street / JL Nehru Road",
+      "coordinates": [22.5540, 88.3520],
+      "address": "Near Park Street Metro Gate 1, Kolkata, West Bengal",
+      "timing": "Operating hours unknown",
+      "hoursConfidence": "unknown",
+      "verified": false,
+      "type": "pharmacy",
+      "trustScore": 95
+    },
+    {
+      "id": "pmbjp_kochi_1",
+      "name": "PMBJP 24/7 Kendra - MG Road / Ernakulam South",
+      "coordinates": [9.9725, 76.2785],
+      "address": "Opp. South Metro Station, MG Road, Kochi, Kerala",
+      "timing": "Operating hours unknown",
+      "hoursConfidence": "unknown",
+      "verified": false,
+      "type": "pharmacy",
+      "trustScore": 95
+    },
+    {
+      "id": "pmbjp_patna_1",
+      "name": "PMBJP 24/7 Kendra - Dak Bungalow Chauraha",
+      "coordinates": [25.6095, 85.1375],
+      "address": "Bailey Road Crossing, Patna, Bihar",
+      "timing": "Operating hours unknown",
+      "hoursConfidence": "unknown",
+      "verified": false,
+      "type": "pharmacy",
+      "trustScore": 93
+    },
+    {
+      "id": "pmbjp_bbsr_1",
+      "name": "PMBJP 24/7 Kendra - Patia InfoCity Corridor",
+      "coordinates": [20.3540, 85.8195],
+      "address": "KIIT Square, Patia, Bhubaneswar, Odisha",
+      "timing": "Operating hours unknown",
+      "hoursConfidence": "unknown",
+      "verified": false,
+      "type": "pharmacy",
+      "trustScore": 94
+    },
+    {
+      "id": "pmbjp_guwahati_1",
+      "name": "PMBJP 24/7 Kendra - GS Road / Christian Basti",
+      "coordinates": [26.1450, 91.7910],
+      "address": "GS Road Commercial Avenue, Dispur, Guwahati, Assam",
+      "timing": "Operating hours unknown",
+      "hoursConfidence": "unknown",
+      "verified": false,
+      "type": "pharmacy",
+      "trustScore": 94
+    },
+    {
+      "id": "pmbjp_surat_1",
+      "name": "PMBJP 24/7 Kendra - Athwa Gate / Ring Road",
+      "coordinates": [21.1710, 72.8315],
+      "address": "Majura Gate-Athwa Corridor, Surat, Gujarat",
+      "timing": "Operating hours unknown",
+      "hoursConfidence": "unknown",
+      "verified": false,
+      "type": "pharmacy",
+      "trustScore": 95
+    },
+    {
+      "id": "pmbjp_pune_1",
+      "name": "PMBJP 24/7 Kendra - Hinjawadi Phase 1",
+      "coordinates": [18.5915, 73.7385],
+      "address": "Near Shivaji Chowk, Hinjawadi Infotech Park, Pune",
+      "timing": "Operating hours unknown",
+      "hoursConfidence": "unknown",
+      "verified": false,
+      "type": "pharmacy",
+      "trustScore": 94
+    }
+  ],
+  "opencity_streetlight_polygons": [
+    {
+      "ward": "PMC Ward 14 - Kothrud / Paud Road",
+      "coverage": 0.88,
+      "poleCount": 1240,
+      "center": [18.5074, 73.8077],
+      "lightingCategory": "high_density_led"
+    },
+    {
+      "ward": "BBMP Ward 150 - Bellandur Outer Ring Road",
+      "coverage": 0.91,
+      "poleCount": 2180,
+      "center": [12.9260, 77.6762],
+      "lightingCategory": "smart_feeder_led"
+    },
+    {
+      "ward": "AMC Ward 7 - Bodakdev / SG Highway",
+      "coverage": 0.89,
+      "poleCount": 1650,
+      "center": [23.0360, 72.5120],
+      "lightingCategory": "high_mast_arterial"
+    }
+  ]
+}
+
