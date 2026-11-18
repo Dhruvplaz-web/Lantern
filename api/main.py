@@ -12,11 +12,14 @@ Implements Enterprise Spatial Endpoints:
   - PMC SCADA Streetlight Feeders & Grievance Bridge (/api/scada/feeders & /api/scada/grievance)
 """
 
-from fastapi import FastAPI, Query, HTTPException
+from fastapi import FastAPI, Query, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Any
+from pydantic import BaseModel, Field, field_validator
+from typing import List, Optional, Dict, Any, Literal
 from contextlib import asynccontextmanager
+import html
 import math
 import httpx
 import os
@@ -24,6 +27,7 @@ import time
 import asyncio
 
 from api.database import (
+    IS_POSTGRES,
     init_database,
     get_all_safe_havens,
     insert_citizen_report,
@@ -40,63 +44,127 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="SurakshitPath Safe-Route Planning Engine",
-    description="Infrastructure-driven transparent safe-route planning for night travel in Pune.",
+    description="Infrastructure-driven transparent safe-route planning for night travel in India.",
     version="1.3.0",
     lifespan=lifespan
 )
 
-# Enable CORS for web/mobile client integration
+@app.exception_handler(RequestValidationError)
+async def safe_validation_exception_handler(_request: Request, exc: RequestValidationError):
+    """Sanitizes NaN/Inf from validation errors so malformed float inputs always return HTTP 422, never 500."""
+    def _clean(obj):
+        if isinstance(obj, float) and not math.isfinite(obj):
+            return str(obj)
+        if isinstance(obj, Exception):
+            return str(obj)
+        if isinstance(obj, dict):
+            return {k: _clean(v) for k, v in obj.items()}
+        if isinstance(obj, (list, tuple)):
+            return [_clean(v) for v in obj]
+        return obj
+    return JSONResponse(status_code=422, content={"detail": _clean(exc.errors())})
+
+# Strict CORS allowlist (never wildcard '*' combined with allow_credentials=True)
+_raw_origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
+ALLOWED_ORIGINS = [o.strip() for o in _raw_origins.split(",") if o.strip() and o.strip() != "*"]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
 )
+
+# Per-IP rate limiter & quorum store for crowdsourced reports
+_REPORT_RATE_WINDOW_SEC = 60.0
+_REPORT_RATE_MAX_PER_IP = 5
+_REPORT_QUORUM_REQUIRED = 3
+_REPORT_EXPIRY_SEC = 6 * 3600.0
+_REPORT_IP_HITS: Dict[str, List[float]] = {}
+_RECENT_REPORT_COORDS: List[Dict[str, Any]] = []
+
+def _validate_india_pair(coords: List[float]) -> List[float]:
+    if len(coords) != 2:
+        raise ValueError("coordinates must contain exactly [lat, lon]")
+    lat, lon = coords[0], coords[1]
+    if not (math.isfinite(lat) and math.isfinite(lon)):
+        raise ValueError("coordinates must be finite numbers")
+    if not (6.0 <= lat <= 38.0 and 68.0 <= lon <= 98.0):
+        raise ValueError("coordinates must be within India bounds (lat 6..38, lon 68..98)")
+    return coords
 
 # ------------------------------------------------------------------------------
 # Data Models
 # ------------------------------------------------------------------------------
 
 class LocationPoint(BaseModel):
-    lat: float = Field(..., ge=-90.0, le=90.0)
-    lon: float = Field(..., ge=-180.0, le=180.0)
-    name: Optional[str] = "Selected Point"
+    lat: float = Field(..., ge=6.0, le=38.0, allow_inf_nan=False)
+    lon: float = Field(..., ge=68.0, le=98.0, allow_inf_nan=False)
+    name: Optional[str] = Field(default="Selected Point", max_length=150)
 
 class RouteRequest(BaseModel):
     origin: LocationPoint
     destination: LocationPoint
-    safety_beta: float = Field(default=0.8, ge=0.0, le=1.5, description="Safety preference trade-off weight")
-    mode: str = Field(default="pedestrian", description="Travel mode: pedestrian | two_wheeler")
+    safety_beta: float = Field(default=0.8, ge=0.0, le=1.5, allow_inf_nan=False, description="Safety preference trade-off weight")
+    mode: Literal["pedestrian", "two_wheeler", "four_wheeler", "transit"] = Field(default="pedestrian")
 
 class SafetyScoreRequest(BaseModel):
-    length_meters: float
-    lighting_lux: float = Field(default=0.7, ge=0.0, le=1.0)
-    active_commercial_pois: int = Field(default=4, ge=0)
-    nearest_transit_meters: float = Field(default=150.0, ge=0.0)
-    nearest_emergency_meters: float = Field(default=280.0, ge=0.0)
-    incident_penalty: float = Field(default=0.0, ge=0.0, le=1.0)
+    length_meters: float = Field(..., gt=0.0, le=3000000.0, allow_inf_nan=False)
+    lighting_lux: float = Field(default=0.7, ge=0.0, le=1.0, allow_inf_nan=False)
+    active_commercial_pois: int = Field(default=4, ge=0, le=10000)
+    nearest_transit_meters: float = Field(default=150.0, ge=0.0, le=500000.0, allow_inf_nan=False)
+    nearest_emergency_meters: float = Field(default=280.0, ge=0.0, le=500000.0, allow_inf_nan=False)
+    incident_penalty: float = Field(default=0.0, ge=0.0, le=1.0, allow_inf_nan=False)
 
 class TelemetryCheckRequest(BaseModel):
-    current_position: List[float] # [lat, lon]
-    corridor_coordinates: List[List[float]]
-    stationary_duration_seconds: float = 0.0
-    speed_mps: float = 1.2
+    current_position: List[float] = Field(..., min_length=2, max_length=2)
+    corridor_coordinates: List[List[float]] = Field(..., min_length=1, max_length=5000)
+    stationary_duration_seconds: float = Field(default=0.0, ge=0.0, allow_inf_nan=False)
+    speed_mps: float = Field(default=1.2, ge=0.0, le=100.0, allow_inf_nan=False)
+
+    @field_validator("current_position")
+    @classmethod
+    def check_current_pos(cls, v: List[float]) -> List[float]:
+        return _validate_india_pair(v)
+
+    @field_validator("corridor_coordinates")
+    @classmethod
+    def check_corridor_coords(cls, v: List[List[float]]) -> List[List[float]]:
+        for pt in v:
+            if len(pt) != 2 or not (math.isfinite(pt[0]) and math.isfinite(pt[1])):
+                raise ValueError("each corridor coordinate must be a finite [lat, lon] pair")
+        return v
 
 class CitizenReportCreate(BaseModel):
     title: str = Field(..., min_length=3, max_length=150)
-    category: str = Field(..., description="broken_lamp | harassment_loitering | dark_stretch | road_hazard")
-    urgency: str = Field(default="medium", description="low | medium | high")
+    category: Literal["broken_lamp", "harassment_loitering", "dark_stretch", "road_hazard"]
+    urgency: Literal["low", "medium", "high"] = "medium"
     description: str = Field(..., min_length=5, max_length=1000)
-    photoUrl: Optional[str] = None
+    photoUrl: Optional[str] = Field(default=None, max_length=262144)
     coordinates: List[float] = Field(..., min_length=2, max_length=2)
 
+    @field_validator("coordinates")
+    @classmethod
+    def check_coords(cls, v: List[float]) -> List[float]:
+        return _validate_india_pair(v)
+
+    @field_validator("title", "description")
+    @classmethod
+    def escape_html_fields(cls, v: str) -> str:
+        return html.escape(v.strip(), quote=True)
+
 class GrievanceRequest(BaseModel):
-    feeder_id: Optional[str] = None
-    category: str
-    description: str
-    coordinates: List[float]
-    citizen_report_id: Optional[str] = None
+    feeder_id: Optional[str] = Field(default=None, max_length=80)
+    category: str = Field(..., min_length=2, max_length=80)
+    description: str = Field(..., min_length=3, max_length=1000)
+    coordinates: List[float] = Field(..., min_length=2, max_length=2)
+    citizen_report_id: Optional[str] = Field(default=None, max_length=80)
+
+    @field_validator("coordinates")
+    @classmethod
+    def check_grievance_coords(cls, v: List[float]) -> List[float]:
+        return _validate_india_pair(v)
 
 # ------------------------------------------------------------------------------
 # Core Endpoints
@@ -106,10 +174,9 @@ class GrievanceRequest(BaseModel):
 async def health_check():
     return {
         "status": "online",
-        "system": "SurakshitPath Enterprise Engine",
+        "system": "SurakshitPath Routing Engine",
         "version": "1.3.0",
-        "database": "PostgreSQL/PostGIS (Spatial Active)",
-        "testbed": "Maharashtra - Pune Metropolitan Region",
+        "database": "PostgreSQL/PostGIS" if IS_POSTGRES else "SQLite (api/surakshit_local.db)",
         "anti_redlining": True,
         "un_sdgs": ["SDG-5 Gender Equality", "SDG-11 Sustainable Cities"]
     }
@@ -150,12 +217,36 @@ async def list_citizen_reports():
     }
 
 @app.post("/api/reports")
-async def create_report(req: CitizenReportCreate):
-    """Persists a new citizen safety audit report and activates dynamic route penalty."""
+async def create_report(req: CitizenReportCreate, request: Request):
+    """Persists a validated citizen report with per-IP rate limiting and quorum/expiry gating before routing impact."""
+    now = time.time()
+    client_ip = request.client.host if request.client else "unknown"
+    recent_hits = [t for t in _REPORT_IP_HITS.get(client_ip, []) if now - t < _REPORT_RATE_WINDOW_SEC]
+    if len(recent_hits) >= _REPORT_RATE_MAX_PER_IP:
+        raise HTTPException(status_code=429, detail="Rate limit exceeded: too many reports from this IP. Try again later.")
+    recent_hits.append(now)
+    _REPORT_IP_HITS[client_ip] = recent_hits
+
+    # Prune expired reports and compute nearby corroboration quorum (200m, 6h window)
+    _RECENT_REPORT_COORDS[:] = [r for r in _RECENT_REPORT_COORDS if now < r["expires_at"]]
+    nearby_count = 1
+    for r in _RECENT_REPORT_COORDS:
+        d_lat = (r["lat"] - req.coordinates[0]) * 111320.0
+        d_lon = (r["lon"] - req.coordinates[1]) * 105000.0
+        if math.hypot(d_lat, d_lon) <= 200.0:
+            nearby_count += 1
+    expires_at = now + _REPORT_EXPIRY_SEC
+    _RECENT_REPORT_COORDS.append({"lat": req.coordinates[0], "lon": req.coordinates[1], "expires_at": expires_at})
+    affects_routing = nearby_count >= _REPORT_QUORUM_REQUIRED
+
     created = insert_citizen_report(req.model_dump())
+    created["affects_routing"] = affects_routing
+    created["quorum_count"] = nearby_count
+    created["quorum_required"] = _REPORT_QUORUM_REQUIRED
+    created["expires_at"] = expires_at
     return {
         "success": True,
-        "message": "Incident report registered and spatial penalty queued.",
+        "message": "Report stored. Routing penalty activates only after corroboration quorum." if not affects_routing else "Quorum reached; spatial penalty active until expiry.",
         "report": created
     }
 
@@ -306,25 +397,36 @@ async def calculate_routes(req: RouteRequest):
     except Exception:
         pass
 
+    # Compute data-backed safety scores from verified havens proximity (never hardcoded 88/42)
+    verified_havens = get_all_safe_havens()
+    def _score_coords(coords: List[List[float]]) -> Dict[str, Any]:
+        if not coords or not verified_havens:
+            return {"safety_score": None, "data_status": "insufficient_verified_data", "factors": None}
+        sample = coords[::max(1, len(coords) // 12)]
+        min_d = float("inf")
+        for pt in sample:
+            for h in verified_havens:
+                d = math.hypot((pt[0] - h["lat"]) * 111320.0, (pt[1] - h["lon"]) * 105000.0)
+                if d < min_d:
+                    min_d = d
+        if min_d > 5000.0:
+            return {"safety_score": None, "data_status": "no_verified_havens_nearby", "factors": None}
+        emerg = round(math.exp(-min_d / 600.0), 2)
+        score = max(1, min(100, round(emerg * 100)))
+        return {"safety_score": score, "data_status": "computed_from_verified_havens", "factors": {"emergency": emerg}}
+
+    safe_eval = _score_coords(coords_safe)
+    fast_eval = _score_coords(coords_fast)
+
     safe_route = {
         "id": "route_safe",
-        "name": "High-Visibility Safe Corridor",
+        "name": "Candidate Safe Corridor",
         "distance_meters": dist_safe,
         "duration_minutes": dur_safe,
-        "safety_score": 88,
+        "safety_score": safe_eval["safety_score"],
+        "data_status": safe_eval["data_status"],
         "coordinates": coords_safe,
-        "factors": {
-            "lighting": 0.88,
-            "activity": 0.84,
-            "transit": 0.79,
-            "emergency": 0.85
-        },
-        "key_corridors": [
-            "Continuous asphalt road alignment verified via OpenStreetMap",
-            "Illuminated Arterial Primary Highway Corridor",
-            "Active Commercial & Transit Boulevard",
-            "Zero unlit residential back-alley shortcuts"
-        ]
+        "factors": safe_eval["factors"],
     }
 
     fastest_route = {
@@ -332,15 +434,10 @@ async def calculate_routes(req: RouteRequest):
         "name": "Fastest Route (Shortest Path)",
         "distance_meters": dist_fast,
         "duration_minutes": dur_fast,
-        "safety_score": 42,
+        "safety_score": fast_eval["safety_score"],
+        "data_status": fast_eval["data_status"],
         "coordinates": coords_fast,
-        "factors": {
-            "lighting": 0.32,
-            "activity": 0.28,
-            "transit": 0.35,
-            "emergency": 0.25
-        },
-        "warning": "Traverses unmonitored local service alleys and unlit underpasses."
+        "factors": fast_eval["factors"],
     }
 
     return {
@@ -540,34 +637,24 @@ async def analyze_hazard_risk(req: HazardRiskRequest):
     }
 
 @app.get("/api/footfall/live")
-async def get_live_footfall(lat: float = Query(...), lon: float = Query(...), radius_meters: int = Query(600)):
+async def get_live_footfall(
+    lat: float = Query(..., ge=6.0, le=38.0, allow_inf_nan=False),
+    lon: float = Query(..., ge=68.0, le=98.0, allow_inf_nan=False),
+    radius_meters: int = Query(600, ge=50, le=5000)
+):
     """
-    Live pedestrian footfall & commercial vibrancy analyzer.
-    Extracts real-time natural surveillance & crowd density for candidate road corridors.
+    Honest footfall status endpoint: validates Indian coordinates and explicitly reports
+    that real-time crowd telemetry is not yet connected (no fake clock-only score).
     """
-    import datetime
-    now = datetime.datetime.now()
-    hour = now.hour
-
-    # Baseline diurnal pedestrian curve for Indian urban centers
-    # Peak commercial hours: 10:00 to 22:30; Late night: 23:00 to 05:00
-    if 18 <= hour <= 22:
-        base_vibrancy = 82  # Evening high street peak
-    elif 10 <= hour < 18:
-        base_vibrancy = 75  # Daytime business activity
-    elif 22 < hour <= 24:
-        base_vibrancy = 54  # Late evening tapering
-    elif 0 <= hour < 5:
-        base_vibrancy = 22  # Deep nocturnal quiet
-    else:
-        base_vibrancy = 45  # Early dawn awakening
-
+    if not (math.isfinite(lat) and math.isfinite(lon)):
+        raise HTTPException(status_code=422, detail="lat and lon must be finite numbers")
     return {
-        "status": "success",
+        "status": "unknown",
+        "data_available": False,
         "coordinates": [lat, lon],
-        "vibrancy_score": base_vibrancy,
-        "is_natural_surveillance_active": base_vibrancy >= 50,
-        "crowd_level": "High Footfall" if base_vibrancy >= 75 else "Moderate Footfall" if base_vibrancy >= 45 else "Low / Secluded Corridor",
+        "radius_meters": radius_meters,
+        "vibrancy_score": None,
+        "crowd_level": "Unknown (no live footfall sensor feed connected)",
         "timestamp": time.time()
     }
 
