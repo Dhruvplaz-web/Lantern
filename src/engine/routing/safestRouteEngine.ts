@@ -2,7 +2,6 @@ import { RouteOption, FactorBreakdown, DynamicEvent, TravelProfile, RouteManeuve
 import { calculateModeDurationMinutes } from '../graphRouter';
 import { 
   getMinDistanceToHavens, 
-  calculateHazardPenalty, 
   evaluateCorridorFactors,
   resolveOsrmMode,
   createSemanticSegments, 

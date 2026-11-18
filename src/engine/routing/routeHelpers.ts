@@ -634,7 +634,6 @@ export function parseOsrmSteps(route: any): RouteManeuver[] {
 const OSRM_ROUTE_CACHE = new Map<string, { ts: number; data: OsrmRouteResult[] }>();
 const OSRM_IN_FLIGHT = new Map<string, Promise<OsrmRouteResult[]>>();
 const OSRM_SNAP_CACHE = new Map<string, { ts: number; coord: [number, number] }>();
-const OSRM_SNAP_IN_FLIGHT = new Map<string, Promise<[number, number]>>();
 const OSRM_CACHE_TTL_MS = 5 * 60 * 1000;
 let osrmBackoffUntil = 0;
 let osrmBackoffMs = 5000;
