@@ -11,7 +11,7 @@ import {
   PMC_PCMC_URBAN_BOUNDARY,
   MAJOR_CITIES_AND_DISTRICTS
 } from '../../data/maharashtraBoundaries';
-import { Layers, ChevronDown, Check, Compass, Navigation } from 'lucide-react';
+import { Layers, ChevronDown, Check, Compass, Navigation, X } from 'lucide-react';
 import { NavigationCockpitHud } from '../Navigation/NavigationCockpitHud';
 
 interface Props {
@@ -26,6 +26,7 @@ interface Props {
   onSelectSegment: (edgeId: string) => void;
   isPickingOnMap: 'origin' | 'destination' | null;
   onMapPickLocation: (target: 'origin' | 'destination', coords: [number, number]) => void;
+  onCancelPickOnMap?: () => void;
   citizenReports?: CitizenReport[];
   theme?: 'dark' | 'light';
   travelProfile?: TravelProfile;
@@ -38,7 +39,7 @@ interface Props {
   currentLanguage?: AppLanguage;
 }
 
-export type MapTileStyle = 'google_roads' | 'google_hybrid' | 'google_terrain' | 'osm' | 'carto_dark' | 'carto_voyager';
+export type MapTileStyle = 'google_roads' | 'google_hybrid' | 'google_terrain' | 'osm' | 'osm_dark' | 'nasa_night';
 
 export const MapCockpit: React.FC<Props> = ({
   userRole,
@@ -52,6 +53,7 @@ export const MapCockpit: React.FC<Props> = ({
   onSelectSegment,
   isPickingOnMap,
   onMapPickLocation,
+  onCancelPickOnMap,
   citizenReports = [],
   theme = 'dark',
   travelProfile = 'pedestrian',
@@ -68,12 +70,8 @@ export const MapCockpit: React.FC<Props> = ({
   const [showBoundaries, setShowBoundaries] = useState<boolean>(false);
   const [showCityLabels, setShowCityLabels] = useState<boolean>(false);
   const [isLayerMenuOpen, setIsLayerMenuOpen] = useState(false);
+  const layerMenuRef = useRef<HTMLDivElement>(null);
   const { havens: liveHavens } = useLiveShelters(origin.coordinates);
-
-  // Synchronize mapStyle with active app theme if not manually overridden
-  useEffect(() => {
-    setMapStyle(theme === 'dark' ? 'carto_dark' : 'google_roads');
-  }, [theme]);
 
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
@@ -87,15 +85,19 @@ export const MapCockpit: React.FC<Props> = ({
   const markersLayerGroupRef = useRef<L.LayerGroup | null>(null);
   const maneuversLayerGroupRef = useRef<L.LayerGroup | null>(null);
   const commuterMarkerRef = useRef<L.Marker | null>(null);
+  const lastFittedRouteKeyRef = useRef<string>('');
 
   const [isNavigating, setIsNavigating] = useState(isLiveNavigating);
-  const [isFollowMe, setIsFollowMe] = useState<boolean>(true);
+  const [isFollowMe, setIsFollowMe] = useState<boolean>(false);
   const [activeManeuverIndex, setActiveManeuverIndex] = useState(0);
 
   useEffect(() => {
     setIsNavigating(isLiveNavigating);
-    if (isLiveNavigating && activeRoute.maneuvers && activeRoute.maneuvers.length > 0) {
-      zoomToManeuver(0);
+    if (isLiveNavigating) {
+      setIsFollowMe(true);
+      if (activeRoute.maneuvers && activeRoute.maneuvers.length > 0) {
+        zoomToManeuver(0);
+      }
     }
   }, [isLiveNavigating]);
 
@@ -111,6 +113,7 @@ export const MapCockpit: React.FC<Props> = ({
 
   const handleStartNavigation = () => {
     setIsNavigating(true);
+    setIsFollowMe(true);
     setActiveManeuverIndex(0);
     zoomToManeuver(0);
     onToggleLiveNavigation?.(true);
@@ -120,10 +123,11 @@ export const MapCockpit: React.FC<Props> = ({
   useEffect(() => {
     if (!mapContainerRef.current || mapInstanceRef.current) return;
 
-    // Centered at Pune metropolitan corridor
+    // Centered at user origin coordinates (defaults to user's real GPS or last known point)
+    const initialCenter: [number, number] = origin?.coordinates || [18.5500, 73.8100];
     const map = L.map(mapContainerRef.current, {
-      center: [18.5500, 73.8100],
-      zoom: 12,
+      center: initialCenter,
+      zoom: 14,
       zoomControl: false
     });
 
@@ -139,6 +143,11 @@ export const MapCockpit: React.FC<Props> = ({
     markersLayerGroupRef.current = L.layerGroup().addTo(map);
 
     mapInstanceRef.current = map;
+
+    // Release Follow-Me camera lock when user manually pans, drags, or zooms the map
+    map.on('dragstart zoomstart', () => {
+      setIsFollowMe(false);
+    });
 
     // Fix: Automatically invalidate Leaflet size whenever container resizes or sidebar toggles
     const resizeObserver = new ResizeObserver(() => {
@@ -171,32 +180,26 @@ export const MapCockpit: React.FC<Props> = ({
     }
 
     let newLayer: L.TileLayer;
-    if (mapStyle === 'carto_dark') {
-      // High-contrast nocturnal safe-routing dark cartography (100% free, zero watermark)
-      newLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        className: 'dark-mode-tiles',
-        attribution: '&copy; OpenStreetMap contributors · Night Cartography',
-        maxZoom: 19
-      });
-    } else if (mapStyle === 'carto_voyager') {
-      // High-resolution clean street cartography (ESRI World Street - 100% free, zero watermark)
-      newLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
-        attribution: '&copy; Esri & OpenStreetMap · Clean Street Map',
-        maxZoom: 19
-      });
-    } else if (mapStyle === 'google_roads') {
-      // Google Maps Standard Roadmap (State/District boundaries, highways, full typography)
+    if (mapStyle === 'google_roads') {
+      // Google Maps Standard Roadmap (Fast, reliable, zero watermark, all Indian roads & landmarks)
       newLayer = L.tileLayer('https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
         subdomains: ['0', '1', '2', '3'],
-        attribution: '&copy; Google Maps · High-Resolution Roadmap',
-        maxZoom: 21
+        attribution: '&copy; Google Maps · Pan-India Road Network',
+        maxZoom: 20
+      });
+    } else if (mapStyle === 'nasa_night') {
+      // NASA GIBS Black Marble (VIIRS VNP46A2) Nighttime Radiance Satellite Tiles
+      newLayer = L.tileLayer('https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png', {
+        attribution: '&copy; NASA EOSDIS GIBS · VIIRS Black Marble Night Radiance',
+        maxNativeZoom: 8,
+        maxZoom: 19
       });
     } else if (mapStyle === 'google_hybrid') {
       // Google Maps Satellite Imagery with Road & District Overlays
       newLayer = L.tileLayer('https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
         subdomains: ['0', '1', '2', '3'],
         attribution: '&copy; Google Maps · Satellite Hybrid Cartography',
-        maxZoom: 21
+        maxZoom: 20
       });
     } else if (mapStyle === 'google_terrain') {
       // Google Maps Physical Terrain & Contours
@@ -204,6 +207,13 @@ export const MapCockpit: React.FC<Props> = ({
         subdomains: ['0', '1', '2', '3'],
         attribution: '&copy; Google Maps · Topographic Terrain',
         maxZoom: 20
+      });
+    } else if (mapStyle === 'osm_dark') {
+      // High-contrast nocturnal safe-routing dark street cartography
+      newLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors · Night Mode',
+        maxZoom: 19,
+        className: 'leaflet-dark-tiles'
       });
     } else {
       // OpenStreetMap Classic Daylight
@@ -215,6 +225,11 @@ export const MapCockpit: React.FC<Props> = ({
 
     newLayer.addTo(map);
     tileLayerRef.current = newLayer;
+
+    // Immediately invalidate map size so new tiles render across the entire container
+    setTimeout(() => {
+      map.invalidateSize();
+    }, 50);
   }, [mapStyle]);
 
   // Render Administrative Boundaries & District / City Labels
@@ -233,7 +248,8 @@ export const MapCockpit: React.FC<Props> = ({
         fillColor: 'rgba(37, 99, 235, 0.03)',
         fillOpacity: 0.05,
         weight: 3.0,
-        dashArray: '8, 8'
+        dashArray: '8, 8',
+        interactive: false
       });
       boundGroup.addLayer(statePoly);
 
@@ -243,7 +259,8 @@ export const MapCockpit: React.FC<Props> = ({
         fillColor: 'rgba(217, 119, 6, 0.05)',
         fillOpacity: 0.08,
         weight: 2.5,
-        dashArray: '6, 6'
+        dashArray: '6, 6',
+        interactive: false
       });
       boundGroup.addLayer(distPoly);
 
@@ -252,7 +269,8 @@ export const MapCockpit: React.FC<Props> = ({
         color: '#059669',
         fillColor: 'rgba(5, 150, 105, 0.08)',
         fillOpacity: 0.10,
-        weight: 2.2
+        weight: 2.2,
+        interactive: false
       });
       boundGroup.addLayer(metroPoly);
     }
@@ -305,7 +323,7 @@ export const MapCockpit: React.FC<Props> = ({
     }
   }, [showBoundaries, showCityLabels]);
 
-  // Map Click Listener for picking origin/destination
+  // Map Click & Escape Key Listener for picking origin/destination
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
@@ -316,11 +334,40 @@ export const MapCockpit: React.FC<Props> = ({
       }
     };
 
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isPickingOnMap) {
+        onCancelPickOnMap?.();
+      }
+    };
+
     map.on('click', handleMapClick);
+    window.addEventListener('keydown', handleKeyDown);
     return () => {
       map.off('click', handleMapClick);
+      window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isPickingOnMap, onMapPickLocation]);
+  }, [isPickingOnMap, onMapPickLocation, onCancelPickOnMap]);
+
+  // Close Layer Selector Menu on outside click or Escape key
+  useEffect(() => {
+    if (!isLayerMenuOpen) return;
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (layerMenuRef.current && !layerMenuRef.current.contains(e.target as Node)) {
+        setIsLayerMenuOpen(false);
+      }
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsLayerMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    window.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      window.removeEventListener('keydown', handleEscape);
+    };
+  }, [isLayerMenuOpen]);
 
   // Render Safe Havens with polished UI badges
   useEffect(() => {
@@ -449,11 +496,9 @@ export const MapCockpit: React.FC<Props> = ({
         weight: 6,
         opacity: 0.8,
         lineCap: 'round',
-        lineJoin: 'round'
+        lineJoin: 'round',
+        interactive: false
       });
-      if (onSelectRoute) {
-        altCasing.on('click', () => onSelectRoute(alt.id));
-      }
       routesGroup.addLayer(altCasing);
 
       const altPolyline = L.polyline(alt.coordinates, {
@@ -474,7 +519,7 @@ export const MapCockpit: React.FC<Props> = ({
           <span style="font-size:11px; opacity:0.8;">${alt.durationMinutes}m · Safety ${alt.safetyScore}/100</span><br/>
           <span style="font-size:10px; color:#38bdf8; font-weight:700;">👆 Click to switch to this route</span>
         </div>
-      `, { sticky: true });
+      `, { direction: 'top', offset: [0, -6], sticky: true, interactive: false, className: 'safe-route-tooltip' });
       routesGroup.addLayer(altPolyline);
     });
 
@@ -493,23 +538,25 @@ export const MapCockpit: React.FC<Props> = ({
         mainColor = '#3b82f6';
       }
 
-      // Glow Polyline
+      // Glow Polyline (Visual ambient aura - non-interactive so dragging never blocks)
       const glowPolyline = L.polyline(activeRoute.coordinates, {
         color: glowColor,
         weight: isUnrecommended ? 14 : 16,
         opacity: isUnrecommended ? 0.35 : 0.30,
         lineCap: 'round',
-        lineJoin: 'round'
+        lineJoin: 'round',
+        interactive: false
       });
       routesGroup.addLayer(glowPolyline);
 
-      // Contrast Casing Line
+      // Contrast Casing Line (Visual stroke - non-interactive)
       const casingPolyline = L.polyline(activeRoute.coordinates, {
         color: '#0f172a',
         weight: 9,
         opacity: 0.95,
         lineCap: 'round',
-        lineJoin: 'round'
+        lineJoin: 'round',
+        interactive: false
       });
       routesGroup.addLayer(casingPolyline);
 
@@ -530,8 +577,49 @@ export const MapCockpit: React.FC<Props> = ({
           <span>Duration: <strong>${activeRoute.durationMinutes} min</strong> (${(activeRoute.distanceMeters/1000).toFixed(1)} km)</span><br/>
           <span>Safety Score: <strong>${activeRoute.safetyScore}/100</strong></span>
         </div>
-      `, { sticky: true });
+      `, { direction: 'top', offset: [0, -8], sticky: true, interactive: false, className: 'safe-route-tooltip' });
       routesGroup.addLayer(corePolyline);
+
+      // 3. Route Divergence / Road Bifurcation Marker
+      if (activeRoute.divergencePoint && !activeRoute.isIdenticalToOtherRoutes) {
+        const divIcon = L.divIcon({
+          className: 'route-divergence-marker',
+          html: `
+            <div style="
+              background: #f59e0b;
+              color: #0f172a;
+              font-weight: 800;
+              font-size: 11px;
+              padding: 4px 10px;
+              border-radius: 14px;
+              border: 2px solid #ffffff;
+              box-shadow: 0 4px 14px rgba(245, 158, 11, 0.6);
+              display: flex;
+              align-items: center;
+              gap: 5px;
+              white-space: nowrap;
+              cursor: pointer;
+            ">
+              <span style="font-size: 12px;">🔀</span>
+              <span>Route Splits Here</span>
+            </div>
+          `,
+          iconSize: [126, 28],
+          iconAnchor: [63, 14]
+        });
+
+        const divMarker = L.marker(activeRoute.divergencePoint, {
+          icon: divIcon,
+          zIndexOffset: 1200
+        }).bindTooltip(`
+          <div style="font-family:'Inter',sans-serif; font-size:12px; line-height:1.4;">
+            <strong style="color:#f59e0b;">🔀 Road Divergence Point</strong><br/>
+            <span>${activeRoute.divergenceSummary || 'Routes branch onto different roads here.'}</span>
+          </div>
+        `, { direction: 'top', offset: [0, -10] });
+
+        routesGroup.addLayer(divMarker);
+      }
     }
 
     // Admin Role: Highlight Municipal Dark Spots
@@ -550,22 +638,38 @@ export const MapCockpit: React.FC<Props> = ({
           <strong>${spot.name}</strong><br/>
           Illumination: ${(spot.lightingFactor * 100).toFixed(0)}% · Priority: ${spot.priorityScore}/100<br/>
           Ward: ${spot.ward}
-        `, { sticky: true });
+        `, { direction: 'top' });
         routesGroup.addLayer(darkPolyline);
       });
     }
 
-    // Draw 50m safe corridor geofence buffer
+    // Draw 50m safe corridor geofence buffer (non-interactive, strictly visual)
     if ((isNavigating || isLiveNavigating || isSimulating) && activeRoute.coordinates.length > 0) {
       const bufferPolyline = L.polyline(activeRoute.coordinates, {
         color: '#10b981',
         weight: 26,
         opacity: 0.18,
         lineCap: 'round',
-        lineJoin: 'round'
+        lineJoin: 'round',
+        interactive: false
       });
-      bufferPolyline.bindTooltip('50m Safe Geofence Corridor Buffer (Deviation Threshold)', { sticky: true });
       routesGroup.addLayer(bufferPolyline);
+    }
+
+    // 3. Highlight actively inspected micro-segment if selected by user in Segment Inspector
+    if (selectedEdgeId && activeRoute.segments && activeRoute.segments.length > 0) {
+      const activeSeg = activeRoute.segments.find(s => s.edgeId === selectedEdgeId);
+      if (activeSeg && activeSeg.coordinates && activeSeg.coordinates.length > 1) {
+        const segHighlight = L.polyline(activeSeg.coordinates, {
+          color: '#f59e0b',
+          weight: 12,
+          opacity: 0.90,
+          lineCap: 'round',
+          lineJoin: 'round',
+          interactive: false
+        });
+        routesGroup.addLayer(segHighlight);
+      }
     }
 
     // Modern Origin Marker (A)
@@ -593,15 +697,16 @@ export const MapCockpit: React.FC<Props> = ({
     // Radar Aura Circle & Destination Marker (B)
     if (!destination || activeRoute.coordinates.length <= 1) {
       // 500m Safety Radar Aura when in Exploration / Clean Slate Mode
+      // Strictly non-interactive so map dragging/panning is 100% smooth without cursor flickering
       const radarCircle = L.circle(origin.coordinates, {
         radius: 600,
         color: '#10b981',
         weight: 1.5,
         fillColor: '#10b981',
         fillOpacity: 0.12,
-        dashArray: '4, 6'
+        dashArray: '4, 6',
+        interactive: false
       });
-      radarCircle.bindTooltip('500m Active Safe Radar Aura (Nearby Police & Havens Monitored)', { sticky: true });
       markersGroup.addLayer(radarCircle);
 
       if (!isNavigating) {
@@ -629,10 +734,13 @@ export const MapCockpit: React.FC<Props> = ({
       `);
       markersGroup.addLayer(destMarker);
 
-      // Fit map bounds cleanly to active route
-      if (!isNavigating) {
+      // Fit map bounds cleanly to active route ONLY on new route / destination load (never during user dragging)
+      const currentRouteKey = `${destination?.id || 'none'}_${activeRoute.id}_${activeRoute.coordinates.length}`;
+      if (!isNavigating && destination && currentRouteKey !== lastFittedRouteKeyRef.current) {
+        lastFittedRouteKeyRef.current = currentRouteKey;
         const bounds = L.latLngBounds([origin.coordinates, destination.coordinates, ...activeRoute.coordinates]);
-        map.fitBounds(bounds, { padding: [50, 50], maxZoom: 15 });
+        const maxAllowedZoom = activeRoute.distanceMeters < 1500 ? 17 : 15;
+        map.fitBounds(bounds, { padding: [50, 50], maxZoom: maxAllowedZoom });
       }
     }
   }, [userRole, origin, destination, activeRoute, alternativeRoutes, selectedEdgeId, onSelectSegment, theme, isNavigating]);
@@ -729,9 +837,9 @@ export const MapCockpit: React.FC<Props> = ({
       commuterMarkerRef.current.setLatLng(telemetry.currentPosition);
     }
 
-    // Auto-pan smooth cockpit tracking
+    // Auto-pan cockpit tracking ONLY when follow-me is explicitly enabled by the user
     if (isFollowMe) {
-      map.panTo(telemetry.currentPosition, { animate: true, duration: 0.6 });
+      map.panTo(telemetry.currentPosition, { animate: false });
     }
   }, [telemetry.currentPosition, isFollowMe]);
 
@@ -810,16 +918,38 @@ export const MapCockpit: React.FC<Props> = ({
           zIndex: 1500,
           backgroundColor: 'var(--accent-amber)',
           color: '#000',
-          padding: '6px 16px',
+          padding: '6px 14px',
           borderRadius: '9999px',
           fontSize: '12px',
           fontWeight: 700,
           boxShadow: '0 4px 12px rgba(0,0,0,0.4)',
           display: 'flex',
           alignItems: 'center',
-          gap: '6px'
+          gap: '8px'
         }}>
           <span>Click anywhere on the map to set {isPickingOnMap.toUpperCase()} location</span>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onCancelPickOnMap?.();
+            }}
+            style={{
+              background: 'rgba(0,0,0,0.2)',
+              border: 'none',
+              borderRadius: '50%',
+              width: '18px',
+              height: '18px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              color: '#000'
+            }}
+            title="Cancel map selection (Esc)"
+          >
+            <X size={12} />
+          </button>
         </div>
       )}
 
@@ -834,7 +964,7 @@ export const MapCockpit: React.FC<Props> = ({
         gap: '8px'
       }}>
         {/* Layer Switcher Button */}
-        <div style={{ position: 'relative' }}>
+        <div ref={layerMenuRef} style={{ position: 'relative' }}>
           <button
             onClick={() => setIsLayerMenuOpen(!isLayerMenuOpen)}
             className="btn-civic"
@@ -857,7 +987,7 @@ export const MapCockpit: React.FC<Props> = ({
           >
             <Layers size={14} color="var(--accent-amber)" />
             <span>
-              {mapStyle === 'google_roads' ? '🗺️ Google Maps' : mapStyle === 'google_hybrid' ? '🛰️ Google Hybrid' : mapStyle === 'google_terrain' ? '⛰️ Google Terrain' : '🌐 OpenStreetMap'}
+              {mapStyle === 'google_roads' ? '🗺️ Google Maps' : mapStyle === 'google_hybrid' ? '🛰️ Google Hybrid' : mapStyle === 'google_terrain' ? '⛰️ Google Terrain' : mapStyle === 'osm_dark' ? '🌙 Night Map' : '🌐 OpenStreetMap'}
             </span>
             <ChevronDown size={13} style={{ transform: isLayerMenuOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s ease', color: 'var(--text-muted)' }} />
           </button>
@@ -869,7 +999,7 @@ export const MapCockpit: React.FC<Props> = ({
                 position: 'absolute',
                 bottom: 'calc(100% + 8px)',
                 left: '0',
-                width: '230px',
+                width: '240px',
                 backgroundColor: 'var(--surface-elevated)',
                 border: '1px solid var(--border-subtle)',
                 borderRadius: '10px',
@@ -889,15 +1019,15 @@ export const MapCockpit: React.FC<Props> = ({
                 borderBottom: '1px solid var(--border-subtle)',
                 marginBottom: '4px'
               }}>
-                Google Maps Cartography
+                Map Cartography Layers
               </div>
               {[
-                { id: 'carto_dark', label: '🌙 CARTO Dark Matter', desc: 'Nocturnal safe-routing high-contrast dark tiles' },
-                { id: 'carto_voyager', label: '🧭 ESRI World Street', desc: 'Crisp, high-legibility street cartography' },
-                { id: 'google_roads', label: '🗺️ Google Maps Roadmap', desc: 'Standard streets, boundaries & names' },
+                { id: 'google_roads', label: '🗺️ Google Maps Roadmap', desc: 'Standard streets, landmarks & boundaries' },
+                { id: 'nasa_night', label: '🛰️ NASA Black Marble Night (~500m)', desc: 'Macro satellite nighttime radiance (~500m/px)' },
                 { id: 'google_hybrid', label: '🛰️ Google Satellite Hybrid', desc: 'Photographic imagery + road labels' },
                 { id: 'google_terrain', label: '⛰️ Google Physical Terrain', desc: 'Topographic contours & elevations' },
-                { id: 'osm', label: '🌐 OpenStreetMap Classic', desc: 'Open crowdsourced vector tiles' }
+                { id: 'osm_dark', label: '🌙 Night Street Map', desc: 'High-contrast nocturnal safe-routing tiles' },
+                { id: 'osm', label: '🌐 OpenStreetMap Classic', desc: 'Open crowdsourced vector street tiles' }
               ].map(opt => (
                 <div
                   key={opt.id}

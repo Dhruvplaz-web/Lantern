@@ -7,6 +7,7 @@
 import { RouteManeuver } from '../types/routing';
 
 const API_BASE = (import.meta as any).env?.VITE_API_BASE_URL || 'http://127.0.0.1:8000';
+const MAPPLS_PROXY_ENABLED = (import.meta as any).env?.VITE_ENABLE_MAPPLS_PROXY === 'true';
 
 export function getMapplsApiKey(): string {
   // Backend-only: never store or ship Mappls credentials in client code.
@@ -22,12 +23,14 @@ export interface MapplsRouteResult {
 }
 
 /**
- * Queries backend Mappls proxy (/api/mappls/route). Returns null cleanly if proxy/credentials unavailable.
+ * Queries backend Mappls proxy (/api/mappls/route) when VITE_ENABLE_MAPPLS_PROXY=true.
+ * Returns null cleanly when disabled or credentials unavailable (zero browser CORS errors).
  */
 export async function fetchMapplsRoute(
   waypoints: [number, number][],
   profile: 'driving' | 'walking' | 'biking' = 'driving'
 ): Promise<MapplsRouteResult | null> {
+  if (!MAPPLS_PROXY_ENABLED) return null;
   const coordString = waypoints.map(w => `${w[1].toFixed(5)},${w[0].toFixed(5)}`).join(';');
   const url = `${API_BASE}/api/mappls/route?locations=${encodeURIComponent(coordString)}&profile=${encodeURIComponent(profile)}`;
 

@@ -148,7 +148,7 @@ export const RouteComparisonCard: React.FC<Props> = ({
           </div>
         </div>
       )}
-      {/* Pan-India Multi-Source Data Fusion Banner */}
+      {/* Honest Data Sources Banner */}
       <div style={{
         padding: '6px 10px',
         borderRadius: '8px',
@@ -161,10 +161,10 @@ export const RouteComparisonCard: React.FC<Props> = ({
       }}>
         <span style={{ display: 'flex', alignItems: 'center', gap: '5px', fontWeight: 700, color: 'var(--text-primary)' }}>
           <span>🇮🇳</span>
-          <span>Pan-India Multi-Engine Fusion</span>
+          <span>Open-Data Routing Engine</span>
         </span>
         <span style={{ fontSize: '9px', color: 'var(--safe-emerald)', fontWeight: 800 }}>
-          Mappls · NASA VIIRS · PMBJP 24/7
+          OSRM · OpenStreetMap
         </span>
       </div>
 
@@ -306,29 +306,23 @@ export const RouteComparisonCard: React.FC<Props> = ({
                     borderRadius: '4px',
                     backgroundColor: route.engineSource === 'offline_fallback'
                       ? 'rgba(239, 68, 68, 0.2)'
-                      : route.engineSource === 'mappls'
-                        ? 'rgba(245, 158, 11, 0.12)'
-                        : route.engineSource === 'nasa_blended'
-                          ? 'rgba(16, 185, 129, 0.12)'
-                          : 'rgba(59, 130, 246, 0.12)',
+                      : route.engineSource === 'nasa_blended'
+                        ? 'rgba(16, 185, 129, 0.12)'
+                        : 'rgba(59, 130, 246, 0.12)',
                     color: route.engineSource === 'offline_fallback'
                       ? '#f87171'
-                      : route.engineSource === 'mappls'
-                        ? 'var(--accent-amber)'
-                        : route.engineSource === 'nasa_blended'
-                          ? 'var(--safe-emerald)'
-                          : 'var(--haven-blue)',
+                      : route.engineSource === 'nasa_blended'
+                        ? 'var(--safe-emerald)'
+                        : 'var(--haven-blue)',
                     border: '1px solid rgba(255, 255, 255, 0.1)',
                     whiteSpace: 'nowrap'
                   }}
                 >
                   {route.engineSource === 'offline_fallback'
                     ? '⚠️ Offline Fallback (Not Road-Aligned)'
-                    : route.engineSource === 'mappls'
-                      ? '🇮🇳 Mappls Road Graph'
-                      : route.engineSource === 'nasa_blended'
-                        ? '🛰️ Satellite Blended'
-                        : '🌐 OSRM Road Graph'}
+                    : route.engineSource === 'nasa_blended'
+                      ? '🛰️ Satellite Macro Layer (~500m)'
+                      : '🌐 OSRM Road Graph'}
                 </span>
               )}
             </div>
