@@ -1,16 +1,12 @@
 import React, { useEffect } from 'react';
-import { X, Eye, MapPin, ExternalLink, Camera } from 'lucide-react';
+import { X, Eye, MapPin, ExternalLink } from 'lucide-react';
 
 export interface StreetViewData {
   title: string;
   locationName: string;
   coordinates: [number, number];
-  photoUrl: string;
-  lightingLevel: number; // 0-100
-  cctvCount: number;
-  openShopsCount: number;
-  auditNotes: string;
-  roadWidthLanes: number;
+  /** Router's lighting ESTIMATE (0-100) from road type and limited city data; null if unknown. */
+  lightingEstimate: number | null;
 }
 
 interface Props {
@@ -36,7 +32,7 @@ export const StreetViewModal: React.FC<Props> = ({ isOpen, data, onClose }) => {
   const [lat, lng] = data.coordinates;
   const googleStreetViewUrl = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lng}`;
 
-  const isSafe = data.lightingLevel >= 70;
+  const lit = data.lightingEstimate;
 
   return (
     <div
@@ -49,164 +45,42 @@ export const StreetViewModal: React.FC<Props> = ({ isOpen, data, onClose }) => {
       <div
         className="modal-dialog"
         onClick={(e) => e.stopPropagation()}
-        style={{
-          maxWidth: '640px',
-          padding: '0',
-          overflow: 'hidden',
-          backgroundColor: 'var(--surface-elevated)',
-          border: `1px solid ${isSafe ? 'var(--safe-emerald)' : 'var(--danger-crimson)'}`,
-          boxShadow: isSafe ? '0 12px 36px rgba(16, 185, 129, 0.25)' : '0 12px 36px rgba(239, 68, 68, 0.3)'
-        }}
+        style={{ maxWidth: '520px', padding: '0', overflow: 'hidden', backgroundColor: 'var(--surface-elevated)', border: '1px solid var(--border-subtle)' }}
       >
-        {/* Ground Photo Container */}
-        <div style={{ position: 'relative', width: '100%', height: '240px', backgroundColor: '#000' }}>
-          <img
-            src={data.photoUrl}
-            alt={data.title}
-            style={{ width: '100%', height: '100%', objectFit: 'cover', opacity: 0.9 }}
-          />
-
-          {/* Top Bar with Street View Badge & Close */}
-          <div style={{
-            position: 'absolute',
-            top: '12px',
-            left: '12px',
-            right: '12px',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center'
-          }}>
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              backgroundColor: 'rgba(15, 23, 42, 0.85)',
-              backdropFilter: 'blur(10px)',
-              padding: '5px 12px',
-              borderRadius: 'var(--radius-full)',
-              color: '#ffffff',
-              fontSize: '11px',
-              fontWeight: 700,
-              border: '1px solid rgba(255, 255, 255, 0.2)'
-            }}>
-              <Camera size={13} color="var(--accent-amber)" />
-              <span>Ground-Level Night Audit View</span>
-            </div>
-
-            <button
-              onClick={onClose}
-              style={{
-                width: '32px',
-                height: '32px',
-                borderRadius: '50%',
-                backgroundColor: 'rgba(15, 23, 42, 0.85)',
-                backdropFilter: 'blur(10px)',
-                border: '1px solid rgba(255, 255, 255, 0.2)',
-                color: '#ffffff',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer'
-              }}
-            >
-              <X size={16} />
-            </button>
-          </div>
-
-          {/* Bottom Overlay on Image */}
-          <div style={{
-            position: 'absolute',
-            bottom: '0',
-            left: '0',
-            right: '0',
-            background: 'linear-gradient(to top, rgba(15, 23, 42, 0.95) 0%, transparent 100%)',
-            padding: '24px 16px 12px'
-          }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', padding: '16px 20px 8px' }}>
+          <div style={{ minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: 'var(--accent-amber)', fontWeight: 700 }}>
               <MapPin size={13} />
               <span>{data.locationName}</span>
             </div>
-            <div style={{ fontSize: '17px', fontWeight: 800, color: '#ffffff' }}>
+            <h3 id="street-view-title" style={{ fontSize: '17px', fontWeight: 800, margin: '4px 0 0', color: 'var(--text-primary)' }}>
               {data.title}
-            </div>
+            </h3>
           </div>
+          <button
+            onClick={onClose}
+            aria-label="Close"
+            style={{ width: '32px', height: '32px', flexShrink: 0, borderRadius: '50%', backgroundColor: 'var(--surface-card)', border: '1px solid var(--border-subtle)', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+          >
+            <X size={16} />
+          </button>
         </div>
 
-        {/* Content Body */}
-        <div style={{ padding: '16px 20px' }}>
-          {/* Key Audit Scorecard */}
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))',
-            gap: '8px',
-            marginBottom: '14px'
-          }}>
-            <div style={{
-              backgroundColor: 'var(--surface-card)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: 'var(--radius-md)',
-              padding: '10px',
-              textAlign: 'center'
-            }}>
-              <div style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>
-                STREET ILLUMINATION
-              </div>
-              <div className="mono-num" style={{
-                fontSize: '18px',
-                fontWeight: 800,
-                color: isSafe ? 'var(--safe-emerald)' : 'var(--danger-crimson)',
-                marginTop: '2px'
-              }}>
-                {data.lightingLevel}%
-              </div>
+        <div style={{ padding: '8px 20px 16px' }}>
+          <div style={{ backgroundColor: 'var(--surface-card)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-md)', padding: '10px', textAlign: 'center', marginBottom: '12px' }}>
+            <div style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>
+              Street lighting (estimate)
             </div>
-
-            <div style={{
-              backgroundColor: 'var(--surface-card)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: 'var(--radius-md)',
-              padding: '10px',
-              textAlign: 'center'
-            }}>
-              <div style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>
-                CCTV CAMERAS
-              </div>
-              <div className="mono-num" style={{ fontSize: '18px', fontWeight: 800, color: 'var(--accent-amber)', marginTop: '2px' }}>
-                {data.cctvCount} Active
-              </div>
-            </div>
-
-            <div style={{
-              backgroundColor: 'var(--surface-card)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: 'var(--radius-md)',
-              padding: '10px',
-              textAlign: 'center'
-            }}>
-              <div style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>
-                24/7 OPEN SHOPS
-              </div>
-              <div className="mono-num" style={{ fontSize: '18px', fontWeight: 800, color: 'var(--haven-blue)', marginTop: '2px' }}>
-                {data.openShopsCount} Fronts
-              </div>
+            <div className="mono-num" style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text-primary)', marginTop: '2px' }}>
+              {lit !== null ? `${lit}%` : 'Unknown'}
             </div>
           </div>
 
-          {/* Audit Notes */}
-          <div style={{
-            backgroundColor: 'var(--surface-card)',
-            border: '1px solid var(--border-subtle)',
-            borderRadius: 'var(--radius-md)',
-            padding: '12px',
-            marginBottom: '14px',
-            fontSize: '11px',
-            color: 'var(--text-secondary)',
-            lineHeight: 1.5
-          }}>
-            <strong>SafetiPin Night Mobility Audit:</strong> {data.auditNotes}
-          </div>
+          <p data-testid="street-view-disclaimer" style={{ fontSize: '11px', color: 'var(--text-secondary)', lineHeight: 1.5, margin: '0 0 14px' }}>
+            Lantern has no street-level photos, CCTV counts or field audits for this road. The lighting figure is an estimate
+            from road type and limited city lighting data. Open real street imagery below to look for yourself.
+          </p>
 
-          {/* External Google Street View Link Button */}
           <div style={{ display: 'flex', gap: '8px' }}>
             <a
               href={googleStreetViewUrl}
@@ -216,15 +90,10 @@ export const StreetViewModal: React.FC<Props> = ({ isOpen, data, onClose }) => {
               style={{ flex: 1, padding: '10px 14px', fontSize: '12px', textDecoration: 'none' }}
             >
               <Eye size={14} />
-              <span>Open in Google Street View 360°</span>
+              <span>Open Google Street View</span>
               <ExternalLink size={12} />
             </a>
-
-            <button
-              onClick={onClose}
-              className="btn-civic"
-              style={{ padding: '10px 16px', fontSize: '12px' }}
-            >
+            <button onClick={onClose} className="btn-civic" style={{ padding: '10px 16px', fontSize: '12px' }}>
               Close
             </button>
           </div>

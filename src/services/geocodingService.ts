@@ -1232,17 +1232,10 @@ export function getUserCurrentLocation(forceFresh: boolean = false): Promise<Pun
       (err1) => {
         console.warn('[Geolocation] High-accuracy fix unavailable or timed out:', err1.message);
 
-        // If user explicitly denied permission (code 1), do not retry browser API
+        // Permission denied: respect it. No IP-based fallback (it would send the user's IP to third
+        // parties after they declined location, and city-level guesses are unsafe as a route origin).
         if (err1.code === 1) {
-          detectCityFromIp().then((ipLoc) => {
-            if (ipLoc) {
-              resolve(ipLoc);
-            } else {
-              reject(new Error('Location access denied. Please allow location access in your browser.'));
-            }
-          }).catch(() => {
-            reject(new Error('Location access denied. Please allow location access in your browser.'));
-          });
+          reject(new Error('Location access denied. Allow location access, or type your starting point.'));
           return;
         }
 
@@ -1253,16 +1246,7 @@ export function getUserCurrentLocation(forceFresh: boolean = false): Promise<Pun
           },
           (err2) => {
             console.warn('[Geolocation] Coarse geolocation failed:', err2.message);
-            // Stage 3: Network IP estimation (last resort fallback only)
-            detectCityFromIp().then((ipLoc) => {
-              if (ipLoc) {
-                resolve(ipLoc);
-              } else {
-                reject(err2);
-              }
-            }).catch(() => {
-              reject(err2);
-            });
+            reject(err2);
           },
           {
             enableHighAccuracy: false,
@@ -1341,77 +1325,6 @@ export function watchUserLiveLocation(
       activeWatchId = null;
     }
   };
-}
-
-/**
- * Resolves approximate commuter city location using client-side open-source IP lookup with multi-endpoint failover
- */
-export async function detectCityFromIp(): Promise<PuneLocation | null> {
-  const fetchWithTimeout = async (url: string, timeoutMs = 2000): Promise<any> => {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const res = await fetch(url, { signal: controller.signal, headers: { 'Accept': 'application/json' } });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return await res.json();
-    } finally {
-      clearTimeout(timeout);
-    }
-  };
-
-  const queries = [
-    // Open-source Mirror 1: freeipapi.com (CORS enabled, HTTPS, high rate limit)
-    fetchWithTimeout('https://freeipapi.com/api/json').then(data => {
-      if (typeof data?.latitude === 'number' && typeof data?.longitude === 'number' && (data.latitude !== 0 || data.longitude !== 0)) {
-        return {
-          lat: data.latitude,
-          lng: data.longitude,
-          city: data.cityName || 'Current City',
-          region: data.regionName || data.countryName || 'India'
-        };
-      }
-      throw new Error('Invalid coordinates');
-    }),
-    // Open-source Mirror 2: ipwho.is (CORS enabled, HTTPS)
-    fetchWithTimeout('https://ipwho.is/').then(data => {
-      if (data?.success !== false && typeof data?.latitude === 'number' && typeof data?.longitude === 'number' && (data.latitude !== 0 || data.longitude !== 0)) {
-        return {
-          lat: data.latitude,
-          lng: data.longitude,
-          city: data.city || 'Current City',
-          region: data.region || data.country || 'India'
-        };
-      }
-      throw new Error('Invalid coordinates');
-    }),
-    // Fallback Mirror 3: ipapi.co
-    fetchWithTimeout('https://ipapi.co/json/').then(data => {
-      if (typeof data?.latitude === 'number' && typeof data?.longitude === 'number' && (data.latitude !== 0 || data.longitude !== 0)) {
-        return {
-          lat: data.latitude,
-          lng: data.longitude,
-          city: data.city || 'Current City',
-          region: data.region || data.country_name || 'India'
-        };
-      }
-      throw new Error('Invalid coordinates');
-    })
-  ];
-
-  try {
-    const result = await Promise.any(queries);
-    const coords: [number, number] = [Number(result.lat.toFixed(5)), Number(result.lng.toFixed(5))];
-    return {
-      id: `ip_${Date.now()}`,
-      name: `📍 Approximate: ${result.city} (City-level IP)`,
-      subtitle: `${result.region} · Approximate IP location (not GPS)`,
-      coordinates: coords,
-      category: 'landmark',
-      region: 'all'
-    };
-  } catch {
-    return null;
-  }
 }
 
 export const searchPanIndiaLocations = searchPuneLocations;

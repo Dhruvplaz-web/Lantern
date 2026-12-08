@@ -78,7 +78,7 @@ export const PrivacyPolicyModal: React.FC<Props> = ({ isOpen, onClose }) => {
                 Privacy Policy &amp; Data Protection Charter
               </h2>
               <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                Compliant with India's DPDPA 2023 &amp; Global Privacy Standards (Zero Track Retention)
+                Written with India's DPDPA 2023 in mind · draft, pending legal review
               </div>
             </div>
           </div>
@@ -119,7 +119,7 @@ export const PrivacyPolicyModal: React.FC<Props> = ({ isOpen, onClose }) => {
           >
             <Lock size={18} color="var(--safe-emerald)" style={{ flexShrink: 0, marginTop: '2px' }} />
             <div style={{ fontSize: '12px' }}>
-              <strong style={{ color: 'var(--text-primary)' }}>Our Core Privacy Guarantee:</strong> SurakshitPath operates on a client-first, edge-computing model. Your live GPS coordinates, routes, and audio cues are computed locally in your browser session. We do not sell, broker, or build advertising profiles from your location.
+              <strong style={{ color: 'var(--text-primary)' }}>In short:</strong> Lantern does not sell your data, show ads or build advertising profiles. To plan routes, some location data has to be sent to the services listed below; nothing else leaves your device unless you choose to submit a report or share a trip.
             </div>
           </div>
 
@@ -131,9 +131,11 @@ export const PrivacyPolicyModal: React.FC<Props> = ({ isOpen, onClose }) => {
               Under India's Digital Personal Data Protection Act (DPDPA), 2023, we collect only the minimal technical data strictly necessary to plan safe corridors:
             </p>
             <ul style={{ margin: '8px 0 0 18px', padding: 0 }}>
-              <li><strong>Origin and Destination:</strong> Used ephemerally in client memory to calculate graph routes; cleared immediately upon session termination.</li>
-              <li><strong>Live GPS Telematics:</strong> Processed locally using an on-device Extended Kalman Filter (EKF). Shared with trusted guardians only when you explicitly generate an authenticated telemetry session token.</li>
-              <li><strong>Citizen Infrastructure Reports:</strong> Categorized hazard tags (unlit streetlamps, deserted alleys) are anonymized and aggregated into public civic heatmaps without retaining IP addresses.</li>
+              <li><strong>Start and destination points:</strong> sent to routing services (Lantern's server, which forwards to MapmyIndia/Mappls, and the public OSRM servers) to compute routes, and to OpenStreetMap Nominatim/Photon when you search for or look up an address. Lantern's server keeps route answers in memory for a few minutes to avoid repeat requests and never writes them to disk.</li>
+              <li><strong>Your live position:</strong> used on your device for navigation. It is sent to Lantern's server only while you actively share a trip; shared positions are kept in server memory for up to 2 hours, and Cab Ride Shield trip details for up to 12 hours; neither is written to disk.</li>
+              <li><strong>Hazard reports:</strong> the text, category, location and optional photo you submit are stored on Lantern's server and shown to other users for 24 hours. To stop one person reporting the same spot repeatedly we store a one-way keyed hash of your IP address, never the address itself.</li>
+              <li><strong>Map and data providers:</strong> loading the map contacts OpenStreetMap tile servers (and NASA GIBS if you pick the night-lights layer); nearby transit stops, closures and shelters are looked up via the OpenStreetMap Overpass API. These providers see your IP address and the map area you are viewing, as with any website.</li>
+              <li><strong>Sign-in (optional):</strong> handled by Google Firebase Authentication if you choose to log in.</li>
             </ul>
           </section>
 
@@ -142,7 +144,7 @@ export const PrivacyPolicyModal: React.FC<Props> = ({ isOpen, onClose }) => {
               <EyeOff size={14} color="var(--safe-emerald)" /> 2. Anti-Redlining &amp; Algorithmic Fairness
             </h3>
             <p style={{ margin: 0 }}>
-              Unlike commercial ride-hailing apps that stigmatize neighborhoods by training models on historical FIR arrest figures (which reflect police patrolling bias), SurakshitPath scores roads purely using verifiable physical infrastructure: photometric lux, active storefront density, safe haven proximity, and road hierarchy.
+              Unlike commercial ride-hailing apps that stigmatize neighborhoods by training models on historical FIR arrest figures (which reflect police patrolling bias), Lantern scores roads from infrastructure data, not crime statistics: road type, limited city street-lighting data, nearby police stations, hospitals and shelters, and recent community reports. These are estimates, not measurements.
             </p>
           </section>
 
@@ -154,9 +156,9 @@ export const PrivacyPolicyModal: React.FC<Props> = ({ isOpen, onClose }) => {
               When activating Guardian Mode or triggering the National 112 emergency escalation:
             </p>
             <ul style={{ margin: '8px 0 0 18px', padding: 0 }}>
-              <li>Telemetry links expire automatically within 4 hours or upon commuter arrival.</li>
-              <li>Commuters retain 100% manual control to terminate or pause location broadcasts instantly.</li>
-              <li>Corridor breach alerts (cross-track deviation &gt;50m) execute an on-device watchdog check prior to dispatching notifications.</li>
+              <li>Shared positions expire from Lantern's server after 2 hours without an update, and you can stop sharing at any time.</li>
+              <li>Route-deviation checks run on your device.</li>
+              <li>Calling 112 uses your phone's dialler; Lantern does not contact emergency services on your behalf.</li>
             </ul>
           </section>
 

@@ -70,7 +70,7 @@ export const ConsentBanner: React.FC<Props> = ({ onOpenCookiePolicy, onOpenPriva
             <ShieldCheck size={14} />
           </div>
           <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)' }}>
-            Zero-Tracker Privacy Notice
+            Privacy Notice
           </span>
         </div>
         <button
@@ -84,7 +84,7 @@ export const ConsentBanner: React.FC<Props> = ({ onOpenCookiePolicy, onOpenPriva
       </div>
 
       <div style={{ fontSize: '11px', lineHeight: 1.45, color: 'var(--text-secondary)' }}>
-        SurakshitPath operates on-device: zero personal track retention and zero advertising cookies. Essential local storage is used solely to cache lighting and offline map topology.{' '}
+        Lantern uses no advertising or tracking cookies. To plan routes, your start and end points are sent to routing and map services; local storage keeps your settings and offline route data on this device.{' '}
         <button
           onClick={onOpenPrivacyPolicy}
           style={{

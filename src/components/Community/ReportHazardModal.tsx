@@ -151,8 +151,7 @@ export const ReportHazardModal: React.FC<Props> = ({
             rationale: gemini.explanation,
             factors: [
               ...prev.factors.filter(f => !f.toLowerCase().includes('gemini') && !f.toLowerCase().includes('lux')),
-              `Lux: ${gemini.estimatedLuxLevel.replace('_', ' ').toUpperCase()}`,
-              gemini.source === 'gemini-multimodal' ? 'Verified by Gemini 2.5 Multimodal AI' : 'Verified by Spatial Prior Engine'
+              'Estimated on this device from category and keywords (not verified)'
             ]
           };
         });
@@ -855,7 +854,7 @@ export const ReportHazardModal: React.FC<Props> = ({
                       }}
                     />
                     <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-primary)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                      AI Risk Engine
+                      Severity estimate
                     </span>
                     <span
                       style={{
@@ -868,7 +867,7 @@ export const ReportHazardModal: React.FC<Props> = ({
                         border: `1px solid ${geminiResult?.source === 'gemini-multimodal' ? '#10b981' : 'rgba(59,130,246,0.3)'}`
                       }}
                     >
-                      {geminiResult?.source === 'gemini-multimodal' ? 'Gemini 2.5 Flash' : 'Hybrid AI'}
+                      On-device
                     </span>
                   </div>
 
