@@ -9,6 +9,8 @@
  * 5. Explainable Reasoning Engine for Civic & Commuter Transparency
  */
 
+import { apiUrl } from '../config/apiBase';
+
 export interface AIRiskAssessment {
   urgency: 'high' | 'medium' | 'low';
   riskScore: number; // 0 to 100
@@ -198,11 +200,16 @@ export class AIRiskService {
    * Optional backend API analysis hook (with fallback to client-side evaluation)
    */
   public async evaluateRiskWithBackend(input: AIRiskInput): Promise<AIRiskAssessment> {
+    const endpoint = apiUrl('/api/safety/analyze-hazard-risk');
+    if (!endpoint) {
+      return this.evaluateRisk(input);
+    }
+
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 1200); // 1.2s rapid failover
 
-      const res = await fetch('http://localhost:8000/api/safety/analyze-hazard-risk', {
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

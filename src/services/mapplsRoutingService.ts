@@ -5,8 +5,7 @@
  */
 
 import { RouteManeuver } from '../types/routing';
-
-const API_BASE = (import.meta as any).env?.VITE_API_BASE_URL || 'http://127.0.0.1:8000';
+import { apiUrl } from '../config/apiBase';
 
 export function getMapplsApiKey(): string {
   // Backend-only: never store or ship Mappls credentials in client code.
@@ -34,7 +33,15 @@ export interface MapplsStatusResponse {
  * Queries /api/mappls/status to check whether Mappls is genuinely operational right now.
  */
 export async function fetchMapplsStatus(): Promise<MapplsStatusResponse> {
-  const url = `${API_BASE}/api/mappls/status`;
+  const url = apiUrl('/api/mappls/status');
+  if (!url) {
+    return {
+      available: false,
+      reason: 'BACKEND_UNREACHABLE',
+      quota_used_estimate: 0,
+      checked_at: Date.now() / 1000,
+    };
+  }
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 4000);
@@ -79,9 +86,11 @@ export async function fetchMapplsRoutes(
 ): Promise<MapplsRouteResult[]> {
   if (!waypoints || waypoints.length < 2) return [];
   const coordString = waypoints.map(w => `${w[1].toFixed(5)},${w[0].toFixed(5)}`).join(';');
-  const url =
-    `${API_BASE}/api/mappls/route?locations=${encodeURIComponent(coordString)}` +
-    `&profile=${encodeURIComponent(profile)}&alternatives=${alternatives ? 'true' : 'false'}`;
+  const url = apiUrl(
+    `/api/mappls/route?locations=${encodeURIComponent(coordString)}` +
+      `&profile=${encodeURIComponent(profile)}&alternatives=${alternatives ? 'true' : 'false'}`
+  );
+  if (!url) return [];
 
   try {
     const controller = new AbortController();
@@ -144,9 +153,11 @@ export async function fetchMapplsNearbySafeHavens(
   source?: string;
   verifiedBy?: string;
 }>> {
-  const url =
-    `${API_BASE}/api/mappls/nearby?lat=${lat.toFixed(5)}&lon=${lng.toFixed(5)}` +
-    `&category=${encodeURIComponent(category)}&radius=${Math.round(radius)}`;
+  const url = apiUrl(
+    `/api/mappls/nearby?lat=${lat.toFixed(5)}&lon=${lng.toFixed(5)}` +
+      `&category=${encodeURIComponent(category)}&radius=${Math.round(radius)}`
+  );
+  if (!url) return [];
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 5000);
@@ -191,7 +202,8 @@ export async function fetchMapplsAutosuggest(
     params.set('lat', userCoords[0].toFixed(5));
     params.set('lon', userCoords[1].toFixed(5));
   }
-  const url = `${API_BASE}/api/mappls/autosuggest?${params.toString()}`;
+  const url = apiUrl(`/api/mappls/autosuggest?${params.toString()}`);
+  if (!url) return [];
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 4000);

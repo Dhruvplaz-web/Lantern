@@ -16,7 +16,7 @@ describe('Step 4: Mappls Autosuggest + India-Bounded Geocoding', () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/api/mappls/autosuggest')) {
-        const parsed = new URL(url);
+        const parsed = new URL(url, 'http://localhost');
         const q = (parsed.searchParams.get('query') || '').toLowerCase().trim();
         const hit = autosuggestFixture[q];
         if (hit) {

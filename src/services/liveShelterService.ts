@@ -3,6 +3,7 @@ import { SafeHaven, SafeHavenType } from '../types/routing';
 import { PUNE_SAFE_HAVENS } from '../data/safeHavens';
 import PAN_INDIA_OPEN_DATA from '../data/panIndiaOpenData.json';
 import { fetchMapplsNearbySafeHavens } from './mapplsRoutingService';
+import { apiUrl } from '../config/apiBase';
 
 interface OsmElement {
   id: number;
@@ -343,15 +344,18 @@ export async function fetchLiveSafeHavens(
 
   const requestPromise = (async (): Promise<SafeHaven[]> => {
     // 1. Primary: Query Backend Spatial Store (/api/safe-havens) AND Mappls Nearby (police/hospital/pharmacy) concurrently
-    const apiBase = (import.meta as any).env?.VITE_API_BASE_URL || 'http://127.0.0.1:8000';
     const mapplsRadius = Math.min(Math.max(100, radiusMeters), 10000);
 
     const spatialStorePromise = (async (): Promise<SafeHaven[]> => {
+      const spatialUrl = apiUrl(
+        `/api/safe-havens?lat=${center[0].toFixed(5)}&lon=${center[1].toFixed(5)}&radius_meters=${radiusMeters}`
+      );
+      if (!spatialUrl) return [];
       try {
         const ctrl = new AbortController();
         const tid = setTimeout(() => ctrl.abort(), 3000);
         const backendRes = await fetch(
-          `${apiBase}/api/safe-havens?lat=${center[0].toFixed(5)}&lon=${center[1].toFixed(5)}&radius_meters=${radiusMeters}`,
+          spatialUrl,
           { signal: ctrl.signal, headers: { Accept: 'application/json' } }
         );
         clearTimeout(tid);
