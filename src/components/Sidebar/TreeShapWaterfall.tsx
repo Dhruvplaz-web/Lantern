@@ -91,9 +91,9 @@ export const TreeShapWaterfall: React.FC<Props> = ({ activeRoute }) => {
       }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
           <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-            Game-Theoretic Feature Attributions (φ_i)
+            How each factor changed the score
           </span>
-          <span style={{ fontSize: '10px', color: 'var(--accent-amber)' }}>SHAP Additive Sum</span>
+          <span style={{ fontSize: '10px', color: 'var(--accent-amber)' }}>Adds up to the score</span>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>

@@ -748,7 +748,7 @@ export const Header: React.FC<Props> = ({
                     </div>
                     <div className="mobile-item-info">
                       <div className="mobile-item-title">Cab Ride Shield</div>
-                      <div className="mobile-item-desc">Automated Route Deviation & Telemetry Watchdog</div>
+                      <div className="mobile-item-desc">Check your cab or auto stays on route</div>
                     </div>
                   </button>
                 )}

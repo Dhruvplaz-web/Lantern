@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { FEATURES } from '../../config/features';
 import { Briefcase } from 'lucide-react';
 import { accountApi, Membership } from '../../services/accountApi';
 import { auth, isFirebaseConfigured } from '../../config/firebase';
@@ -33,7 +34,10 @@ export const WorkspaceSwitcher: React.FC<Props> = ({ userRole, onChange, refresh
       .then(me => {
         if (!alive) return;
         const set = new Set<UserRole>();
-        me.memberships.forEach(m => set.add(VIEW_FOR_TYPE[m.type]));
+        // Employer and NGO dashboards are still sample data: only offered when demos are on.
+        me.memberships
+          .filter(m => m.type === 'municipality' || FEATURES.demoDashboards)
+          .forEach(m => set.add(VIEW_FOR_TYPE[m.type]));
         if (me.platform_admin) set.add('admin');
         setViews(Array.from(set));
       })

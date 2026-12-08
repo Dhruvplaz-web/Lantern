@@ -192,10 +192,7 @@ export const SafetySlider: React.FC<Props> = ({
             animation: 'fadeIn 0.15s ease-out'
           }}>
             <div>
-              <strong>Impedance Formula:</strong> <code style={{ color: 'var(--accent-amber, #f59e0b)' }}>C(e) = Length × (1 + {beta.toFixed(2)} · (1 - S_e))</code>
-            </div>
-            <div style={{ marginTop: '3px' }}>
-              Where <strong>S_e</strong> is the composite edge safety score (0.0 to 1.0). Unlit road segments accrue virtual distance penalties based on β.
+              Moving towards safety makes dark, empty or reported stretches count as &quot;longer&quot;, so the route avoids them unless the detour is too long.
             </div>
           </div>
         )}

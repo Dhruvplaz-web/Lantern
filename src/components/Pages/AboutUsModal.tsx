@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, Award, Shield, Cpu, MapPin } from 'lucide-react';
+import { X, Shield, MapPin } from 'lucide-react';
 
 interface Props {
   isOpen: boolean;
@@ -122,47 +122,45 @@ export const AboutUsModal: React.FC<Props> = ({ isOpen, onClose }) => {
             </p>
           </div>
 
-          {/* Pillars Grid */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '12px' }}>
-            <div style={{ padding: '12px', backgroundColor: 'var(--surface-elevated)', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px', color: 'var(--safe-emerald)', fontWeight: 700, fontSize: '12.5px' }}>
-                <Award size={15} /> UN SDG 5: Gender Equality
-              </div>
-              <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
-                Empowering women students, IT professionals, and late-shift workers with objective safety scoring, Guardian corridor tracking, and instant Damini Squad integration.
-              </div>
-            </div>
-
-            <div style={{ padding: '12px', backgroundColor: 'var(--surface-elevated)', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px', color: 'var(--haven-blue)', fontWeight: 700, fontSize: '12.5px' }}>
-                <Cpu size={15} /> UN SDG 11: Sustainable Cities
-              </div>
-              <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
-                Providing civic administrators (PMC/PCMC) with actionable SCADA smart-pole telemetry and dark-spot audit data to guide capital infrastructure investments.
-              </div>
-            </div>
-          </div>
-
-          {/* Technical Architecture */}
+          {/* What Lantern does */}
           <section>
             <h3 style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '8px' }}>
-              Core Technical Innovations
+              What Lantern does
             </h3>
             <ul style={{ margin: 0, paddingLeft: '18px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              <li><strong>Mathematical Traversal Impedance:</strong> Custom Dijkstra graph routing where edge weights dynamically scale based on user risk sensitivity: <code style={{ fontFamily: 'var(--font-mono)' }}>W(e) = L(e) * [1 + &beta; * (1 - S(e))]</code>.</li>
-              <li><strong>TreeSHAP Feature Explainability:</strong> Breaks down ML safety scores into positive and negative factor contributions without black-box opacity.</li>
-              <li><strong>Extended Kalman Filter (EKF):</strong> 4-state kinematic state estimator ([x, y, vx, vy]) that eliminates GPS multipath drift and urban canyon flutter.</li>
-              <li><strong>Anti-Redlining Ethics:</strong> Zero reliance on historical police arrest reports, safeguarding socio-economically marginalized areas from algorithmic bias.</li>
+              <li><strong>Three routes for every trip:</strong> Fastest, Safest and Balanced. The Safest route never takes more than 1.6× the fastest time.</li>
+              <li><strong>Safety depends on when you travel:</strong> after dark, lit roads and places that are open at that hour count most.</li>
+              <li><strong>Live sharing with a guardian:</strong> a secret link, no app needed, with an optional &quot;reach by&quot; timer that tells them if you are late.</li>
+              <li><strong>SOS that works without internet:</strong> call 112 or text your guardians your location from your phone&apos;s own SMS app.</li>
+              <li><strong>Works offline</strong> in areas you have already opened.</li>
+              <li><strong>Citizen reports</strong> of dark or unsafe spots, confirmed by several people, go to city staff and affect routes.</li>
             </ul>
           </section>
 
-          {/* Pune Testbed */}
+          {/* Data */}
+          <section>
+            <h3 style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '8px' }}>
+              Where the safety estimate comes from
+            </h3>
+            <ul style={{ margin: 0, paddingLeft: '18px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <li><strong>OpenStreetMap:</strong> roads, footpaths, mapped lighting and streetlights, shops and their opening hours, police stations, hospitals and transit.</li>
+              <li><strong>NASA Black Marble:</strong> satellite measurements of light at night (about 500 m squares), used to spot stretches with no light at all.</li>
+              <li><strong>Mapillary:</strong> streetlights detected in street-level photos.</li>
+              <li><strong>GHSL (European Commission):</strong> built-up areas, used to spot empty stretches through fields, forest or ghats.</li>
+              <li><strong>No crime statistics:</strong> they are too coarse for choosing a street and would label whole neighbourhoods as dangerous.</li>
+            </ul>
+            <p style={{ margin: '8px 0 0', fontSize: '12px' }}>
+              Scores are estimates, not guarantees. Where lighting is not mapped it is estimated, and every route says so.
+            </p>
+          </section>
+
+          {/* Coverage */}
           <section style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '12px' }}>
             <h3 style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <MapPin size={14} color="var(--accent-amber)" /> Primary Testbed: Pune Metropolitan Region
+              <MapPin size={14} color="var(--accent-amber)" /> Coverage
             </h3>
             <p style={{ margin: 0, fontSize: '12px' }}>
-              The system is calibrated with high-density road geometry and lighting data spanning Tathawade (JSPM, Indira), Hinjawadi Rajiv Gandhi Infotech Park, Baner High Street, Savitribai Phule Pune University (SPPU), Shivajinagar, and Kothrud.
+              The night map covers Maharashtra, starting with Pune, and is rebuilt every week from fresh data. Elsewhere in India, Lantern uses online routing services with a simpler safety estimate.
             </p>
           </section>
         </div>

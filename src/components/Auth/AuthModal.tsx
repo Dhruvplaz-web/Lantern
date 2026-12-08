@@ -10,6 +10,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
+import { FEATURES } from '../../config/features';
 import { useAuth } from '../../context/AuthContext';
 import {
   X,
@@ -362,6 +363,7 @@ export const AuthModal: React.FC = () => {
                   <span>Admin (DEMO)</span>
                 </button>
 
+                {FEATURES.demoDashboards && (
                 <button
                   type="button"
                   onClick={() => {
@@ -388,7 +390,9 @@ export const AuthModal: React.FC = () => {
                   <Users size={13} color={selectedRole === 'volunteer' ? '#f472b6' : '#64748b'} />
                   <span>Sahayak (DEMO)</span>
                 </button>
+                )}
 
+                {FEATURES.demoDashboards && (
                 <button
                   type="button"
                   onClick={() => {
@@ -415,6 +419,7 @@ export const AuthModal: React.FC = () => {
                   <Building2 size={13} color={selectedRole === 'enterprise' ? '#93c5fd' : '#64748b'} />
                   <span>Enterprise (DEMO)</span>
                 </button>
+                )}
               </>
             )}
           </div>

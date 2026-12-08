@@ -79,6 +79,7 @@ import { FakeCallModal } from './components/Emergency/FakeCallModal';
 import { LocationShareModal } from './components/Emergency/LocationShareModal';
 import { SafeArrivalBar } from './components/Emergency/SafeArrivalBar';
 import { OfflineBanner } from './components/Common/OfflineBanner';
+import { FEATURES } from './config/features';
 import { safetyText, setSafetyLanguage } from './i18n/safetyText';
 import { TripFeedbackModal } from './components/Commuter/TripFeedbackModal';
 import { StreetViewData } from './components/Map/StreetViewModal';
@@ -105,7 +106,7 @@ export const App: React.FC = () => {
 
     const validRoles: UserRole[] = ['commuter', 'guardian', 'volunteer', 'admin', 'enterprise'];
     const rawRole = params.get('role') as UserRole;
-    const roleParam = validRoles.includes(rawRole) ? rawRole : 'commuter';
+    const roleParam = validRoles.includes(rawRole) && (FEATURES.demoDashboards || (rawRole !== 'volunteer' && rawRole !== 'enterprise')) ? rawRole : 'commuter';
 
     const validProfiles: TravelProfile[] = ['pedestrian', 'two_wheeler', 'four_wheeler', 'transit'];
     const rawProfile = params.get('profile') as TravelProfile;
@@ -1017,7 +1018,7 @@ export const App: React.FC = () => {
           onOpenCabShield={() => setIsCabShieldOpen(true)}
           onOpenShelters={handleOpenShelters}
           onOpenFakeCall={() => setIsFakeCallOpen(true)}
-          onOpenKavachCockpit={() => setIsKavachModalOpen(true)}
+          onOpenKavachCockpit={FEATURES.hardwareCharm ? () => setIsKavachModalOpen(true) : undefined}
           onLockSafeHaven={handleLockSafeHaven}
           currentCoordinates={telemetry.currentPosition}
           userCoordinates={telemetry.currentPosition}
@@ -1061,7 +1062,7 @@ export const App: React.FC = () => {
         onOpenCabShield={() => setIsCabShieldOpen(true)}
         onOpenShelters={handleOpenShelters}
         onOpenFakeCall={() => setIsFakeCallOpen(true)}
-        onOpenKavachCockpit={() => setIsKavachModalOpen(true)}
+        onOpenKavachCockpit={FEATURES.hardwareCharm ? () => setIsKavachModalOpen(true) : undefined}
         onLockSafeHaven={handleLockSafeHaven}
         currentCoordinates={activeUserCoordinates}
         userCoordinates={activeUserCoordinates}

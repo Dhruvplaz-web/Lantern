@@ -133,7 +133,7 @@ export const TermsOfServiceModal: React.FC<Props> = ({ isOpen, onClose }) => {
             <ul style={{ margin: '8px 0 0 18px', padding: 0 }}>
               <li>Offer comparative dual-route insights (Fastest Route vs. High-Visibility Corridor).</li>
               <li>Provide transparency into factors influencing route selection (lighting, active frontage, emergency shelter proximity).</li>
-              <li>Empower commuters to adjust their personal risk tolerance via the mathematical trade-off slider (&beta;).</li>
+              <li>Let people choose how much extra travel time they accept for a safer route.</li>
             </ul>
           </section>
 
