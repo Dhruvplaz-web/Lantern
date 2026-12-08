@@ -320,7 +320,7 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
           gap: '6px'
         }}>
           <CheckCircle2 size={14} color="var(--safe-emerald)" />
-          <span>⚡ Diverted to {closestHaven.name} & WhatsApp Alert sent to Guardian (+91 96651 84535)!</span>
+          <span>⚡ Diverted to {closestHaven.name}. WhatsApp opened — tap Send to alert your guardian.</span>
         </div>
       )}
 
@@ -357,8 +357,43 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
           onClick={() => {
             onLockSafeHaven(closestHaven);
             setDivertSuccess(true);
-            const msg = `🚨 *SURAKSHITPATH EMERGENCY SHELTER DIVERT*\nI am diverting immediately to a verified refuge:\n\n🏢 *${closestHaven.name}*\n📍 ${closestHaven.address}\n⏱️ Distance: ${distanceMeters}m (~${walkingEtaMinutes} min walk)\n🌐 Live Location: https://maps.google.com/?q=${currentCoordinates[0]},${currentCoordinates[1]}\n\nEmergency Helpline: 112 (National Emergency Support)`;
-            window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
+
+            let guardianDigits = '';
+            try {
+              const raw = localStorage.getItem('surakshit_trusted_guardians');
+              const parsed = raw ? JSON.parse(raw) : [];
+              const firstPhone = Array.isArray(parsed) && parsed[0]?.phone ? String(parsed[0].phone) : '';
+              const digits = firstPhone.replace(/\D/g, '');
+              if (digits.length >= 10) {
+                guardianDigits = digits.length === 10 ? `91${digits}` : digits;
+              }
+            } catch {
+              guardianDigits = '';
+            }
+
+            const openWhatsAppWithLocation = (locationLine: string) => {
+              const msg = `🚨 *SURAKSHITPATH EMERGENCY SHELTER DIVERT*\nI am diverting immediately to a verified refuge:\n\n🏢 *${closestHaven.name}*\n📍 ${closestHaven.address}\n⏱️ Distance: ${distanceMeters}m (~${walkingEtaMinutes} min walk)\n🌐 ${locationLine}\n\nEmergency Helpline: 112 (National Emergency Support)`;
+              const waBase = guardianDigits ? `https://wa.me/${guardianDigits}` : 'https://wa.me/';
+              window.open(`${waBase}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+            };
+
+            if (typeof navigator !== 'undefined' && navigator.geolocation) {
+              navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                  const timeStr = new Date(pos.timestamp || Date.now()).toLocaleTimeString();
+                  openWhatsAppWithLocation(
+                    `One-time location (not live, at ${timeStr}): https://maps.google.com/?q=${pos.coords.latitude.toFixed(5)},${pos.coords.longitude.toFixed(5)}`
+                  );
+                },
+                () => {
+                  openWhatsAppWithLocation('One-time location (not live): location unavailable');
+                },
+                { enableHighAccuracy: true, timeout: 4000, maximumAge: 0 }
+              );
+            } else {
+              openWhatsAppWithLocation('One-time location (not live): location unavailable');
+            }
+
             try {
               if ('speechSynthesis' in window) {
                 const u = new SpeechSynthesisUtterance(`Emergency haven divert engaged. Rerouting to ${closestHaven.name}.`);
@@ -384,7 +419,7 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
             cursor: 'pointer',
             boxShadow: '0 2px 8px rgba(220, 38, 38, 0.4)'
           }}
-          title={`1-Tap Emergency Divert to ${closestHaven.name} & WhatsApp Alert to +91 96651 84535`}
+          title={`1-Tap Emergency Divert to ${closestHaven.name} & open WhatsApp`}
         >
           <Navigation size={12} />
           <span>{currentLanguage === 'mr' ? '⚡ आपत्कालीन निवारा व व्हॉट्सॲप' : currentLanguage === 'hi' ? '⚡ आपातकालीन आश्रय व WhatsApp' : '⚡ 1-Tap Divert & Alert'}</span>

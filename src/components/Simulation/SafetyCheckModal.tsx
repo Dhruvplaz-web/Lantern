@@ -6,6 +6,8 @@ import { initiateDirectCall, dispatchInstantWhatsApp } from '../../services/dire
 import { useAuth } from '../../context/AuthContext';
 import { AlertTriangle, ShieldCheck, PhoneCall, KeyRound } from 'lucide-react';
 
+export const DURESS_DISMISSAL_ENABLED = false;
+
 interface Props {
   anomalyState: AnomalyCheckState;
   telemetry: TelemetryState;
@@ -31,6 +33,7 @@ export const SafetyCheckModal: React.FC<Props> = ({
   const [pin, setPin] = useState('');
   const [pinError, setPinError] = useState(false);
   const [isDuressAcknowledged, setIsDuressAcknowledged] = useState(false);
+  const [isStoppedNotice, setIsStoppedNotice] = useState(false);
   const [freshGps, setFreshGps] = useState<{ coords: [number, number]; accuracyMeters: number; timestamp: number } | null>(null);
   const [gpsStatus, setGpsStatus] = useState<'checking' | 'ready' | 'unavailable'>('checking');
 
@@ -111,17 +114,23 @@ export const SafetyCheckModal: React.FC<Props> = ({
 
   // Anti-Coercion Security: Escape key is strictly disabled so predators cannot silence alarms without PIN
 
-  const handleVerifyPin = (e: React.FormEvent) => {
+  const handleVerifyPin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!DURESS_DISMISSAL_ENABLED) {
+      setIsStoppedNotice(true);
+      setTimeout(() => {
+        onDismiss();
+      }, 900);
+      return;
+    }
+
     const userSafePin = localStorage.getItem('surakshit_security_pin') || '1234';
-    const userDuressPin = localStorage.getItem('surakshit_duress_pin') || '9999';
+    const userDuressPin = localStorage.getItem('surakshit_duress_pin') || '';
 
     if (pin === userSafePin) {
       onDismiss();
-    } else if (pin === userDuressPin) {
-      // Neutral dismissal on screen without revealing duress
-      setIsDuressAcknowledged(true);
-      realtimeTelemetry.publishTelemetry({
+    } else if (userDuressPin && pin === userDuressPin) {
+      const pub = await realtimeTelemetry.publishTelemetry({
         tripId: tripId || 'safe_commute_live',
         type: 'EMERGENCY_SOS',
         commuterName: user?.displayName || 'Citizen Commuter',
@@ -137,6 +146,13 @@ export const SafetyCheckModal: React.FC<Props> = ({
         emergencyReason: 'Coercion PIN entered during corridor anomaly check-in',
         timestamp: Date.now()
       });
+      if (!pub.delivered) {
+        setIsDispatched(true);
+        setDispatchDetails('Alert NOT sent automatically. Call 112 or message your guardian directly.');
+        onSosDispatched();
+        return;
+      }
+      setIsDuressAcknowledged(true);
       setTimeout(() => {
         onDismiss();
       }, 1500);
@@ -147,13 +163,19 @@ export const SafetyCheckModal: React.FC<Props> = ({
     }
   };
 
+  const handleStopCheckIn = () => {
+    setIsStoppedNotice(true);
+    setTimeout(() => {
+      onDismiss();
+    }, 900);
+  };
+
   const handleTriggerSos = async () => {
     setIsDispatched(true);
     const result = await dispatchEmergencyAlert(anomalyState, telemetry, activeRoute, user?.displayName || 'Citizen Commuter');
-    setDispatchDetails(result.message);
 
     // No back-to-back window.location navigations; user chooses Call 112 or Message Guardian separately
-    realtimeTelemetry.publishTelemetry({
+    const pub = await realtimeTelemetry.publishTelemetry({
       tripId: tripId || 'safe_commute_live',
       type: 'EMERGENCY_SOS',
       commuterName: user?.displayName || 'Citizen Commuter',
@@ -169,6 +191,12 @@ export const SafetyCheckModal: React.FC<Props> = ({
       emergencyReason: anomalyState.reason === 'deviation' ? 'Unacknowledged off-route corridor deviation' : 'Unacknowledged prolonged stationary dwell',
       timestamp: Date.now()
     });
+
+    if (!result.success || !pub.delivered) {
+      setDispatchDetails(result.message || 'Alert NOT sent automatically. Call 112 or message your guardian directly.');
+    } else {
+      setDispatchDetails(result.message);
+    }
 
     onSosDispatched();
   };
@@ -187,7 +215,7 @@ export const SafetyCheckModal: React.FC<Props> = ({
   return (
     <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="safety-check-title">
       <div className="modal-dialog">
-        {!isDispatched && !isDuressAcknowledged ? (
+        {!isDispatched && !isDuressAcknowledged && !isStoppedNotice ? (
           <>
             <div className="modal-pulsing-icon">
               <AlertTriangle size={32} />
@@ -221,49 +249,59 @@ export const SafetyCheckModal: React.FC<Props> = ({
               </div>
             </div>
 
-            {/* Anti-Coercion Security PIN Verification */}
-            <form onSubmit={handleVerifyPin} style={{ marginBottom: '14px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-                <KeyRound size={16} color="var(--safe-emerald)" />
-                <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)' }}>
-                  Enter 4-Digit Security PIN to Dismiss
-                </span>
-              </div>
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <input
-                  type="password"
-                  maxLength={4}
-                  value={pin}
-                  onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
-                  placeholder="••••"
-                  aria-label="Security PIN"
-                  style={{
-                    flex: 1,
-                    padding: '10px 14px',
-                    borderRadius: '8px',
-                    border: pinError ? '1.5px solid var(--danger-crimson, #ef4444)' : '1px solid var(--border-subtle)',
-                    backgroundColor: 'var(--surface-elevated)',
-                    color: 'var(--text-primary)',
-                    fontSize: '18px',
-                    letterSpacing: '0.3em',
-                    textAlign: 'center'
-                  }}
-                  autoFocus
-                />
-                <button
-                  type="submit"
-                  className="btn-civic"
-                  style={{ padding: '10px 16px', backgroundColor: 'var(--safe-emerald)', color: '#ffffff', fontWeight: 700 }}
-                >
-                  Confirm
-                </button>
-              </div>
-              {pinError && (
-                <div style={{ color: 'var(--danger-crimson, #ef4444)', fontSize: '11px', marginTop: '6px', textAlign: 'center' }}>
-                  Incorrect security PIN. Please try again.
+            {DURESS_DISMISSAL_ENABLED ? (
+              <form onSubmit={handleVerifyPin} style={{ marginBottom: '14px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+                  <KeyRound size={16} color="var(--safe-emerald)" />
+                  <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                    Enter 4-Digit Security PIN to Dismiss
+                  </span>
                 </div>
-              )}
-            </form>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <input
+                    type="password"
+                    maxLength={4}
+                    value={pin}
+                    onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
+                    placeholder="••••"
+                    aria-label="Security PIN"
+                    style={{
+                      flex: 1,
+                      padding: '10px 14px',
+                      borderRadius: '8px',
+                      border: pinError ? '1.5px solid var(--danger-crimson, #ef4444)' : '1px solid var(--border-subtle)',
+                      backgroundColor: 'var(--surface-elevated)',
+                      color: 'var(--text-primary)',
+                      fontSize: '18px',
+                      letterSpacing: '0.3em',
+                      textAlign: 'center'
+                    }}
+                    autoFocus
+                  />
+                  <button
+                    type="submit"
+                    className="btn-civic"
+                    style={{ padding: '10px 16px', backgroundColor: 'var(--safe-emerald)', color: '#ffffff', fontWeight: 700 }}
+                  >
+                    Confirm
+                  </button>
+                </div>
+                {pinError && (
+                  <div style={{ color: 'var(--danger-crimson, #ef4444)', fontSize: '11px', marginTop: '6px', textAlign: 'center' }}>
+                    Incorrect security PIN. Please try again.
+                  </div>
+                )}
+              </form>
+            ) : (
+              <button
+                type="button"
+                onClick={handleStopCheckIn}
+                className="btn-civic"
+                style={{ width: '100%', padding: '10px 16px', fontSize: '13px', marginBottom: '10px', backgroundColor: 'var(--safe-emerald)', color: '#ffffff', fontWeight: 700 }}
+              >
+                <ShieldCheck size={16} /> I Am Safe — Stop Alarm (No Alert Sent)
+              </button>
+            )}
 
             <button
               onClick={handleTriggerSos}
@@ -273,14 +311,24 @@ export const SafetyCheckModal: React.FC<Props> = ({
               <PhoneCall size={16} /> Trigger Immediate 112 SOS
             </button>
           </>
-        ) : isDuressAcknowledged ? (
+        ) : isStoppedNotice ? (
           <div style={{ textAlign: 'center', padding: '16px 0' }}>
             <div style={{ width: '56px', height: '56px', borderRadius: '50%', backgroundColor: 'rgba(16, 185, 129, 0.2)', color: 'var(--safe-emerald)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px' }}>
               <ShieldCheck size={32} />
             </div>
-            <h3 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-primary)' }}>Safety Verified</h3>
+            <h3 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-primary)' }}>Alarm stopped</h3>
             <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-              Alarm dismissed. Commute corridor active.
+              Alarm stopped. No alert was sent.
+            </p>
+          </div>
+        ) : DURESS_DISMISSAL_ENABLED && isDuressAcknowledged ? (
+          <div style={{ textAlign: 'center', padding: '16px 0' }}>
+            <div style={{ width: '56px', height: '56px', borderRadius: '50%', backgroundColor: 'rgba(16, 185, 129, 0.2)', color: 'var(--safe-emerald)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px' }}>
+              <ShieldCheck size={32} />
+            </div>
+            <h3 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-primary)' }}>Check-in closed</h3>
+            <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '4px' }}>
+              Commute corridor active.
             </p>
           </div>
         ) : (

@@ -51,9 +51,9 @@ export const FakeCallModal: React.FC<Props> = ({
   const { user } = useAuth();
   const primaryGuardian = user?.trustedGuardians?.[0];
   const activeCaller: FakeCallerConfig = callerConfig || {
-    name: primaryGuardian?.name || 'Mom',
-    relation: primaryGuardian?.relationship || 'Mother',
-    phoneNumber: primaryGuardian?.phone || '+91 98220 12345',
+    name: primaryGuardian?.name || 'Simulated Caller',
+    relation: primaryGuardian?.relationship || 'Local Decoy',
+    phoneNumber: primaryGuardian?.phone || undefined,
     avatarBg: '#059669'
   };
 
@@ -396,7 +396,9 @@ export const FakeCallModal: React.FC<Props> = ({
                 {activeCaller.name}
               </h2>
               <div style={{ fontSize: '13px', color: '#94a3b8', marginBottom: '4px' }}>
-                {activeCaller.relation} · {activeCaller.phoneNumber || 'Mobile'}
+                {activeCaller.phoneNumber
+                  ? `${activeCaller.relation} · ${activeCaller.phoneNumber}`
+                  : activeCaller.relation}
               </div>
               <div style={{
                 fontSize: '12px',

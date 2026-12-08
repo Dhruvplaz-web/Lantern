@@ -6,7 +6,6 @@
  * - Web Audio Acoustic Deterrent Siren & Visual Strobe
  * - Automated Telematics Dispatch to 3 Trusted Guardians
  * - Nearest Verified Pune Police Stations with landline contacts
- * - Silent Duress PIN fallback (9999)
  */
 
 import React, { useState, useEffect } from 'react';
@@ -41,6 +40,8 @@ interface Props {
   crossTrackDistanceMeters?: number;
   tripId?: string;
 }
+
+export const DURESS_DISMISSAL_ENABLED = false;
 
 export const EmergencySosModal: React.FC<Props> = ({
   isOpen,
@@ -179,11 +180,10 @@ export const EmergencySosModal: React.FC<Props> = ({
     }
   };
 
-  const handleDispatchSos = (isDuress: boolean = false) => {
-    setSosDispatched(true);
+  const handleDispatchSos = async (isDuress: boolean = false) => {
     const effectiveTripId = tripId || 'safe_commute_live';
     const sosCoords: [number, number] = freshGps ? freshGps.coords : [0, 0];
-    realtimeTelemetry.publishTelemetry({
+    const pub = await realtimeTelemetry.publishTelemetry({
       tripId: effectiveTripId,
       type: 'EMERGENCY_SOS',
       commuterName: user?.displayName || 'Citizen Commuter',
@@ -199,14 +199,21 @@ export const EmergencySosModal: React.FC<Props> = ({
       emergencyReason: isDuress ? 'Coercion PIN entered' : 'Emergency 112 SOS button pressed in Cockpit',
       timestamp: Date.now()
     });
+    setSosDispatched(true);
+    return pub;
   };
 
-  const handleDuressSubmit = (e: React.FormEvent) => {
+  const handleDuressSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const configuredDuressPin = localStorage.getItem('surakshit_duress_pin') || '9999';
-    if (duressPin === configuredDuressPin) {
+    if (!DURESS_DISMISSAL_ENABLED) return;
+    const configuredDuressPin = localStorage.getItem('surakshit_duress_pin') || '';
+    if (configuredDuressPin && duressPin === configuredDuressPin) {
+      const pub = await handleDispatchSos(true);
+      if (!pub.delivered) {
+        setDuressPin('');
+        return;
+      }
       setDuressState('triggered');
-      handleDispatchSos(true);
       // Stop local deterrents and close neutrally without revealing duress
       sirenService.stopSiren();
       strobeService.stopStrobe();
@@ -1002,65 +1009,66 @@ export const EmergencySosModal: React.FC<Props> = ({
               ))}
             </div>
 
-            {/* Deceptive Silent Duress PIN Form */}
-            <div
-              style={{
-                paddingTop: '12px',
-                borderTop: '1px solid rgba(255, 255, 255, 0.06)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '6px'
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                  Enter 4-digit PIN to dismiss:
-                </span>
-              </div>
-
-              {duressState === 'triggered' ? (
-                <div style={{ fontSize: '11px', color: 'var(--safe-emerald)', padding: '6px 10px', backgroundColor: 'rgba(16, 185, 129, 0.1)', borderRadius: '6px' }}>
-                  Alarm dismissed.
+            {DURESS_DISMISSAL_ENABLED && (
+              <div
+                style={{
+                  paddingTop: '12px',
+                  borderTop: '1px solid rgba(255, 255, 255, 0.06)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '6px'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                    Enter 4-digit PIN to dismiss:
+                  </span>
                 </div>
-              ) : (
-                <form onSubmit={handleDuressSubmit} style={{ display: 'flex', gap: '8px' }}>
-                  <input
-                    type="password"
-                    maxLength={4}
-                    placeholder="Enter 4-digit PIN"
-                    value={duressPin}
-                    onChange={(e) => setDuressPin(e.target.value)}
-                    style={{
-                      flex: 1,
-                      backgroundColor: 'rgba(255, 255, 255, 0.04)',
-                      border: '1px solid rgba(255, 255, 255, 0.1)',
-                      borderRadius: '6px',
-                      padding: '6px 10px',
-                      fontSize: '12px',
-                      color: '#fff',
-                      outline: 'none',
-                      textAlign: 'center',
-                      letterSpacing: '0.2em'
-                    }}
-                  />
-                  <button
-                    type="submit"
-                    style={{
-                      padding: '6px 12px',
-                      backgroundColor: 'rgba(239, 68, 68, 0.15)',
-                      border: '1px solid var(--danger-crimson, #ef4444)',
-                      color: '#fca5a5',
-                      borderRadius: '6px',
-                      fontSize: '11px',
-                      fontWeight: 700,
-                      cursor: 'pointer'
-                    }}
-                  >
-                    Dismiss
-                  </button>
-                </form>
-              )}
-            </div>
+
+                {duressState === 'triggered' ? (
+                  <div style={{ fontSize: '11px', color: 'var(--safe-emerald)', padding: '6px 10px', backgroundColor: 'rgba(16, 185, 129, 0.1)', borderRadius: '6px' }}>
+                    Alarm stopped.
+                  </div>
+                ) : (
+                  <form onSubmit={handleDuressSubmit} style={{ display: 'flex', gap: '8px' }}>
+                    <input
+                      type="password"
+                      maxLength={4}
+                      placeholder="Enter 4-digit PIN"
+                      value={duressPin}
+                      onChange={(e) => setDuressPin(e.target.value)}
+                      style={{
+                        flex: 1,
+                        backgroundColor: 'rgba(255, 255, 255, 0.04)',
+                        border: '1px solid rgba(255, 255, 255, 0.1)',
+                        borderRadius: '6px',
+                        padding: '6px 10px',
+                        fontSize: '12px',
+                        color: '#fff',
+                        outline: 'none',
+                        textAlign: 'center',
+                        letterSpacing: '0.2em'
+                      }}
+                    />
+                    <button
+                      type="submit"
+                      style={{
+                        padding: '6px 12px',
+                        backgroundColor: 'rgba(239, 68, 68, 0.15)',
+                        border: '1px solid var(--danger-crimson, #ef4444)',
+                        color: '#fca5a5',
+                        borderRadius: '6px',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      Dismiss
+                    </button>
+                  </form>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>

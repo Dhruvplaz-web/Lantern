@@ -188,10 +188,19 @@ export const NearestPoliceCard: React.FC<Props> = ({
   const cleanStationPhone = sanitizePhoneNumber(station?.contact || '112');
   const [callFeedback, setCallFeedback] = useState<string | null>(null);
 
-  const handleCall = (e: React.MouseEvent, phone: string, name: string) => {
+  const handleCall = async (e: React.MouseEvent, phone: string, name: string) => {
     e.preventDefault();
     initiateDirectCall(phone, name);
-    setCallFeedback(`Calling ${name}... Number copied!`);
+    let copied = false;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(phone);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    setCallFeedback(copied ? `Dialer opened for ${name}. Number copied.` : `Dialer opened for ${name} (${phone}).`);
     setTimeout(() => setCallFeedback(null), 3000);
   };
 
@@ -285,8 +294,8 @@ export const NearestPoliceCard: React.FC<Props> = ({
             <div style={{ fontSize: '12px', fontWeight: 800, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <span>{t.nearestPolice}</span>
               <span style={{ fontSize: '9px', fontWeight: 800, color: 'var(--safe-emerald)', backgroundColor: 'rgba(16, 185, 129, 0.15)', padding: '1px 6px', borderRadius: '4px', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                <Radio size={9} className="animate-pulse" />
-                LIVE SYNC
+                <Radio size={9} />
+                DIRECTORY
               </span>
             </div>
             <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
