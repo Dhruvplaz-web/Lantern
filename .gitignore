@@ -14,3 +14,6 @@ android/local.properties
 *.apk
 *.pdf
 scratch/
+
+# OpenStreetMap extracts downloaded by scripts/refresh_safe_havens.sh
+data/osm/

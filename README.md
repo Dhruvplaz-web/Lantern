@@ -57,7 +57,20 @@ pnpm dev
 ```
 Open [http://localhost:5173](http://localhost:5173).
 
-### 5. Build for Production
+### 5. Load safe-haven data (police, hospitals, shelters)
+Outside the bundled Pune data, Lantern's "nearest safe haven" features need the
+OpenStreetMap import. With internet access, run once and then monthly:
+```bash
+bash scripts/refresh_safe_havens.sh          # all of India, ~1.5 GB download
+```
+`GET /api/health` shows `osm_safe_havens.places` and when the data was imported.
+
+### 6. Run the tests
+```bash
+pnpm test:all      # typecheck + Vitest + node:test + backend/Playwright
+```
+
+### 7. Build for Production
 ```bash
 pnpm build
 ```

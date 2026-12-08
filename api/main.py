@@ -30,6 +30,7 @@ import time
 import asyncio
 
 from api.database import (
+    get_db_connection,
     init_database,
     get_all_safe_havens,
     query_spatial_havens,
@@ -201,6 +202,24 @@ class GrievanceRequest(BaseModel):
 # Core Endpoints
 # ------------------------------------------------------------------------------
 
+def _osm_import_status() -> Dict[str, Any]:
+    """When the OpenStreetMap safe-haven snapshot was imported, and how many places it holds."""
+    try:
+        conn = get_db_connection()
+        meta = dict(conn.execute("SELECT key, value FROM app_meta WHERE key LIKE 'osm_pois_%'").fetchall())
+        (count,) = conn.execute("SELECT COUNT(*) FROM spatial_pois WHERE source = 'Geofabrik India OSM'").fetchone()
+        conn.close()
+    except Exception:
+        return {"imported": False, "places": 0}
+    imported_at = float(meta["osm_pois_imported_at"]) if meta.get("osm_pois_imported_at") else None
+    return {
+        "imported": imported_at is not None,
+        "places": int(count),
+        "imported_at": imported_at,
+        "source_file": meta.get("osm_pois_source_file"),
+    }
+
+
 @app.get("/api/health")
 async def health_check():
     return {
@@ -208,6 +227,7 @@ async def health_check():
         "system": "Lantern Routing Engine",
         "version": "1.3.0",
         "database": "SQLite (api/lantern_local.db)",  # Postgres is not implemented; DATABASE_URL is ignored
+        "osm_safe_havens": _osm_import_status(),
         "anti_redlining": True,
         "un_sdgs": ["SDG-5 Gender Equality", "SDG-11 Sustainable Cities"]
     }

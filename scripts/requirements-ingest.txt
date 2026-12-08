@@ -1,0 +1,1 @@
+osmium  # only needed for scripts/ingest_geofabrik_india.py (.osm.pbf import)
