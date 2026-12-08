@@ -406,6 +406,7 @@ export const RouteComparisonCard: React.FC<Props> = ({
             {/* Real-time Dynamic Safety Attributes & Shelter Corridor Meters (Expanded when Active) */}
             {isActive && (
               <>
+                {hasScore && (
                 <div className="factor-progress-container" style={{ marginTop: '6px', paddingTop: '6px' }}>
                   {/* Illumination Meter */}
                   <div className="factor-row">
@@ -491,6 +492,7 @@ export const RouteComparisonCard: React.FC<Props> = ({
                     </div>
                   </div>
                 </div>
+                )}
 
                 {/* Identical Road Corridor Notice */}
                 {route.isIdenticalToOtherRoutes && (

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { getBaseTileConfig } from '../../config/mapTiles';
+import { escapeHtml, isSafePhotoDataUrl } from '../../services/reportService';
 import { RouteOption, SafeHaven, DynamicEvent, TelemetryState, UserRole, CitizenReport, TravelProfile, AppLanguage } from '../../types/routing';
 import { getTranslation } from '../../services/localizationService';
 import { useLiveShelters } from '../../services/liveShelterService';
@@ -422,16 +423,16 @@ export const MapCockpit: React.FC<Props> = ({
             </span>
             ${haven.trustScore ? `<span style="font-size:10px; font-weight:800; color:#059669; background:#ecfdf5; border:1px solid #a7f3d0; padding:1px 5px; border-radius:4px;">⭐ ${haven.trustScore}% Trust</span>` : ''}
           </div>
-          <div style="font-weight:700; font-size:13px; color:#0f172a; margin-bottom:2px;">${haven.name}</div>
-          <div style="font-size:11px; color:#475569; margin-bottom:4px;">${haven.address}</div>
-          ${haven.verifiedBy ? `<div style="font-size:10px; color:#64748b; margin-bottom:4px;">✓ Verified: ${haven.verifiedBy}</div>` : ''}
+          <div style="font-weight:700; font-size:13px; color:#0f172a; margin-bottom:2px;">${escapeHtml(haven.name)}</div>
+          <div style="font-size:11px; color:#475569; margin-bottom:4px;">${escapeHtml(haven.address)}</div>
+          ${haven.verifiedBy ? `<div style="font-size:10px; color:#64748b; margin-bottom:4px;">✓ Source: ${escapeHtml(haven.verifiedBy)}</div>` : ''}
           <div style="display:flex; align-items:center; justify-content:space-between; font-size:11px; margin-top:4px; border-top:1px solid #e2e8f0; padding-top:4px;">
-            <span style="color:#059669; font-weight:700;">🟢 ${haven.timing}</span>
-            ${haven.contact ? `<a href="tel:${haven.contact}" style="color:#2563eb; font-weight:700; text-decoration:none;">📞 ${haven.contact}</a>` : ''}
+            <span style="color:#059669; font-weight:700;">🟢 ${escapeHtml(haven.timing)}</span>
+            ${haven.contact && String(haven.contact).replace(/[^0-9+]/g, '').length >= 3 ? `<a href="tel:${String(haven.contact).replace(/[^0-9+]/g, '')}" style="color:#2563eb; font-weight:700; text-decoration:none;">📞 ${escapeHtml(haven.contact)}</a>` : ''}
           </div>
           ${onLockSafeHaven ? `
             <button
-              id="haven-btn-${haven.id}"
+              id="haven-btn-${String(haven.id).replace(/[^A-Za-z0-9_-]/g, '_')}"
               style="margin-top:8px; width:100%; display:flex; align-items:center; justify-content:center; gap:6px; background:#2563eb; color:#ffffff; border:none; padding:6px 10px; border-radius:6px; font-size:11px; font-weight:700; cursor:pointer; box-shadow:0 2px 6px rgba(37,99,235,0.3);"
             >
               🧭 Reroute to this Shelter
@@ -444,7 +445,7 @@ export const MapCockpit: React.FC<Props> = ({
 
       if (onLockSafeHaven) {
         marker.on('popupopen', () => {
-          const btn = document.getElementById(`haven-btn-${haven.id}`);
+          const btn = document.getElementById(`haven-btn-${String(haven.id).replace(/[^A-Za-z0-9_-]/g, '_')}`);
           if (btn) {
             btn.onclick = () => {
               onLockSafeHaven(haven);
@@ -496,8 +497,7 @@ export const MapCockpit: React.FC<Props> = ({
       altPolyline.bindTooltip(`
         <div style="font-family:'Inter',sans-serif; font-size:12px;">
           <strong>${alt.name}</strong><br/>
-          ${isUnrec ? '<strong style="color:#ef4444;">⚠️ Not Recommended at Night</strong><br/>' : '<span style="color:#34d399;">⭐ Transit Alternative</span><br/>'}
-          <span style="font-size:11px; opacity:0.8;">${alt.durationMinutes}m · Safety ${alt.safetyScore}/100</span><br/>
+          <span style="font-size:11px; opacity:0.8;">${alt.durationMinutes} min · ${alt.isOfflineSynthetic ? 'no score (offline estimate)' : `safety estimate ${alt.safetyScore}/100`}</span><br/>
           <span style="font-size:10px; color:#38bdf8; font-weight:700;">👆 Click to switch to this route</span>
         </div>
       `, { direction: 'top', offset: [0, -6], sticky: true, interactive: false, className: 'safe-route-tooltip' });
@@ -554,9 +554,8 @@ export const MapCockpit: React.FC<Props> = ({
       corePolyline.bindTooltip(`
         <div style="font-family:'Inter',sans-serif; font-size:12px; line-height:1.4;">
           <strong>${activeRoute.name}</strong><br/>
-          ${isUnrecommended ? '<strong style="color:#ef4444;">⚠️ NOT RECOMMENDED FOR NIGHT TRAVEL</strong><br/>' : '<strong style="color:#10b981;">⭐ SURAKSHIT RECOMMENDED SAFE CORRIDOR</strong><br/>'}
           <span>Duration: <strong>${activeRoute.durationMinutes} min</strong> (${(activeRoute.distanceMeters/1000).toFixed(1)} km)</span><br/>
-          <span>Safety Score: <strong>${activeRoute.safetyScore}/100</strong></span>
+          <span>Safety estimate: <strong>${activeRoute.isOfflineSynthetic ? 'none (offline estimate)' : `${activeRoute.safetyScore}/100`}</strong></span>
         </div>
       `, { direction: 'top', offset: [0, -8], sticky: true, interactive: false, className: 'safe-route-tooltip' });
       routesGroup.addLayer(corePolyline);
@@ -669,8 +668,8 @@ export const MapCockpit: React.FC<Props> = ({
     });
     const originMarker = L.marker(origin.coordinates, { icon: originIcon }).bindPopup(`
       <div style="font-family:'Inter',sans-serif;">
-        <strong>Start Point:</strong> ${origin.name}<br/>
-        <span style="font-size:11px; opacity:0.8;">${origin.subtitle}</span>
+        <strong>Start Point:</strong> ${escapeHtml(origin.name)}<br/>
+        <span style="font-size:11px; opacity:0.8;">${escapeHtml(origin.subtitle)}</span>
       </div>
     `);
     markersGroup.addLayer(originMarker);
@@ -709,8 +708,8 @@ export const MapCockpit: React.FC<Props> = ({
       });
       const destMarker = L.marker(destination.coordinates, { icon: destIcon }).bindPopup(`
         <div style="font-family:'Inter',sans-serif;">
-          <strong>Destination:</strong> ${destination.name}<br/>
-          <span style="font-size:11px; opacity:0.8;">${destination.subtitle}</span>
+          <strong>Destination:</strong> ${escapeHtml(destination.name)}<br/>
+          <span style="font-size:11px; opacity:0.8;">${escapeHtml(destination.subtitle)}</span>
         </div>
       `);
       markersGroup.addLayer(destMarker);
@@ -754,8 +753,8 @@ export const MapCockpit: React.FC<Props> = ({
       const marker = L.marker(ev.coordinates, { icon: eventIcon });
       marker.bindPopup(`
         <div style="font-family:'Inter',sans-serif; color:#111; font-size:12px; min-width:200px;">
-          <strong style="color:${isClosure ? '#c2410c' : '#ef4444'}; font-size:13px;">${ev.title}</strong><br/>
-          <span style="display:block; margin:4px 0;">${ev.description}</span>
+          <strong style="color:${isClosure ? '#c2410c' : '#ef4444'}; font-size:13px;">${escapeHtml(ev.title)}</strong><br/>
+          <span style="display:block; margin:4px 0;">${escapeHtml(ev.description)}</span>
           <span style="color:${isClosure ? '#9a3412' : '#b91c1c'}; font-weight:700; font-size:11px;">Status: ${isClosure ? 'Active Construction / Road Closure' : 'Active Hazard Alert'}</span>
         </div>
       `);
@@ -775,19 +774,24 @@ export const MapCockpit: React.FC<Props> = ({
         iconAnchor: [14, 14]
       });
 
+      // Reports come from other users: escape every field and allow only inline raster photos.
+      const urgency = rep.urgency === 'high' || rep.urgency === 'low' ? rep.urgency : 'medium';
+      const corroboration = rep.affectsRouting
+        ? 'Confirmed by several people · affects routes'
+        : `Unconfirmed (${Number(rep.quorumCount) || 1}/${Number(rep.quorumRequired) || 3} reports) · does not affect routes yet`;
       const marker = L.marker(rep.coordinates, { icon: reportIcon });
       marker.bindPopup(`
         <div style="font-family:'Inter',sans-serif; min-width:200px; max-width:250px;">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-            <span style="font-size:9px; font-weight:800; color:#b45309; text-transform:uppercase; background:rgba(245,158,11,0.15); padding:2px 5px; border-radius:4px;">Community Hazard</span>
-            <span style="font-size:9px; font-weight:800; color:${rep.urgency === 'high' ? '#ef4444' : '#f59e0b'}; text-transform:uppercase;">${rep.urgency}</span>
+            <span style="font-size:9px; font-weight:800; color:#b45309; text-transform:uppercase; background:rgba(245,158,11,0.15); padding:2px 5px; border-radius:4px;">Community Report</span>
+            <span style="font-size:9px; font-weight:800; color:${urgency === 'high' ? '#ef4444' : '#f59e0b'}; text-transform:uppercase;">${urgency}</span>
           </div>
-          <div style="font-weight:700; font-size:12px; margin:2px 0; color:#0f172a;">${rep.title}</div>
-          <div style="font-size:11px; color:#475569; margin-bottom:6px;">${rep.description}</div>
-          ${rep.aiRiskScore ? `<div style="font-size:10px; color:#b45309; font-weight:700; margin-bottom:4px;">🛡️ AI Risk: ${rep.aiRiskScore}/100</div>` : ''}
-          ${rep.photoUrl ? `<div style="margin:4px 0;"><img src="${rep.photoUrl}" style="width:100%; height:90px; object-fit:cover; border-radius:4px;" alt="Evidence" /></div>` : ''}
+          <div style="font-weight:700; font-size:12px; margin:2px 0; color:#0f172a;">${escapeHtml(rep.title)}</div>
+          <div style="font-size:11px; color:#475569; margin-bottom:6px;">${escapeHtml(rep.description)}</div>
+          <div style="font-size:10px; color:#b45309; font-weight:700; margin-bottom:4px;">${escapeHtml(corroboration)}</div>
+          ${isSafePhotoDataUrl(rep.photoUrl) ? `<div style="margin:4px 0;"><img src="${rep.photoUrl}" style="width:100%; height:90px; object-fit:cover; border-radius:4px;" alt="Reported photo" /></div>` : ''}
           <div style="font-size:10px; color:#64748b; border-top:1px solid #e2e8f0; padding-top:4px;">
-            Near: <strong>${rep.landmarkName}</strong>
+            Near: <strong>${escapeHtml(rep.landmarkName)}</strong> · ${escapeHtml(new Date(rep.reportedAt).toLocaleString())}
           </div>
         </div>
       `);

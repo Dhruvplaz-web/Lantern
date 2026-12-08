@@ -87,6 +87,21 @@ def init_database(db_path: Optional[str] = None):
     );
     """)
 
+    # Additive migrations for citizen_reports (older DBs lack these columns)
+    existing_cols = {row[1] for row in cursor.execute("PRAGMA table_info(citizen_reports)").fetchall()}
+    if "reporter_hash" not in existing_cols:
+        cursor.execute("ALTER TABLE citizen_reports ADD COLUMN reporter_hash TEXT")
+    if "created_ts" not in existing_cols:
+        cursor.execute("ALTER TABLE citizen_reports ADD COLUMN created_ts REAL")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_citizen_reports_ts ON citizen_reports (created_ts);")
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS app_meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    );
+    """)
+
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS civic_dark_spots (
         id TEXT PRIMARY KEY,
@@ -256,27 +271,78 @@ def get_all_safe_havens(current_lat: Optional[float] = None, current_lon: Option
 
     return results
 
-def insert_citizen_report(report_data: Dict[str, Any]) -> Dict[str, Any]:
+def get_or_create_meta_secret(key: str) -> str:
+    """Returns a persistent random secret (e.g. the salt used to hash reporter IPs)."""
+    import secrets
+    conn = get_db_connection()
+    cur = conn.cursor()
+    row = cur.execute("SELECT value FROM app_meta WHERE key = ?", (key,)).fetchone()
+    if row:
+        conn.close()
+        return row["value"]
+    value = secrets.token_hex(32)
+    cur.execute("INSERT OR IGNORE INTO app_meta (key, value) VALUES (?, ?)", (key, value))
+    conn.commit()
+    row = cur.execute("SELECT value FROM app_meta WHERE key = ?", (key,)).fetchone()
+    conn.close()
+    return row["value"]
+
+
+def _bbox_for_radius(lat: float, lon: float, radius_m: float):
+    d_lat = radius_m / 111320.0
+    d_lon = radius_m / max(1.0, 111320.0 * math.cos(math.radians(lat)))
+    return lat - d_lat, lat + d_lat, lon - d_lon, lon + d_lon
+
+
+def reporter_has_recent_report_nearby(reporter_hash: str, lat: float, lon: float, radius_m: float, since_ts: float) -> bool:
+    lat0, lat1, lon0, lon1 = _bbox_for_radius(lat, lon, radius_m)
+    conn = get_db_connection()
+    rows = conn.execute(
+        "SELECT lat, lon FROM citizen_reports WHERE reporter_hash = ? AND created_ts >= ? AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?",
+        (reporter_hash, since_ts, lat0, lat1, lon0, lon1),
+    ).fetchall()
+    conn.close()
+    return any(haversine_distance_meters(lat, lon, r["lat"], r["lon"]) <= radius_m for r in rows)
+
+
+def count_distinct_reporters_nearby(lat: float, lon: float, radius_m: float, since_ts: float) -> int:
+    """Distinct reporters (not reports) within radius_m since since_ts: one person cannot form a quorum."""
+    lat0, lat1, lon0, lon1 = _bbox_for_radius(lat, lon, radius_m)
+    conn = get_db_connection()
+    rows = conn.execute(
+        "SELECT reporter_hash, lat, lon FROM citizen_reports WHERE created_ts >= ? AND reporter_hash IS NOT NULL AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?",
+        (since_ts, lat0, lat1, lon0, lon1),
+    ).fetchall()
+    conn.close()
+    return len({r["reporter_hash"] for r in rows if haversine_distance_meters(lat, lon, r["lat"], r["lon"]) <= radius_m})
+
+
+def insert_citizen_report(report_data: Dict[str, Any], reporter_hash: Optional[str] = None, created_ts: Optional[float] = None) -> Dict[str, Any]:
+    import time as _time
+    import secrets
     conn = get_db_connection()
     cursor = conn.cursor()
 
-    report_id = report_data.get("id") or f"rep_{int(datetime.now().timestamp() * 1000)}"
-    coords = report_data.get("coordinates", [18.5600, 73.7850])
-    
+    ts = created_ts if created_ts is not None else _time.time()
+    report_id = f"rep_{int(ts * 1000)}_{secrets.token_hex(3)}"
+    coords = report_data["coordinates"]
+
     cursor.execute("""
-    INSERT INTO citizen_reports (id, title, category, urgency, description, photo_url, lat, lon, status, upvotes)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO citizen_reports (id, title, category, urgency, description, photo_url, lat, lon, status, upvotes, reporter_hash, created_ts)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (
         report_id,
         report_data.get("title", "Community Hazard Report"),
-        report_data.get("category", "broken_lamp"),
+        report_data["category"],
         report_data.get("urgency", "medium"),
         report_data.get("description", ""),
         report_data.get("photoUrl", None),
         coords[0],
         coords[1],
         "pending",
-        1
+        1,
+        reporter_hash,
+        ts,
     ))
 
     conn.commit()
@@ -288,20 +354,17 @@ def insert_citizen_report(report_data: Dict[str, Any]) -> Dict[str, Any]:
         "category": report_data.get("category"),
         "urgency": report_data.get("urgency"),
         "description": report_data.get("description"),
+        "photoUrl": report_data.get("photoUrl"),
         "coordinates": coords,
         "status": "pending",
         "upvotes": 1,
-        "reportedAt": int(datetime.now().timestamp() * 1000)
+        "reportedAt": int(ts * 1000)
     }
 
-def get_all_citizen_reports() -> List[Dict[str, Any]]:
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute("SELECT * FROM citizen_reports ORDER BY reported_at DESC")
-    rows = cursor.fetchall()
-    conn.close()
 
-    return [{
+def _report_row_to_dict(r) -> Dict[str, Any]:
+    created = r["created_ts"]
+    return {
         "id": r["id"],
         "title": r["title"],
         "category": r["category"],
@@ -311,8 +374,44 @@ def get_all_citizen_reports() -> List[Dict[str, Any]]:
         "coordinates": [r["lat"], r["lon"]],
         "status": r["status"],
         "upvotes": r["upvotes"],
-        "reportedAt": r["reported_at"]
-    } for r in rows]
+        "reportedAt": int(created * 1000) if created is not None else r["reported_at"],
+    }
+
+
+def get_citizen_reports(
+    lat: Optional[float] = None,
+    lon: Optional[float] = None,
+    radius_m: float = 10000.0,
+    since_ts: Optional[float] = None,
+    limit: int = 200,
+) -> List[Dict[str, Any]]:
+    """Reports (never reporter hashes), newest first, optionally within radius_m of (lat, lon) and since since_ts."""
+    conn = get_db_connection()
+    sql = "SELECT * FROM citizen_reports WHERE 1=1"
+    params: List[Any] = []
+    if since_ts is not None:
+        sql += " AND created_ts >= ?"
+        params.append(since_ts)
+    if lat is not None and lon is not None:
+        lat0, lat1, lon0, lon1 = _bbox_for_radius(lat, lon, radius_m)
+        sql += " AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?"
+        params += [lat0, lat1, lon0, lon1]
+    sql += " ORDER BY COALESCE(created_ts, 0) DESC LIMIT ?"
+    params.append(int(limit) * 2)
+    rows = conn.execute(sql, params).fetchall()
+    conn.close()
+    out = []
+    for r in rows:
+        if lat is not None and lon is not None and haversine_distance_meters(lat, lon, r["lat"], r["lon"]) > radius_m:
+            continue
+        out.append(_report_row_to_dict(r))
+        if len(out) >= limit:
+            break
+    return out
+
+
+def get_all_citizen_reports() -> List[Dict[str, Any]]:
+    return get_citizen_reports(limit=500)
 
 def get_all_dark_spots() -> List[Dict[str, Any]]:
     conn = get_db_connection()

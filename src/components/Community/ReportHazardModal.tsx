@@ -15,6 +15,7 @@ import {
   Maximize2
 } from 'lucide-react';
 import { CitizenReport } from '../../types/routing';
+import { ReportSubmitOutcome } from '../../services/reportService';
 import { aiRiskService, AIRiskAssessment } from '../../services/aiRiskService';
 import { aiHubService, GeminiHazardResult } from '../../services/aiHubService';
 
@@ -22,7 +23,7 @@ interface Props {
   isOpen: boolean;
   currentCoordinates: [number, number];
   onClose: () => void;
-  onSubmitReport: (report: CitizenReport) => void;
+  onSubmitReport: (report: CitizenReport) => Promise<ReportSubmitOutcome>;
   onTriggerSos?: () => void;
 }
 
@@ -57,6 +58,8 @@ export const ReportHazardModal: React.FC<Props> = ({
   const [isAiEvaluating, setIsAiEvaluating] = useState(false);
 
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitOutcome, setSubmitOutcome] = useState<ReportSubmitOutcome | null>(null);
 
   // File input refs
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -277,7 +280,7 @@ export const ReportHazardModal: React.FC<Props> = ({
       const img = new Image();
       img.onload = () => {
         const canvas = document.createElement('canvas');
-        const maxDimension = 1200;
+        const maxDimension = 900;
         let width = img.width;
         let height = img.height;
 
@@ -296,7 +299,19 @@ export const ReportHazardModal: React.FC<Props> = ({
         const ctx = canvas.getContext('2d');
         if (ctx) {
           ctx.drawImage(img, 0, 0, width, height);
-          const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.85);
+          // Server accepts up to 256 KB of base64; step quality down until the photo fits.
+          let quality = 0.8;
+          let compressedDataUrl = canvas.toDataURL('image/jpeg', quality);
+          while (compressedDataUrl.length > 250000 && quality > 0.35) {
+            quality -= 0.1;
+            compressedDataUrl = canvas.toDataURL('image/jpeg', quality);
+          }
+          if (compressedDataUrl.length > 250000) {
+            setPhotoPreview(null);
+            setPhotoName('');
+            alert('This photo is too detailed to attach even after compression. Please try a different photo.');
+            return;
+          }
           setPhotoPreview(compressedDataUrl);
           setPhotoName(file.name || 'camera_photo.jpg');
         } else {
@@ -322,9 +337,9 @@ export const ReportHazardModal: React.FC<Props> = ({
     setUrgencyManuallyOverridden(true);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
+    if (!title.trim() || isSubmitting) return;
 
     if (isListening && recognitionRef.current) {
       try {
@@ -347,7 +362,7 @@ export const ReportHazardModal: React.FC<Props> = ({
       description: cleanDesc || 'Reported by commuter via SurakshitPath community audit.',
       coordinates: currentCoordinates,
       reportedAt: Date.now(),
-      status: 'verified',
+      status: 'pending',
       upvotes: 1,
       urgency,
       landmarkName: `Near (${currentCoordinates[0].toFixed(4)}, ${currentCoordinates[1].toFixed(4)})`,
@@ -356,12 +371,19 @@ export const ReportHazardModal: React.FC<Props> = ({
       aiRiskRationale: aiAssessment?.rationale
     };
 
-    onSubmitReport(newReport);
-    setIsSubmitted(true);
-    setTimeout(() => {
-      setIsSubmitted(false);
-      onClose();
-    }, 1600);
+    setIsSubmitting(true);
+    setSubmitOutcome(null);
+    const outcome = await onSubmitReport(newReport);
+    setIsSubmitting(false);
+    setSubmitOutcome(outcome);
+    if (outcome.ok) {
+      setIsSubmitted(true);
+      setTimeout(() => {
+        setIsSubmitted(false);
+        setSubmitOutcome(null);
+        onClose();
+      }, 4000);
+    }
   };
 
   return (
@@ -465,10 +487,14 @@ export const ReportHazardModal: React.FC<Props> = ({
               <Check size={32} />
             </div>
             <h3 style={{ fontSize: '16px', color: 'var(--safe-emerald)', fontWeight: 700, margin: '0 0 6px' }}>
-              Hazard Verified & Spatially Snapped
+              Report saved
             </h3>
-            <p style={{ fontSize: '12px', color: 'var(--text-secondary)', maxWidth: '340px', margin: '0 auto 10px', lineHeight: 1.4 }}>
-              Logged into SurakshitPath edge penalization model. Ward maintenance ticket forwarded to PMC Electrical Dept.
+            <p data-testid="report-submit-result" style={{ fontSize: '12px', color: 'var(--text-secondary)', maxWidth: '340px', margin: '0 auto 10px', lineHeight: 1.4 }}>
+              {submitOutcome && submitOutcome.ok && submitOutcome.affectsRouting
+                ? 'Several people have now reported this spot, so routes nearby will avoid it for the next few hours.'
+                : submitOutcome && submitOutcome.ok
+                  ? `Thanks. It will start affecting routes once ${submitOutcome.quorumRequired} different people report this spot (${submitOutcome.quorumCount}/${submitOutcome.quorumRequired} so far). This is not sent to the municipality; to get a light fixed, also report it to your city's civic helpline.`
+                  : ''}
             </p>
             {aiAssessment && (
               <div
@@ -1035,6 +1061,24 @@ export const ReportHazardModal: React.FC<Props> = ({
               )}
             </div>
 
+            {submitOutcome && !submitOutcome.ok && (
+              <div
+                role="alert"
+                data-testid="report-submit-error"
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: '8px',
+                  backgroundColor: 'rgba(239, 68, 68, 0.12)',
+                  border: '1px solid rgba(239, 68, 68, 0.4)',
+                  color: '#fecaca',
+                  fontSize: '12px',
+                  lineHeight: 1.4
+                }}
+              >
+                {submitOutcome.message}
+              </div>
+            )}
+
             {/* Action Buttons */}
             <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
               <button
@@ -1047,6 +1091,7 @@ export const ReportHazardModal: React.FC<Props> = ({
               </button>
               <button
                 type="submit"
+                disabled={isSubmitting}
                 className="btn-civic btn-primary-amber"
                 style={{
                   flex: 1.4,
@@ -1059,7 +1104,7 @@ export const ReportHazardModal: React.FC<Props> = ({
                   cursor: 'pointer'
                 }}
               >
-                <ShieldAlert size={14} /> Submit Audit
+                <ShieldAlert size={14} /> {isSubmitting ? 'Sending…' : 'Submit Report'}
               </button>
             </div>
           </form>

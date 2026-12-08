@@ -209,7 +209,7 @@ export interface CitizenReport {
   description: string;
   coordinates: [number, number];
   reportedAt: number;
-  status: 'verified' | 'investigating' | 'resolved';
+  status: 'pending' | 'verified' | 'investigating' | 'resolved';
   upvotes: number;
   urgency: 'high' | 'medium' | 'low';
   landmarkName: string;
@@ -217,6 +217,10 @@ export interface CitizenReport {
   audioNote?: string;
   aiRiskScore?: number;
   aiRiskRationale?: string;
+  /** Set from the server: true only once enough DIFFERENT people reported this spot. */
+  affectsRouting?: boolean;
+  quorumCount?: number;
+  quorumRequired?: number;
 }
 
 export interface VolunteerAlert {

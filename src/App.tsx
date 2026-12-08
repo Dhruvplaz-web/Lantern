@@ -12,7 +12,6 @@ import { SafeSheltersModal, FilterCategory } from './components/Sidebar/SafeShel
 import { NearestPoliceCard } from './components/Sidebar/NearestPoliceCard';
 import { ExplainabilityRadar } from './components/Sidebar/ExplainabilityRadar';
 import { TreeShapWaterfall } from './components/Sidebar/TreeShapWaterfall';
-import { INITIAL_CITIZEN_REPORTS } from './data/civicAdminData';
 import { RouteShareModal } from './components/Sidebar/RouteShareModal';
 import { MapCockpit } from './components/Map/MapCockpit';
 import { getRoadAlignedRoutes } from './services/roadRoutingService';
@@ -22,6 +21,7 @@ import { audioGuidance } from './services/audioGuidance';
 import { offlineStore, saveOfflineCorridor } from './services/offlineRoutingStore';
 import { DynamicEvent, TelemetryState, AnomalyCheckState, RouteOption, SafeHaven, UserRole, CitizenReport, AppLanguage, TravelProfile } from './types/routing';
 import { createDynamicEventFromReport } from './services/hazardService';
+import { submitCitizenReport, fetchNearbyReports, ReportSubmitOutcome } from './services/reportService';
 import { realtimeTelemetry, LiveTelemetryPacket } from './services/realtimeTelemetryBridge';
 import { PUNE_LANDMARKS, PAN_INDIA_LANDMARKS, PuneLocation, getUserCurrentLocation, reverseGeocode, watchUserLiveLocation } from './services/geocodingService';
 import { readCachedGps, computeDwellSeconds } from './services/gpsCache';
@@ -242,7 +242,8 @@ export const App: React.FC = () => {
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
   const [isStreetViewOpen, setIsStreetViewOpen] = useState(false);
   const [streetViewData, setStreetViewData] = useState<StreetViewData | null>(null);
-  const [citizenReports, setCitizenReports] = useState<CitizenReport[]>(INITIAL_CITIZEN_REPORTS);
+  // Real reports from the server only (previously seeded with hardcoded Pune sample reports shown as real).
+  const [citizenReports, setCitizenReports] = useState<CitizenReport[]>([]);
   const [isSheltersModalOpen, setIsSheltersModalOpen] = useState(false);
   const [sheltersInitialCategory, setSheltersInitialCategory] = useState<FilterCategory>('all');
   const [isFakeCallOpen, setIsFakeCallOpen] = useState(false);
@@ -882,11 +883,52 @@ export const App: React.FC = () => {
     );
   };
 
-  const handleNewCitizenReport = (report: CitizenReport) => {
-    setCitizenReports(prev => [report, ...prev]);
-    const injectedEvent = createDynamicEventFromReport(report);
-    setDynamicEvents(prev => [injectedEvent, ...prev]);
-    audioGuidance.speakSafetyCue(`New citizen audit report registered: ${report.title}. Dynamic roadway penalty applied.`);
+  // Only reports confirmed by several different people (server quorum) become routing penalties.
+  const syncReportEvents = useCallback((reports: CitizenReport[]) => {
+    const confirmed = reports.filter(r => r.affectsRouting);
+    setDynamicEvents(prev => {
+      const others = prev.filter(e => !e.id.startsWith('ev_rep_'));
+      const prevIds = prev.filter(e => e.id.startsWith('ev_rep_')).map(e => e.id).sort().join('|');
+      const nextEvents = confirmed.map(r => createDynamicEventFromReport(r));
+      const nextIds = nextEvents.map(e => e.id).sort().join('|');
+      if (prevIds === nextIds) return prev; // avoid needless route recomputation
+      return [...nextEvents, ...others];
+    });
+  }, []);
+
+  const serverReportsRef = useRef<CitizenReport[]>([]);
+  const mergeReports = useCallback((incoming: CitizenReport[]) => {
+    const byId = new Map(serverReportsRef.current.map(r => [r.id, r] as const));
+    incoming.forEach(r => byId.set(r.id, r));
+    const merged = Array.from(byId.values()).sort((x, y) => y.reportedAt - x.reportedAt).slice(0, 300);
+    serverReportsRef.current = merged;
+    setCitizenReports(merged);
+    syncReportEvents(merged);
+  }, [syncReportEvents]);
+
+  const reportAreaKey = `${origin.coordinates[0].toFixed(2)},${origin.coordinates[1].toFixed(2)}`;
+  useEffect(() => {
+    let cancelled = false;
+    fetchNearbyReports(origin.coordinates, 15000).then(reports => {
+      if (!cancelled && reports) mergeReports(reports);
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reportAreaKey, mergeReports]);
+
+  const handleNewCitizenReport = async (report: CitizenReport): Promise<ReportSubmitOutcome> => {
+    const outcome = await submitCitizenReport(report);
+    if (!outcome.ok) return outcome;
+    mergeReports([outcome.report]);
+    // A new report can complete a cluster's quorum: refresh nearby reports so all of them update.
+    const nearby = await fetchNearbyReports(outcome.report.coordinates, 2000);
+    if (nearby) mergeReports(nearby);
+    audioGuidance.speakSafetyCue(
+      outcome.affectsRouting
+        ? `Report saved. Several people have reported this spot, so nearby routes will avoid it.`
+        : `Report saved. It will affect routes once more people confirm it.`
+    );
+    return outcome;
   };
 
   const activeDegradingEvent = dynamicEvents.find(

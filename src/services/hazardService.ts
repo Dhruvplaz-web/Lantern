@@ -65,8 +65,11 @@ export function createDynamicEventFromReport(
   report: CitizenReport,
   edges: GraphEdge[] = PUNE_EDGES
 ): DynamicEvent {
-  const snapResult = snapHazardToNearestEdge(report.coordinates, edges);
-  const affectedEdgeIds = snapResult ? snapResult.affectedEdgeIds : ['edge_jspm_to_bhumkar'];
+  // The bundled edge graph only covers Pune. Only bind to an edge that is actually nearby; elsewhere
+  // the routing penalty comes from the report coordinates alone (see calculateHazardPenalty).
+  const rawSnap = snapHazardToNearestEdge(report.coordinates, edges);
+  const snapResult = rawSnap && rawSnap.distanceMeters <= 150 ? rawSnap : null;
+  const affectedEdgeIds = snapResult ? snapResult.affectedEdgeIds : [];
 
   // Map category to event type
   let eventType: DynamicEvent['type'] = 'streetlight_outage';
@@ -98,7 +101,9 @@ export function createDynamicEventFromReport(
   return {
     id: `ev_${report.id}`,
     title: report.title,
-    description: `${report.description} (Snapped to ${snapResult?.snappedEdge.name || 'Roadway Corridor'} [${snapResult?.distanceMeters || 0}m away])`,
+    description: snapResult
+      ? `${report.description} (near ${snapResult.snappedEdge.name}, ${snapResult.distanceMeters} m)`
+      : report.description,
     type: eventType,
     coordinates: report.coordinates,
     affectedEdgeIds,

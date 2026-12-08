@@ -19,8 +19,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator
 from typing import List, Optional, Dict, Any, Literal
 from contextlib import asynccontextmanager
+import hashlib
+import hmac
 import html
 import math
+import re
 import httpx
 import os
 import time
@@ -31,7 +34,10 @@ from api.database import (
     get_all_safe_havens,
     query_spatial_havens,
     insert_citizen_report,
-    get_all_citizen_reports,
+    get_citizen_reports,
+    count_distinct_reporters_nearby,
+    reporter_has_recent_report_nearby,
+    get_or_create_meta_secret,
     get_all_dark_spots,
     get_all_scada_feeders
 )
@@ -81,8 +87,20 @@ _REPORT_RATE_WINDOW_SEC = 60.0
 _REPORT_RATE_MAX_PER_IP = 5
 _REPORT_QUORUM_REQUIRED = 3
 _REPORT_EXPIRY_SEC = 6 * 3600.0
+_REPORT_CLUSTER_RADIUS_M = 200.0
+_REPORT_LIST_WINDOW_SEC = 24 * 3600.0
 _REPORT_IP_HITS: Dict[str, List[float]] = {}
-_RECENT_REPORT_COORDS: List[Dict[str, Any]] = []
+_REPORTER_SALT: Optional[str] = None
+
+def _reporter_hash(client_ip: str) -> str:
+    """Keyed hash of the client IP: lets us count distinct reporters without storing raw IPs."""
+    global _REPORTER_SALT
+    if _REPORTER_SALT is None:
+        _REPORTER_SALT = os.getenv("REPORT_HASH_SALT") or get_or_create_meta_secret("report_hash_salt")
+    return hmac.new(_REPORTER_SALT.encode(), client_ip.encode(), hashlib.sha256).hexdigest()
+
+# Photos must be small inline raster images; anything else could inject markup or point at trackers.
+_PHOTO_DATA_URL_RE = re.compile(r"^data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/]+={0,2}$")
 
 def _validate_india_pair(coords: List[float]) -> List[float]:
     if len(coords) != 2:
@@ -138,11 +156,24 @@ class TelemetryCheckRequest(BaseModel):
 
 class CitizenReportCreate(BaseModel):
     title: str = Field(..., min_length=3, max_length=150)
-    category: Literal["broken_lamp", "harassment_loitering", "dark_stretch", "road_hazard"]
+    # Frontend categories plus the original API set (kept for compatibility)
+    category: Literal[
+        "broken_lamp", "deserted_stretch", "harassment_crowd", "cctv_blindspot", "pothole_hazard", "other",
+        "harassment_loitering", "dark_stretch", "road_hazard",
+    ]
     urgency: Literal["low", "medium", "high"] = "medium"
     description: str = Field(..., min_length=5, max_length=1000)
     photoUrl: Optional[str] = Field(default=None, max_length=262144)
     coordinates: List[float] = Field(..., min_length=2, max_length=2)
+
+    @field_validator("photoUrl")
+    @classmethod
+    def check_photo(cls, v: Optional[str]) -> Optional[str]:
+        if v is None or v == "":
+            return None
+        if not _PHOTO_DATA_URL_RE.match(v):
+            raise ValueError("photoUrl must be a base64 data:image/(png|jpeg|webp) URL")
+        return v
 
     @field_validator("coordinates")
     @classmethod
@@ -214,18 +245,44 @@ async def list_safe_havens(
 # Citizen Incident Reports API
 # ------------------------------------------------------------------------------
 
+def _with_quorum(report: Dict[str, Any], now: float) -> Dict[str, Any]:
+    lat, lon = report["coordinates"]
+    count = count_distinct_reporters_nearby(lat, lon, _REPORT_CLUSTER_RADIUS_M, now - _REPORT_EXPIRY_SEC)
+    created_ms = report.get("reportedAt")
+    within_window = isinstance(created_ms, (int, float)) and (now - created_ms / 1000.0) <= _REPORT_EXPIRY_SEC
+    report["quorum_count"] = count
+    report["quorum_required"] = _REPORT_QUORUM_REQUIRED
+    report["affects_routing"] = bool(within_window and count >= _REPORT_QUORUM_REQUIRED)
+    return report
+
 @app.get("/api/reports")
-async def list_citizen_reports():
-    """Returns all crowdsourced citizen audit and safety reports."""
-    reports = get_all_citizen_reports()
+async def list_citizen_reports(
+    lat: Optional[float] = Query(None, ge=6.0, le=38.0, allow_inf_nan=False),
+    lon: Optional[float] = Query(None, ge=68.0, le=98.0, allow_inf_nan=False),
+    radius_meters: int = Query(10000, ge=200, le=50000),
+):
+    """
+    Recent (24 h) crowdsourced reports, optionally near (lat, lon). Each carries its corroboration
+    status: affects_routing is true only when >= quorum DISTINCT reporters reported within 200 m in 6 h.
+    """
+    now = time.time()
+    reports = get_citizen_reports(lat=lat, lon=lon, radius_m=float(radius_meters), since_ts=now - _REPORT_LIST_WINDOW_SEC)
+    reports = [_with_quorum(r, now) for r in reports]
     return {
         "count": len(reports),
-        "reports": reports
+        "reports": reports,
+        "quorum_required": _REPORT_QUORUM_REQUIRED,
+        "quorum_radius_meters": _REPORT_CLUSTER_RADIUS_M,
+        "quorum_window_hours": _REPORT_EXPIRY_SEC / 3600.0,
     }
 
 @app.post("/api/reports")
 async def create_report(req: CitizenReportCreate, request: Request):
-    """Persists a validated citizen report with per-IP rate limiting and quorum/expiry gating before routing impact."""
+    """
+    Persists a validated citizen report. Per-IP rate limit; one report per reporter per 200 m cluster
+    per 6 h; routing impact only once DISTINCT reporters reach the quorum (persisted in SQLite, so it
+    survives restarts and is shared across workers).
+    """
     now = time.time()
     client_ip = request.client.host if request.client else "unknown"
     recent_hits = [t for t in _REPORT_IP_HITS.get(client_ip, []) if now - t < _REPORT_RATE_WINDOW_SEC]
@@ -233,28 +290,31 @@ async def create_report(req: CitizenReportCreate, request: Request):
         raise HTTPException(status_code=429, detail="Rate limit exceeded: too many reports from this IP. Try again later.")
     recent_hits.append(now)
     _REPORT_IP_HITS[client_ip] = recent_hits
+    if len(_REPORT_IP_HITS) > 10000:
+        for ip in [k for k, v in _REPORT_IP_HITS.items() if not v or now - v[-1] > _REPORT_RATE_WINDOW_SEC]:
+            _REPORT_IP_HITS.pop(ip, None)
 
-    # Prune expired reports and compute nearby corroboration quorum (200m, 6h window)
-    _RECENT_REPORT_COORDS[:] = [r for r in _RECENT_REPORT_COORDS if now < r["expires_at"]]
-    nearby_count = 1
-    for r in _RECENT_REPORT_COORDS:
-        d_lat = (r["lat"] - req.coordinates[0]) * 111320.0
-        d_lon = (r["lon"] - req.coordinates[1]) * 105000.0
-        if math.hypot(d_lat, d_lon) <= 200.0:
-            nearby_count += 1
-    expires_at = now + _REPORT_EXPIRY_SEC
-    _RECENT_REPORT_COORDS.append({"lat": req.coordinates[0], "lon": req.coordinates[1], "expires_at": expires_at})
-    affects_routing = nearby_count >= _REPORT_QUORUM_REQUIRED
+    reporter = _reporter_hash(client_ip)
+    lat, lon = req.coordinates[0], req.coordinates[1]
+    if reporter_has_recent_report_nearby(reporter, lat, lon, _REPORT_CLUSTER_RADIUS_M, now - _REPORT_EXPIRY_SEC):
+        raise HTTPException(
+            status_code=409,
+            detail="You already reported a hazard within 200 m in the last 6 hours. It needs confirmation from other people to affect routes.",
+        )
 
-    created = insert_citizen_report(req.model_dump())
-    created["affects_routing"] = affects_routing
-    created["quorum_count"] = nearby_count
-    created["quorum_required"] = _REPORT_QUORUM_REQUIRED
-    created["expires_at"] = expires_at
+    created = insert_citizen_report(req.model_dump(), reporter_hash=reporter, created_ts=now)
+    created = _with_quorum(created, now)
+    created["expires_at"] = now + _REPORT_EXPIRY_SEC
+    affects = created["affects_routing"]
     return {
         "success": True,
-        "message": "Report stored. Routing penalty activates only after corroboration quorum." if not affects_routing else "Quorum reached; spatial penalty active until expiry.",
-        "report": created
+        "message": (
+            "Quorum reached; spatial penalty active until expiry."
+            if affects else
+            f"Report stored. It affects routes once {_REPORT_QUORUM_REQUIRED} different people report within 200 m "
+            f"({created['quorum_count']}/{_REPORT_QUORUM_REQUIRED} so far)."
+        ),
+        "report": created,
     }
 
 # ------------------------------------------------------------------------------
