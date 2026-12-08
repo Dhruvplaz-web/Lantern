@@ -60,12 +60,14 @@ interface PathStats {
   unpavedMeters: number;
   incidentMeters: number;
   noSidewalkBusyMeters: number;
+  satelliteDarkMeters: number;
+  openCountryMeters: number;
 }
 
 function statsFor(g: CityGraph, s: EdgeScores, path: GraphPath): PathStats {
   let meters = 0, sumS = 0, sumL = 0, sumA = 0, sumH = 0, sumT = 0, sumI = 0;
   let dark = 0, litMapped = 0, unknownLight = 0, open = 0, tunnels = 0, steps = 0, unpaved = 0, incidentM = 0, noSidewalk = 0;
-  let minPolice = Infinity;
+  let minPolice = Infinity, satDark = 0, openCountry = 0;
   const pieces: Array<[number, number]> = [];
   for (const st of path.steps) {
     const e = st.edge;
@@ -87,6 +89,8 @@ function statsFor(g: CityGraph, s: EdgeScores, path: GraphPath): PathStats {
     if (g.edgeClass[e] === 13) steps++;
     if (f & FLAG.UNPAVED) unpaved += m;
     if (s.incident[e] > 0.05) incidentM += m;
+    if (s.satelliteDark[e]) satDark += m;
+    if (s.openCountry[e]) openCountry += m;
     if (s.mode === 'foot' && f & FLAG.SIDEWALK_NO && g.edgeClass[e] <= 3) noSidewalk += m;
     if (g.edgePoliceM[e] !== NO_FACILITY) minPolice = Math.min(minPolice, g.edgePoliceM[e]);
   }
@@ -107,6 +111,7 @@ function statsFor(g: CityGraph, s: EdgeScores, path: GraphPath): PathStats {
     },
     darkMeters: dark, litMappedMeters: litMapped, unknownLightMeters: unknownLight, openPlaces: Math.round(open),
     minPoliceM: minPolice, tunnels, steps, unpavedMeters: unpaved, incidentMeters: incidentM, noSidewalkBusyMeters: noSidewalk,
+    satelliteDarkMeters: satDark, openCountryMeters: openCountry,
   };
 }
 
@@ -305,6 +310,8 @@ function explain(s: EdgeScores, st: PathStats, kind: 'fastest' | 'safe' | 'balan
   if (st.unpavedMeters > 50) reasons.push(`${km(st.unpavedMeters)} is unpaved.`);
   if (st.noSidewalkBusyMeters > 100) reasons.push(`${km(st.noSidewalkBusyMeters)} is along a busy road with no footpath mapped.`);
   if (st.incidentMeters > 0) reasons.push('Passes near a recent citizen report.');
+  if (night && st.satelliteDarkMeters > 200) reasons.push(`${km(st.satelliteDarkMeters)} shows no light in NASA satellite images at night.`);
+  if (night && st.openCountryMeters > 500) reasons.push(`${km(st.openCountryMeters)} runs through open country with no buildings nearby.`);
   if (st.unknownLightMeters > st.meters * 0.5) reasons.push('Lighting is not mapped for most of this route, so it is estimated from the road type and open places.');
 
   let warning: string | undefined;
@@ -346,7 +353,11 @@ export function planCityRoutes(
   const balV = pickVariant(g, s, a, b, fastestPath, BALANCED_BETAS, 1.25, 8 * 60);
 
   const fastestStats = statsFor(g, s, fastestPath);
-  const dataNote = `Safety estimate for ${formatHour(s.hourOfWeek)} from OpenStreetMap data${g.header.osmDataAt ? ` (${g.header.osmDataAt.slice(0, 10)})` : ''}. It is a guide, not a guarantee.`;
+  const sources = ['OpenStreetMap'];
+  if (g.edgeNight && g.edgeNight.some(v => v !== 255)) sources.push('NASA night-light satellite data');
+  if (g.edgeBuilt && g.edgeBuilt.some(v => v !== 255)) sources.push('EU built-up area maps');
+  if (/Mapillary/.test(g.header.attribution)) sources.push('streetlights seen in Mapillary photos');
+  const dataNote = `Safety estimate for ${formatHour(s.hourOfWeek)} from ${sources.join(', ')}${g.header.osmDataAt ? ` (map data ${g.header.osmDataAt.slice(0, 10)})` : ''}. It is a guide, not a guarantee.`;
 
   const make = (kind: 'fastest' | 'safe' | 'balanced', v: Variant): RouteOption => {
     const st = kind === 'fastest' ? fastestStats : statsFor(g, s, v.path);

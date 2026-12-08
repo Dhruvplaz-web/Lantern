@@ -35,7 +35,8 @@ describe('City road file service', () => {
     const calls = mockSite({ cities: [ENTRY] });
     const res = await planOnCityGraph(A, B, 'pedestrian', [], NIGHT);
     expect(res).not.toBeNull();
-    expect(res!.city.city).toBe('sample');
+    expect(res!.selection.label).toBe('Sample Town');
+    expect(res!.selection.mode).toBe('city');
     expect(res!.routes.safe.segments.map(s => s.name)).toContain('Main Road');
     expect(res!.routes.fastest.engineSource).toBe('lantern_city_graph');
     // A second trip reuses the loaded city.

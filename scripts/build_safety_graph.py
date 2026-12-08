@@ -31,7 +31,7 @@ from typing import Dict, List, Optional, Tuple
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from opening_hours import parse_opening_hours, week_to_bytes, hours_between  # noqa: E402
 
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2  # 2 adds OSM node ids (node_osm_lo/hi) so tiles can be joined
 
 # Road classes (index = value stored in the file). *_link roads use their parent class.
 CLASSES = [
@@ -71,6 +71,9 @@ ASSUMED_WEIGHT = 50
 LIT_YES_VALUES = {"yes", "24/7", "automatic", "limited", "interval", "sunset-sunrise", "dusk-dawn"}
 LIT_NO_VALUES = {"no", "disused"}
 UNPAVED = {"unpaved", "dirt", "earth", "ground", "gravel", "grass", "mud", "sand", "fine_gravel", "compacted", "pebblestone", "woodchips"}
+
+BUILT_UP_MIN_SHARE = 0.02  # a raster cell at least 2% covered by buildings counts as built-up
+NO_DATA = 255
 
 PLACE_RADIUS_M = 45.0
 LAMP_RADIUS_M = 20.0
@@ -237,7 +240,10 @@ class Grid:
 
 # --------------------------------------------------------------------------- reading OSM
 
-def read_osm(path: str, bbox: Optional[Tuple[float, float, float, float]]):
+def read_osm(path: str, bbox: Optional[Tuple[float, float, float, float]], classes: Optional[set] = None,
+             place_margin: float = 0.0):
+    """classes: keep only these road classes (None = all). place_margin: also read places, lamps
+    and help points up to this many degrees outside bbox (so roads near a tile edge see them)."""
     import osmium
 
     ways = []        # (class, flags, name, [(ref, lat, lon), ...])
@@ -250,8 +256,14 @@ def read_osm(path: str, bbox: Optional[Tuple[float, float, float, float]]):
             return True
         return bbox[1] <= lat <= bbox[3] and bbox[0] <= lon <= bbox[2]
 
+    def inside_margin(lat, lon):
+        if not bbox:
+            return True
+        m = place_margin
+        return bbox[1] - m <= lat <= bbox[3] + m and bbox[0] - m <= lon <= bbox[2] + m
+
     def add_place(lat, lon, tags):
-        if not inside(lat, lon):
+        if not inside_margin(lat, lon):
             return
         if tags.get("amenity") == "police":
             police.append((lat, lon))
@@ -281,13 +293,15 @@ def read_osm(path: str, bbox: Optional[Tuple[float, float, float, float]]):
                 continue
             lat, lon = obj.location.lat, obj.location.lon
             if tags.get("highway") == "street_lamp":
-                if inside(lat, lon):
+                if inside_margin(lat, lon):
                     lamps.append((lat, lon))
                 continue
             add_place(lat, lon, tags)
         elif obj.is_way():
             tags = obj.tags
             cls = road_class(tags)
+            if cls is not None and classes is not None and cls not in classes:
+                cls = None
             if cls is None and not (classify_place(tags) or is_transit_stop(tags)):
                 continue  # buildings, land use, etc. that are not places Lantern uses
             try:
@@ -317,7 +331,9 @@ def read_osm(path: str, bbox: Optional[Tuple[float, float, float, float]]):
 
 # --------------------------------------------------------------------------- building
 
-def build(ways, places, lamps, police, hospitals, transit):
+def build(ways, places, lamps, police, hospitals, transit, keep_islands: bool = False,
+          night=None, built=None, extra_lamps=None):
+    """night / built: lantern_raster.Raster or None. extra_lamps: [(lat, lon)] from other sources."""
     if not ways:
         raise SystemExit("No roads found in the input (check the file and --bbox).")
 
@@ -330,6 +346,7 @@ def build(ways, places, lamps, police, hospitals, transit):
     node_index: Dict[int, int] = {}
     node_lat: List[float] = []
     node_lon: List[float] = []
+    node_osm: List[int] = []
 
     def node_id(ref, lat, lon):
         idx = node_index.get(ref)
@@ -338,6 +355,7 @@ def build(ways, places, lamps, police, hospitals, transit):
             node_index[ref] = idx
             node_lat.append(lat)
             node_lon.append(lon)
+            node_osm.append(ref)
         return idx
 
     names: List[str] = [""]
@@ -380,14 +398,18 @@ def build(ways, places, lamps, police, hospitals, transit):
     for e in edges:
         comp_edges[find(e["u"])] += 1
     biggest = max(comp_edges.values())
-    keep_min = min(200, max(1, biggest // 100))
+    # Tiles keep everything: a piece cut off inside one tile usually connects in the next.
+    keep_min = 1 if keep_islands else min(200, max(1, biggest // 100))
     edges = [e for e in edges if comp_edges[find(e["u"])] >= keep_min]
+    if not edges:
+        raise SystemExit("No connected roads left.")
 
     # Re-number nodes that are still used.
     used_nodes = sorted({e["u"] for e in edges} | {e["v"] for e in edges})
     remap = {old: new for new, old in enumerate(used_nodes)}
     node_lat = [node_lat[i] for i in used_nodes]
     node_lon = [node_lon[i] for i in used_nodes]
+    node_osm = [node_osm[i] for i in used_nodes]
     for e in edges:
         e["u"], e["v"] = remap[e["u"]], remap[e["v"]]
 
@@ -434,6 +456,24 @@ def build(ways, places, lamps, police, hospitals, transit):
             if dist_to_edge(px, py, ei) <= PLACE_RADIUS_M:
                 edges[ei]["places"][pi] += 1
 
+    # Extra streetlights (e.g. detected in Mapillary street photos): skip ones that duplicate an
+    # OSM lamp within 10 m.
+    lamp_stats = {"osm": len(lamps), "extra": 0}
+    if extra_lamps:
+        lg = Grid(20.0)
+        for lat, lon in lamps:
+            x, y = proj.xy(lat, lon)
+            lg.add(x, y, (x, y))
+        merged = list(lamps)
+        for lat, lon in extra_lamps:
+            x, y = proj.xy(lat, lon)
+            if any(math.hypot(x - ax, y - ay) < 10 for ax, ay in lg.near(x, y)):
+                continue
+            lg.add(x, y, (x, y))
+            merged.append((lat, lon))
+            lamp_stats["extra"] += 1
+        lamps = merged
+
     for lat, lon in lamps:
         px, py = proj.xy(lat, lon)
         best, best_d = None, LAMP_RADIUS_M
@@ -469,6 +509,30 @@ def build(ways, places, lamps, police, hospitals, transit):
                 break
         return NO_FACILITY if best > DIST_CAP_M else int(round(best))
 
+    # Satellite night light and built-up area, sampled every ~100 m along each road.
+    inv_kx, inv_ky = 1.0 / proj.kx, 1.0 / proj.ky
+    for ei, e in enumerate(edges):
+        e["night"] = NO_DATA
+        e["built"] = NO_DATA
+        if night is None and built is None:
+            continue
+        pts = []
+        xy = edge_xy[ei]
+        for k in range(len(xy) - 1):
+            ax, ay = xy[k]
+            bx, by = xy[k + 1]
+            n = max(1, int(math.hypot(bx - ax, by - ay) // 100))
+            pts += [(ax + (bx - ax) * (s + 0.5) / n, ay + (by - ay) * (s + 0.5) / n) for s in range(n)]
+        latlon = [(lat0 + y * inv_ky, lon0 + x * inv_kx) for x, y in pts]
+        if night is not None:
+            vals = [v for v in (night.value(a, b) for a, b in latlon) if v is not None]
+            if vals:
+                e["night"] = min(254, int(round(sum(vals) / len(vals))))
+        if built is not None:
+            vals = [v for v in (built.value(a, b) for a, b in latlon) if v is not None]
+            if vals:
+                e["built"] = int(round(100 * sum(1 for v in vals if v >= BUILT_UP_MIN_SHARE) / len(vals)))
+
     gp, gh, gt = nearest_index(police), nearest_index(hospitals), nearest_index(transit)
     def samples(xy, step=50.0):
         pts = [xy[0]]
@@ -486,12 +550,12 @@ def build(ways, places, lamps, police, hospitals, transit):
         e["hospital"] = min(nearest_dist(gh, x, y) for x, y in pts)
         e["transit"] = min(nearest_dist(gt, x, y) for x, y in pts)
 
-    return node_lat, node_lon, edges, names, profile_list
+    return node_lat, node_lon, node_osm, edges, names, profile_list, lamp_stats
 
 
 # --------------------------------------------------------------------------- writing
 
-def write_lsg(out_path, meta, node_lat, node_lon, edges, names, profile_list):
+def write_lsg(out_path, meta, node_lat, node_lon, node_osm, edges, names, profile_list):
     E = len(edges)
     sections = []
 
@@ -500,6 +564,8 @@ def write_lsg(out_path, meta, node_lat, node_lon, edges, names, profile_list):
 
     sec("node_lat", "i", [round(v * 1e6) for v in node_lat])
     sec("node_lon", "i", [round(v * 1e6) for v in node_lon])
+    sec("node_osm_lo", "I", [v & 0xFFFFFFFF for v in node_osm])
+    sec("node_osm_hi", "I", [(v >> 32) & 0xFFFFFFFF for v in node_osm])
     sec("edge_u", "I", [e["u"] for e in edges])
     sec("edge_v", "I", [e["v"] for e in edges])
     sec("edge_len", "f", [e["len"] for e in edges])
@@ -526,6 +592,8 @@ def write_lsg(out_path, meta, node_lat, node_lon, edges, names, profile_list):
     sec("place_profile", "H", place_profile)
     sec("edge_class", "B", [e["cls"] for e in edges])
     sec("edge_lamps", "B", [e["lamps"] for e in edges])
+    sec("edge_night", "B", [e.get("night", NO_DATA) for e in edges])
+    sec("edge_built", "B", [e.get("built", NO_DATA) for e in edges])
     sec("place_count", "B", place_count)
     sec("profile_bits", "B", [b for week, _, _ in profile_list for b in week])
     sec("profile_weight", "B", [w for _, w, _ in profile_list])
@@ -578,28 +646,70 @@ def main(argv=None):
     ap.add_argument("--city", required=True, help="short id, e.g. pune")
     ap.add_argument("--name", required=True, help="display name, e.g. Pune")
     ap.add_argument("--bbox", help="minLon,minLat,maxLon,maxLat")
+    ap.add_argument("--classes", help="comma-separated road classes to keep (default: all)")
+    ap.add_argument("--place-margin", type=float, default=0.0, help="degrees around bbox to read places/lamps/help from")
+    ap.add_argument("--keep-islands", action="store_true", help="keep small unconnected pieces (for tiles)")
+    ap.add_argument("--kind", default="city", choices=["city", "tile", "main"], help="what this file is")
+    ap.add_argument("--tile", help="tile id, for --kind tile")
+    ap.add_argument("--night-lights", help="Lantern raster of night radiance (nW/cm²/sr), from fetch_night_lights.py")
+    ap.add_argument("--built-up", help="Lantern raster of built-up share of each cell (0-1), from fetch_built_up.py")
+    ap.add_argument("--extra-lamps", help="JSON-lines file of extra streetlights {lat, lon}, from fetch_mapillary_lamps.py")
     args = ap.parse_args(argv)
 
     bbox = tuple(float(v) for v in args.bbox.split(",")) if args.bbox else None
-    ways, places, lamps, police, hospitals, transit, osm_ts = read_osm(args.input, bbox)
-    node_lat, node_lon, edges, names, profiles = build(ways, places, lamps, police, hospitals, transit)
+    classes = set(args.classes.split(",")) if args.classes else None
+    if classes and not classes <= set(CLASSES):
+        ap.error(f"unknown classes: {sorted(classes - set(CLASSES))}")
+    ways, places, lamps, police, hospitals, transit, osm_ts = read_osm(args.input, bbox, classes, args.place_margin)
+    from lantern_raster import Raster
+    night = Raster(args.night_lights) if args.night_lights else None
+    built = Raster(args.built_up) if args.built_up else None
+    extra = None
+    if args.extra_lamps:
+        extra = []
+        with open(args.extra_lamps) as f:
+            for line in f:
+                line = line.strip()
+                if line:
+                    d = json.loads(line)
+                    lat, lon = float(d["lat"]), float(d["lon"])
+                    if bbox is None or (bbox[1] - args.place_margin <= lat <= bbox[3] + args.place_margin and
+                                        bbox[0] - args.place_margin <= lon <= bbox[2] + args.place_margin):
+                        extra.append((lat, lon))
+    node_lat, node_lon, node_osm, edges, names, profiles, lamp_stats = build(
+        ways, places, lamps, police, hospitals, transit, args.keep_islands, night, built, extra)
     if bbox is None:
         bbox = (min(node_lon), min(node_lat), max(node_lon), max(node_lat))
     meta = {
         "city": args.city,
         "name": args.name,
+        "kind": args.kind,
+        "tile": args.tile,
         "bbox": list(bbox),
         "builtAt": dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat(),
         "osmDataAt": osm_ts,
         "source": os.path.basename(args.input),
-        "attribution": "© OpenStreetMap contributors (ODbL)",
+        "attribution": "; ".join(
+            ["© OpenStreetMap contributors (ODbL)"]
+            + ([night.meta.get("attribution", "NASA Black Marble")] if night else [])
+            + ([built.meta.get("attribution", "GHSL, European Commission JRC")] if built else [])
+            + (["Streetlights detected in Mapillary imagery (CC BY-SA)"] if extra else [])
+        ),
+        "enrichment": {
+            "nightLights": {"source": night.meta.get("source"), "date": night.meta.get("date")} if night else None,
+            "builtUp": {"source": built.meta.get("source"), "date": built.meta.get("date")} if built else None,
+            "extraLamps": {"source": "mapillary", "added": lamp_stats["extra"]} if extra is not None else None,
+        },
         "stats": {
-            "places": len(places), "streetLamps": len(lamps), "police": len(police),
+            "places": len(places), "streetLamps": lamp_stats["osm"] + lamp_stats["extra"], "police": len(police),
             "hospitals": len(hospitals), "transitStops": len(transit),
             "litMappedEdges": sum(1 for e in edges if e["flags"] & (FLAG_LIT_YES | FLAG_LIT_NO)),
         },
     }
-    header = write_lsg(args.output, meta, node_lat, node_lon, edges, names, profiles)
+    header = write_lsg(args.output, meta, node_lat, node_lon, node_osm, edges, names, profiles)
+    for r in (night, built):
+        if r is not None:
+            r.close()
     size_kb = os.path.getsize(args.output) / 1024
     print(f"Wrote {args.output}: {header['nodes']} junctions, {header['edges']} road pieces, "
           f"{len(places)} places, {len(lamps)} lamps, {size_kb:.0f} KB")

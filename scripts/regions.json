@@ -1,0 +1,29 @@
+{
+  "_comment": "Regions that get a Lantern night map. bbox = minLon,minLat,maxLon,maxLat. extract = Geofabrik file that contains the region (full India is used so state borders never fall between files).",
+  "regions": [
+    {
+      "region": "maharashtra",
+      "name": "Maharashtra",
+      "bbox": [
+        72.6,
+        15.6,
+        80.9,
+        22.1
+      ],
+      "tileSize": 0.25,
+      "extract": "asia/india"
+    },
+    {
+      "region": "sample",
+      "name": "Sample Town (tests only)",
+      "bbox": [
+        73.8495,
+        18.5175,
+        73.8565,
+        18.5225
+      ],
+      "tileSize": 0.003,
+      "extract": "none"
+    }
+  ]
+}

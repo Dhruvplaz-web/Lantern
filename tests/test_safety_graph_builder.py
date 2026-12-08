@@ -162,6 +162,41 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(self.header["stats"]["police"], 1)
         self.assertEqual(len(self.header["bbox"]), 4)
 
+    def test_all_committed_fixtures_match_a_fresh_build(self):
+        """Run python tests/fixtures/build_fixtures.py after changing the builder."""
+        import gzip
+        sys.path.insert(0, os.path.join(REPO, "tests", "fixtures"))
+        from build_fixtures import build_all
+        fresh = tempfile.mkdtemp()
+        build_all(fresh)
+
+        def norm(h):
+            h = dict(h)
+            for k in ("builtAt", "source"):
+                h.pop(k, None)
+            return h
+
+        for name in ("sample_city.lsg", "sample_enriched.lsg"):
+            h1, s1 = read_lsg(os.path.join(fresh, name))
+            h2, s2 = read_lsg(os.path.join(REPO, "tests", "fixtures", name))
+            self.assertEqual(norm(h1), norm(h2), name)
+            self.assertEqual(s1, s2, name)
+        reg_old = os.path.join(REPO, "tests", "fixtures", "sample_region")
+        reg_new = os.path.join(fresh, "sample_region")
+        self.assertEqual(sorted(os.listdir(reg_old)), sorted(os.listdir(reg_new)))
+        for f in os.listdir(reg_new):
+            if not f.endswith(".gz"):
+                continue
+            unpacked = []
+            for i, d in enumerate((reg_old, reg_new)):
+                path = os.path.join(fresh, f"_cmp{i}.lsg")
+                with gzip.open(os.path.join(d, f)) as src, open(path, "wb") as dst:
+                    dst.write(src.read())
+                unpacked.append(read_lsg(path))
+            (h_old, s_old), (h_new, s_new) = unpacked
+            self.assertEqual(norm(h_old), norm(h_new), f)
+            self.assertEqual(s_old, s_new, f)
+
     def test_committed_fixture_matches_builder_output(self):
         """tests/fixtures/sample_city.lsg (used by the browser tests) must be rebuilt when the builder changes."""
         h2, s2 = read_lsg(FIXTURE_LSG)
@@ -172,6 +207,96 @@ class BuilderTests(unittest.TestCase):
             h1.pop(key, None)
         self.assertEqual(h1, h2, "Run: python scripts/build_safety_graph.py tests/fixtures/sample_city.osm tests/fixtures/sample_city.lsg --city sample --name 'Sample Town'")
         self.assertEqual(self.s, s2)
+
+
+class EnrichmentTests(unittest.TestCase):
+    """Satellite night light, built-up area and extra streetlights (made-up sample rasters)."""
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            import osmium  # noqa: F401
+        except ImportError:
+            raise unittest.SkipTest("pyosmium not installed")
+        from build_safety_graph import main
+        from lantern_raster import write_lsr
+        cls.tmp = tempfile.mkdtemp()
+        # 0.0005° cells over the sample map: bright (60) north of 18.5207, dark (0.5) south of it.
+        west, north, cell, w, h = 73.849, 18.523, 0.0005, 20, 14
+        night, built = [], []
+        for r in range(h):
+            lat = north - (r + 0.5) * cell
+            for c in range(w):
+                night.append(600 if lat > 18.5207 else 5)      # scale 10 -> 60.0 / 0.5
+                built.append(900 if lat > 18.5207 else 0)      # 9% of the cell built (scale 10000)
+        cls.night = os.path.join(cls.tmp, "night.lsr")
+        cls.built = os.path.join(cls.tmp, "built.lsr")
+        write_lsr(cls.night, {"west": west, "north": north, "cellDeg": cell, "width": w, "height": h, "nodata": 65535, "scale": 10,
+                              "source": "test", "date": "2026-01", "attribution": "test night"}, night)
+        write_lsr(cls.built, {"west": west, "north": north, "cellDeg": cell, "width": w, "height": h, "nodata": 65535, "scale": 10000,
+                              "source": "test", "date": "2020"}, built)
+        cls.lamps = os.path.join(cls.tmp, "lamps.jsonl")
+        with open(cls.lamps, "w") as f:
+            f.write(json.dumps({"lat": 18.5200, "lon": 73.8510}) + "\n")     # on Shortcut Lane
+            f.write(json.dumps({"lat": 18.5200, "lon": 73.8540}) + "\n")     # on Shortcut Lane
+            f.write(json.dumps({"lat": 18.52147, "lon": 73.85101}) + "\n")   # duplicate of an OSM lamp
+            f.write(json.dumps({"lat": 19.5, "lon": 75.0}) + "\n")           # far away: ignored
+        cls.out = os.path.join(cls.tmp, "enriched.lsg")
+        main([FIXTURE_OSM, cls.out, "--city", "sample", "--name", "Sample", "--night-lights", cls.night,
+              "--built-up", cls.built, "--extra-lamps", cls.lamps, "--bbox", "73.849,18.517,73.857,18.523"])
+        cls.header, cls.s = read_lsg(cls.out)
+        names = cls.header["names"]
+        cls.edge = {names[n]: i for i, n in enumerate(cls.s["edge_name"])}
+
+    def test_night_light_and_built_up_follow_the_raster(self):
+        main, lane = self.edge["Main Road"], self.edge["Shortcut Lane"]
+        self.assertEqual(self.s["edge_night"][main], 60)
+        self.assertLessEqual(self.s["edge_night"][lane], 1)
+        self.assertEqual(self.s["edge_built"][main], 100)
+        self.assertEqual(self.s["edge_built"][lane], 0)
+
+    def test_extra_lamps_are_added_without_duplicates(self):
+        self.assertEqual(self.s["edge_lamps"][self.edge["Shortcut Lane"]], 2)
+        self.assertEqual(self.s["edge_lamps"][self.edge["Main Road"]], 2)
+        self.assertEqual(self.header["enrichment"]["extraLamps"]["added"], 2)
+        self.assertEqual(self.header["stats"]["streetLamps"], 4)
+
+    def test_sources_are_credited(self):
+        self.assertIn("test night", self.header["attribution"])
+        self.assertIn("Mapillary", self.header["attribution"])
+        self.assertEqual(self.header["enrichment"]["nightLights"]["date"], "2026-01")
+
+    def test_without_extra_data_values_are_marked_missing(self):
+        _, s = read_lsg(FIXTURE_LSG)
+        self.assertTrue(all(v == 255 for v in s["edge_night"]))
+        self.assertTrue(all(v == 255 for v in s["edge_built"]))
+
+
+class RegionTests(unittest.TestCase):
+    def test_region_build_makes_tiles_main_map_and_index(self):
+        try:
+            import osmium  # noqa: F401
+        except ImportError:
+            raise unittest.SkipTest("pyosmium not installed")
+        from build_region import main as region_main, tile_grid, tile_bbox
+        self.assertEqual(len(tile_grid([73.0, 18.0, 73.5, 18.25], 0.25)), 2)
+        self.assertEqual(tile_bbox(292, 72, 0.25), [73.0, 18.0, 73.25, 18.25])
+        out = tempfile.mkdtemp()
+        region_main([FIXTURE_OSM, "--region", "sample", "--out", out, "--extractor", "none", "--jobs", "1"])
+        with open(os.path.join(out, "index.json")) as f:
+            idx = json.load(f)
+        r = idx["regions"][0]
+        self.assertEqual(idx["version"], 2)
+        self.assertEqual(r["region"], "sample")
+        self.assertEqual(len(r["tiles"]), 5)
+        self.assertTrue(r["main"]["file"].endswith("-main.lsg.gz"))
+        h, s = read_lsg(os.path.join(out, "sample-main.lsg"))
+        self.assertEqual(h["kind"], "main")
+        self.assertEqual(h["names"][s["edge_name"][0]], "Main Road")  # only main roads
+        # Every tile junction carries its OpenStreetMap id so tiles can be joined.
+        th, ts = read_lsg(os.path.join(out, "sample-" + r["tiles"][0]["id"] + ".lsg"))
+        self.assertEqual(len(ts["node_osm_lo"]), th["nodes"])
+        self.assertTrue(all(v > 0 for v in ts["node_osm_lo"]))
 
 
 if __name__ == "__main__":

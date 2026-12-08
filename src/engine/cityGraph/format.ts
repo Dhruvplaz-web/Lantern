@@ -37,10 +37,17 @@ export interface CityGraphHeader {
   version: number;
   city: string;
   name: string;
+  kind?: 'city' | 'tile' | 'main' | 'merged';
+  tile?: string | null;
   bbox: [number, number, number, number]; // minLon, minLat, maxLon, maxLat
   builtAt: string;
   osmDataAt: string | null;
   attribution: string;
+  enrichment?: {
+    nightLights?: { source?: string; date?: string } | null;
+    builtUp?: { source?: string; date?: string } | null;
+    extraLamps?: { source?: string; added?: number } | null;
+  };
   nodes: number;
   edges: number;
   classes: string[];
@@ -54,6 +61,8 @@ export interface CityGraph {
   header: CityGraphHeader;
   nodeLat: Float64Array;
   nodeLon: Float64Array;
+  /** OpenStreetMap node ids (version 2 files), used to join tiles. */
+  nodeOsm: Float64Array | null;
   edgeU: Uint32Array;
   edgeV: Uint32Array;
   edgeLen: Float32Array;
@@ -69,6 +78,10 @@ export interface CityGraph {
   placeProfile: Uint16Array;
   edgeClass: Uint8Array;
   edgeLamps: Uint8Array;
+  /** Average satellite night radiance along the road (nW/cm²/sr, 255 = no data), or null. */
+  edgeNight: Uint8Array | null;
+  /** Share of the road (0–100) with buildings nearby (255 = no data), or null. */
+  edgeBuilt: Uint8Array | null;
   placeCount: Uint8Array;
   profileBits: Uint8Array;
   profileWeight: Uint8Array;
@@ -96,7 +109,7 @@ export function decodeCityGraph(buffer: ArrayBuffer): CityGraph {
   const headerLen = new DataView(buffer).getUint32(4, true);
   if (8 + headerLen > buffer.byteLength) throw new CityGraphFormatError('Road file header is cut off.');
   const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 8, headerLen))) as CityGraphHeader;
-  if (header.format !== 'lantern-safety-graph' || header.version !== 1) {
+  if (header.format !== 'lantern-safety-graph' || (header.version !== 1 && header.version !== 2)) {
     throw new CityGraphFormatError(`Unsupported road file version ${header.version}.`);
   }
   const base = 8 + headerLen;
@@ -131,35 +144,22 @@ export function decodeCityGraph(buffer: ArrayBuffer): CityGraph {
     nodeLon[i] = lonI[i] / 1e6;
   }
 
+  let nodeOsm: Float64Array | null = null;
+  if (arrays.node_osm_lo && arrays.node_osm_hi) {
+    const lo = arrays.node_osm_lo as Uint32Array;
+    const hi = arrays.node_osm_hi as Uint32Array;
+    nodeOsm = new Float64Array(lo.length);
+    for (let i = 0; i < lo.length; i++) nodeOsm[i] = hi[i] * 4294967296 + lo[i];
+  }
+
   const edgeU = need('edge_u') as Uint32Array;
   const edgeV = need('edge_v') as Uint32Array;
-  const N = header.nodes;
-  const E = header.edges;
 
-  // Build adjacency (each edge listed from both ends; direction rules are checked while routing).
-  const degree = new Uint32Array(N + 1);
-  for (let e = 0; e < E; e++) {
-    degree[edgeU[e] + 1]++;
-    degree[edgeV[e] + 1]++;
-  }
-  const adjOff = new Uint32Array(N + 1);
-  for (let n = 0; n < N; n++) adjOff[n + 1] = adjOff[n] + degree[n + 1];
-  const fill = adjOff.slice(0, N);
-  const adjEdge = new Uint32Array(2 * E);
-  const adjTo = new Uint32Array(2 * E);
-  for (let e = 0; e < E; e++) {
-    const u = edgeU[e];
-    const v = edgeV[e];
-    adjEdge[fill[u]] = e;
-    adjTo[fill[u]++] = v;
-    adjEdge[fill[v]] = e;
-    adjTo[fill[v]++] = u;
-  }
-
-  return {
+  return withAdjacency({
     header,
     nodeLat,
     nodeLon,
+    nodeOsm,
     edgeU,
     edgeV,
     edgeLen: need('edge_len') as Float32Array,
@@ -175,14 +175,38 @@ export function decodeCityGraph(buffer: ArrayBuffer): CityGraph {
     placeProfile: need('place_profile') as Uint16Array,
     edgeClass: need('edge_class') as Uint8Array,
     edgeLamps: need('edge_lamps') as Uint8Array,
+    edgeNight: (arrays.edge_night as Uint8Array) ?? null,
+    edgeBuilt: (arrays.edge_built as Uint8Array) ?? null,
     placeCount: need('place_count') as Uint8Array,
     profileBits: need('profile_bits') as Uint8Array,
     profileWeight: need('profile_weight') as Uint8Array,
     profileKind: need('profile_kind') as Uint8Array,
-    adjOff,
-    adjEdge,
-    adjTo,
-  };
+  });
+}
+
+/** Adds the both-directions adjacency lists used by the router. */
+export function withAdjacency(g: Omit<CityGraph, 'adjOff' | 'adjEdge' | 'adjTo'>): CityGraph {
+  const N = g.nodeLat.length;
+  const E = g.edgeU.length;
+  const degree = new Uint32Array(N + 1);
+  for (let e = 0; e < E; e++) {
+    degree[g.edgeU[e] + 1]++;
+    degree[g.edgeV[e] + 1]++;
+  }
+  const adjOff = new Uint32Array(N + 1);
+  for (let n = 0; n < N; n++) adjOff[n + 1] = adjOff[n] + degree[n + 1];
+  const fill = adjOff.slice(0, N);
+  const adjEdge = new Uint32Array(2 * E);
+  const adjTo = new Uint32Array(2 * E);
+  for (let e = 0; e < E; e++) {
+    const u = g.edgeU[e];
+    const v = g.edgeV[e];
+    adjEdge[fill[u]] = e;
+    adjTo[fill[u]++] = v;
+    adjEdge[fill[v]] = e;
+    adjTo[fill[v]++] = u;
+  }
+  return { ...g, adjOff, adjEdge, adjTo };
 }
 
 /** Full geometry of an edge as [lat, lng] points, from node u to node v. */

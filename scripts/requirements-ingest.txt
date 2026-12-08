@@ -1,1 +1,5 @@
-osmium  # only needed for scripts/ingest_geofabrik_india.py (.osm.pbf import)
+# Map-building tools (scripts/*.py). Not needed by the API server.
+osmium     # reading OpenStreetMap extracts
+numpy      # rasters
+h5py       # NASA Black Marble night lights (fetch_night_lights.py)
+rasterio   # GHSL built-up area GeoTIFF (fetch_built_up.py)

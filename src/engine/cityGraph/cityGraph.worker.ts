@@ -1,38 +1,36 @@
 /// <reference lib="webworker" />
 /**
- * Background thread for city routing, so planning a long walk never freezes the screen.
- * Messages:
- *   { type: 'load', city, buffer }                      -> { type: 'loaded', city } | { type: 'error', ... }
- *   { id, type: 'plan', city, origin, dest, profile, departure, events }
- *                                                       -> { id, type: 'result', routes } | { id, type: 'error', ... }
+ * Background thread for night-map routing, so planning a long trip never freezes the screen.
+ * Messages (each carries an id that the reply repeats):
+ *   { type: 'load', key, buffer }                                  -> { type: 'loaded' }
+ *   { type: 'plan', keys, origin, dest, profile, departure, events } -> { type: 'result', routes }
+ *   failures                                                       -> { type: 'error', message, code? }
  */
-import { decodeCityGraph, CityGraph } from './format';
+import { GraphStore } from './cityGraphService';
 import { planCityRoutes, CityRouteError } from './planner';
 
-const graphs = new Map<string, CityGraph>();
+const store = new GraphStore();
 
 self.onmessage = (ev: MessageEvent) => {
   const msg = ev.data;
+  const reply = (data: Record<string, unknown>) => (self as unknown as Worker).postMessage({ id: msg.id, ...data });
   try {
     if (msg.type === 'load') {
-      graphs.set(msg.city, decodeCityGraph(msg.buffer));
-      (self as unknown as Worker).postMessage({ type: 'loaded', city: msg.city });
+      store.add(msg.key, msg.buffer);
+      reply({ type: 'loaded' });
       return;
     }
     if (msg.type === 'plan') {
-      const g = graphs.get(msg.city);
-      if (!g) throw new Error(`City ${msg.city} is not loaded.`);
+      const g = store.graphFor(msg.keys);
       const routes = planCityRoutes(g, msg.origin, msg.dest, msg.profile, {
         departure: new Date(msg.departure),
         events: msg.events,
       });
-      (self as unknown as Worker).postMessage({ id: msg.id, type: 'result', routes });
+      reply({ type: 'result', routes });
     }
   } catch (err) {
-    (self as unknown as Worker).postMessage({
-      id: msg.id,
+    reply({
       type: 'error',
-      city: msg.city,
       message: err instanceof Error ? err.message : String(err),
       code: err instanceof CityRouteError ? err.code : undefined,
     });

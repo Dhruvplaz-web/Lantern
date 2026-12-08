@@ -65,6 +65,16 @@ export interface EdgeScores {
   /** Places open at that hour along the road (weighted by how sure the hours are). */
   openPlaces: Float32Array;
   lightingMapped: Uint8Array;
+  /** 1 where the satellite sees (almost) no light at night. */
+  satelliteDark: Uint8Array;
+  /** 1 where the road runs through open country (no buildings nearby). */
+  openCountry: Uint8Array;
+}
+
+const LN = Math.log1p;
+/** Satellite night radiance (nW/cm²/sr) to 0–1: ≤1 is dark countryside, ≥40 a bright city centre. */
+export function radianceToLight(rad: number): number {
+  return Math.max(0, Math.min(1, (LN(rad) - LN(1)) / (LN(40) - LN(1))));
 }
 
 function lerp(a: number, b: number, t: number) {
@@ -161,6 +171,8 @@ export function scoreEdges(
   const isolation = new Float32Array(E);
   const openPlaces = new Float32Array(E);
   const lightingMapped = new Uint8Array(E);
+  const satelliteDark = new Uint8Array(E);
+  const openCountry = new Uint8Array(E);
   const effects = eventEffects(g, events, when.getTime());
   const incident = effects.incident;
 
@@ -213,6 +225,15 @@ export function scoreEdges(
       L = LIGHT_PRIOR[cls] ?? 0.3;
       if (flags & FLAG.TUNNEL) L = Math.min(L, 0.2);
       L = Math.min(0.9, L + Math.min(0.25, 0.05 * open)); // shop fronts and signs light the street
+      const rad = g.edgeNight ? g.edgeNight[e] : 255;
+      if (rad !== 255) {
+        // The satellite (~500 m squares) cannot see single lanes, but when it sees no light at
+        // all, the road cannot be well lit; in bright areas, roads for vehicles are usually lit.
+        const sat = radianceToLight(rad);
+        L = Math.min(L, 0.15 + 0.85 * sat);
+        if (cls <= 8) L = Math.max(L, 0.2 + 0.4 * sat);
+        if (rad < 1) satelliteDark[e] = 1;
+      }
     }
     if (effects.darkened[e]) {
       L = Math.min(L, 0.15);
@@ -247,6 +268,12 @@ export function scoreEdges(
       if (cls === 12) I += 0.3;
       if (flags & FLAG.UNPAVED) I += 0.2;
     }
+    const builtPct = g.edgeBuilt ? g.edgeBuilt[e] : 255;
+    if (builtPct !== 255 && builtPct < 10) {
+      // Open country (fields, ghats, forest): nobody around to help after dark.
+      openCountry[e] = 1;
+      I += mode === 'foot' ? 0.3 : 0.15;
+    }
     I = Math.min(1, I * lerp(0.5, 1, dark));
     isolation[e] = I;
 
@@ -254,7 +281,7 @@ export function scoreEdges(
     safety[e] = Math.max(0, Math.min(1, base - 0.6 * incident[e]));
   }
 
-  return { hourOfWeek: how, darkness: dark, mode, seconds, safety, lighting, activity, help, transit, isolation, incident, openPlaces, lightingMapped };
+  return { hourOfWeek: how, darkness: dark, mode, seconds, safety, lighting, activity, help, transit, isolation, incident, openPlaces, lightingMapped, satelliteDark, openCountry };
 }
 
 /** Routing cost of an edge: travel time made heavier the less safe it is. */
