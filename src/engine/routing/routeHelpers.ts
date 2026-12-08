@@ -224,12 +224,12 @@ export function createSemanticSegments(
 /**
  * Calculates geographic bearing in degrees between two coordinates
  */
-function calculateBearing(p1: [number, number], p2: [number, number]): number {
+export function calculateBearing(p1: [number, number], p2: [number, number]): number {
   const dLng = (p2[1] - p1[1]) * Math.PI / 180;
   const lat1 = p1[0] * Math.PI / 180;
   const lat2 = p2[0] * Math.PI / 180;
   const y = Math.sin(dLng) * Math.cos(lat2);
-  const x = Math.cos(lat1) * Math.sin(lat2) - Math.cos(lat1) * Math.sin(lat2) * Math.cos(dLng);
+  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
   return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
 }
 
@@ -589,49 +589,71 @@ export interface OsrmRouteResult {
  * Parses raw OSRM turn maneuvers into structured RouteManeuver objects
  */
 export function parseOsrmSteps(route: any): RouteManeuver[] {
-  if (!route.legs || route.legs.length === 0 || !Array.isArray(route.legs[0].steps)) {
+  if (!route.legs || !Array.isArray(route.legs) || route.legs.length === 0) {
     return [];
   }
-  const steps: any[] = route.legs[0].steps;
-  return steps.map((step, idx) => {
-    const loc = step.maneuver?.location;
-    const coords: [number, number] = loc ? [Number(loc[1].toFixed(5)), Number(loc[0].toFixed(5))] : [0, 0];
-    const mType = step.maneuver?.type || 'turn';
-    const modifier = step.maneuver?.modifier;
-    const roadName = step.name || 'Connecting Road';
 
-    let instruction = '';
-    if (mType === 'depart') {
-      instruction = `Head out on ${roadName}`;
-    } else if (mType === 'arrive') {
-      instruction = `Arrive at destination corridor`;
-    } else if (mType === 'turn' || mType === 'fork' || mType === 'end of road') {
-      const dir = modifier ? modifier.replace('_', ' ') : 'ahead';
-      instruction = `Turn ${dir} onto ${roadName}`;
-    } else if (mType === 'roundabout' || mType === 'rotary') {
-      instruction = `At the roundabout, take exit onto ${roadName}`;
-    } else if (mType === 'merge') {
-      instruction = `Merge onto ${roadName}`;
-    } else if (mType === 'on ramp' || mType === 'off ramp') {
-      instruction = `Take the ramp onto ${roadName}`;
-    } else {
-      instruction = `Continue onto ${roadName}`;
+  const maneuvers: RouteManeuver[] = [];
+  const totalLegs = route.legs.length;
+
+  for (let legIdx = 0; legIdx < totalLegs; legIdx++) {
+    const leg = route.legs[legIdx];
+    const steps: any[] = Array.isArray(leg?.steps) ? leg.steps : [];
+    const isFinalLeg = legIdx === totalLegs - 1;
+
+    for (const step of steps) {
+      const loc = step.maneuver?.location;
+      const coords: [number, number] = loc ? [Number(loc[1].toFixed(5)), Number(loc[0].toFixed(5))] : [0, 0];
+      const rawType = step.maneuver?.type || 'turn';
+      const modifier = step.maneuver?.modifier;
+      const roadName = step.name || 'Connecting Road';
+      const stepDist = Math.round(step.distance || 0);
+
+      // Suppress intermediate waypoint arrive/depart artifacts between legs
+      if (rawType === 'arrive' && !isFinalLeg) {
+        continue;
+      }
+      if (rawType === 'depart' && legIdx > 0 && stepDist === 0) {
+        continue;
+      }
+
+      const mType = rawType === 'depart' && legIdx > 0 ? 'continue' : rawType;
+
+      let instruction = '';
+      if (mType === 'depart') {
+        instruction = `Head out on ${roadName}`;
+      } else if (mType === 'arrive') {
+        instruction = `Arrive at destination corridor`;
+      } else if (mType === 'turn' || mType === 'fork' || mType === 'end of road') {
+        const dir = modifier ? modifier.replace('_', ' ') : 'ahead';
+        instruction = `Turn ${dir} onto ${roadName}`;
+      } else if (mType === 'roundabout' || mType === 'rotary') {
+        instruction = `At the roundabout, take exit onto ${roadName}`;
+      } else if (mType === 'merge') {
+        instruction = `Merge onto ${roadName}`;
+      } else if (mType === 'on ramp' || mType === 'off ramp') {
+        instruction = `Take the ramp onto ${roadName}`;
+      } else {
+        instruction = `Continue onto ${roadName}`;
+      }
+
+      maneuvers.push({
+        id: `osrm_m_${maneuvers.length}_${legIdx}`,
+        type: mType === 'depart' ? 'depart' : mType === 'arrive' ? 'arrive' : 'turn',
+        modifier: modifier as any,
+        instruction,
+        roadName,
+        coordinates: coords,
+        distanceMeters: stepDist,
+        durationSeconds: Math.round(step.duration || 0),
+        safetyScore: 90,
+        lightingLux: 45,
+        isRecommended: true
+      });
     }
+  }
 
-    return {
-      id: `osrm_m_${idx}_${Date.now()}`,
-      type: mType === 'depart' ? 'depart' : mType === 'arrive' ? 'arrive' : 'turn',
-      modifier: modifier as any,
-      instruction,
-      roadName,
-      coordinates: coords,
-      distanceMeters: Math.round(step.distance || 0),
-      durationSeconds: Math.round(step.duration || 0),
-      safetyScore: 90,
-      lightingLux: 45,
-      isRecommended: true
-    };
-  });
+  return maneuvers;
 }
 
 const OSRM_ROUTE_CACHE = new Map<string, { ts: number; data: OsrmRouteResult[] }>();
@@ -671,10 +693,12 @@ export async function fetchOsrmRoutes(
       : 'routed-car/route/v1/driving';
     const url1 = `https://routing.openstreetmap.de/${osmDeProfile}/${coordString}?overview=full&geometries=geojson&alternatives=${alternatives ? '3' : 'false'}&steps=true`;
 
-    const osrmProfile = mode === 'bike' ? 'driving' : mode;
-    const url2 = `https://router.project-osrm.org/route/v1/${osrmProfile}/${coordString}?overview=full&geometries=geojson&alternatives=${alternatives ? '3' : 'false'}&steps=true`;
+    // Public router.project-osrm.org serves driving only; never route foot or bike on driving.
+    // Foot and bike must use routing.openstreetmap.de only, failing over to labelled offline estimate if unavailable.
+    const url2 = `https://router.project-osrm.org/route/v1/driving/${coordString}?overview=full&geometries=geojson&alternatives=${alternatives ? '3' : 'false'}&steps=true`;
+    const candidateUrls = mode === 'driving' ? [url1, url2] : [url1];
 
-    for (const url of [url1, url2]) {
+    for (const url of candidateUrls) {
       try {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 4500);

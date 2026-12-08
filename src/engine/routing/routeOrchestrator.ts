@@ -24,15 +24,69 @@ export { parseOsrmSteps, fetchOsrmRoutes };
  * Real Turn Maneuvers: steps=true
  */
 
-const ORCHESTRATOR_CACHE = new Map<string, RouteCollection>();
+interface CachedOrchestratorEntry {
+  ts: number;
+  collection: RouteCollection;
+}
+
+const ORCHESTRATOR_CACHE = new Map<string, CachedOrchestratorEntry>();
 const MAX_ORCHESTRATOR_CACHE_SIZE = 30;
+const ORCHESTRATOR_CACHE_TTL_MS = 3 * 60 * 1000;
+
+function cloneRouteOption(route: RouteOption): RouteOption {
+  return {
+    ...route,
+    factors: route.factors ? { ...route.factors } : route.factors,
+    coordinates: route.coordinates.map(c => [c[0], c[1]] as [number, number]),
+    segments: route.segments.map(s => ({
+      ...s,
+      factors: s.factors ? { ...s.factors } : s.factors,
+      coordinates: s.coordinates.map(c => [c[0], c[1]] as [number, number]),
+      keySafetyNotes: [...s.keySafetyNotes]
+    })),
+    maneuvers: route.maneuvers ? route.maneuvers.map(m => ({ ...m, coordinates: [m.coordinates[0], m.coordinates[1]] as [number, number] })) : route.maneuvers,
+    reasons: [...route.reasons]
+  };
+}
+
+function cloneRouteCollection(c: RouteCollection): RouteCollection {
+  return {
+    safe: cloneRouteOption(c.safe),
+    swiftSafe: cloneRouteOption(c.swiftSafe),
+    fastest: cloneRouteOption(c.fastest),
+    balanced: cloneRouteOption(c.balanced),
+    transit: cloneRouteOption(c.transit),
+    divergenceAnalysis: c.divergenceAnalysis ? { ...c.divergenceAnalysis } : undefined
+  };
+}
+
+export function buildOrchestratorCacheKey(
+  origin: [number, number],
+  dest: [number, number],
+  profile: TravelProfile,
+  activeEvents: DynamicEvent[] = []
+): string {
+  const eventSig = activeEvents
+    .map(ev => {
+      const lat = Array.isArray(ev.coordinates) ? ev.coordinates[0]?.toFixed(4) : '0';
+      const lng = Array.isArray(ev.coordinates) ? ev.coordinates[1]?.toFixed(4) : '0';
+      return `${ev.id}:${ev.active ? 1 : 0}:${ev.severity}:${lat},${lng}`;
+    })
+    .sort()
+    .join('|');
+  return `${origin[0].toFixed(4)},${origin[1].toFixed(4)}->${dest[0].toFixed(4)},${dest[1].toFixed(4)}_${profile}_${eventSig}`;
+}
+
+export function clearOrchestratorCache(): void {
+  ORCHESTRATOR_CACHE.clear();
+}
 
 function cacheRouteCollection(key: string, collection: RouteCollection): void {
   if (ORCHESTRATOR_CACHE.size >= MAX_ORCHESTRATOR_CACHE_SIZE) {
     const oldestKey = ORCHESTRATOR_CACHE.keys().next().value;
     if (oldestKey) ORCHESTRATOR_CACHE.delete(oldestKey);
   }
-  ORCHESTRATOR_CACHE.set(key, collection);
+  ORCHESTRATOR_CACHE.set(key, { ts: Date.now(), collection: cloneRouteCollection(collection) });
 }
 
 /**
@@ -64,10 +118,15 @@ export async function getOrchestratedRoutes(
   if (directKm > 3000) {
     throw new Error(`Route rejected: straight-line distance (${Math.round(directKm)} km) exceeds maximum supported range of 3000 km.`);
   }
+  const directMeters = Math.max(50, Math.round(directKm * 1000));
 
-  const cacheKey = `${origin[0].toFixed(4)},${origin[1].toFixed(4)}->${dest[0].toFixed(4)},${dest[1].toFixed(4)}_${profile}_${activeEvents.length}`;
-  if (ORCHESTRATOR_CACHE.has(cacheKey)) {
-    return ORCHESTRATOR_CACHE.get(cacheKey)!;
+  const cacheKey = buildOrchestratorCacheKey(origin, dest, profile, activeEvents);
+  const cachedEntry = ORCHESTRATOR_CACHE.get(cacheKey);
+  if (cachedEntry) {
+    if (Date.now() - cachedEntry.ts < ORCHESTRATOR_CACHE_TTL_MS) {
+      return cloneRouteCollection(cachedEntry.collection);
+    }
+    ORCHESTRATOR_CACHE.delete(cacheKey);
   }
 
   const preferredMode = resolveOsrmMode(profile);
@@ -81,11 +140,11 @@ export async function getOrchestratedRoutes(
 
     const fastest: RouteOption = fastestRes.status === 'fulfilled'
       ? fastestRes.value
-      : calculateFastestRoute([origin, dest], 500, profile, activeEvents, undefined, undefined, 'offline_fallback', true);
+      : calculateFastestRoute([origin, dest], directMeters, profile, activeEvents, undefined, undefined, 'offline_fallback', true);
 
     const safe: RouteOption = safeRes.status === 'fulfilled'
       ? safeRes.value
-      : calculateSafestRoute([origin, dest], 550, profile, activeEvents, undefined, undefined, 'offline_fallback', true);
+      : calculateSafestRoute([origin, dest], directMeters, profile, activeEvents, undefined, undefined, 'offline_fallback', true);
 
     // Phase 2: Solve SwiftSafe and Transit with knowledge of baseline geometry
     const [swiftRes, transitRes] = await Promise.allSettled([
@@ -102,30 +161,49 @@ export async function getOrchestratedRoutes(
             profile,
             activeEvents,
             candidate.durationMinutes,
-            candidate.maneuvers
+            candidate.maneuvers,
+            candidate.source === 'mappls' ? 'mappls' : 'osrm',
+            false
           );
         }
-        const fallbackTransit = calculateTransitRoute(safe.coordinates, safe.distanceMeters, profile, activeEvents);
-        if (safe.isOfflineSynthetic) {
-          fallbackTransit.isOfflineSynthetic = true;
-          fallbackTransit.engineSource = 'offline_fallback';
-          fallbackTransit.tagline = 'Offline straight-line estimate only — NOT road-aligned.';
-        }
-        return fallbackTransit;
+        return calculateTransitRoute(
+          safe.coordinates,
+          safe.distanceMeters,
+          profile,
+          activeEvents,
+          safe.isOfflineSynthetic ? undefined : safe.durationMinutes,
+          safe.isOfflineSynthetic ? undefined : safe.maneuvers,
+          safe.isOfflineSynthetic ? 'offline_fallback' : (safe.engineSource || 'osrm'),
+          Boolean(safe.isOfflineSynthetic)
+        );
       })()
     ]);
 
     const swiftSafe: RouteOption = swiftRes.status === 'fulfilled'
       ? swiftRes.value
-      : calculateSwiftSafeRoute(safe.coordinates, safe.distanceMeters, profile, activeEvents, undefined, undefined, 'offline_fallback', true);
+      : calculateSwiftSafeRoute(
+          safe.isOfflineSynthetic ? [origin, dest] : safe.coordinates,
+          safe.isOfflineSynthetic ? directMeters : safe.distanceMeters,
+          profile,
+          activeEvents,
+          undefined,
+          undefined,
+          'offline_fallback',
+          true
+        );
 
     const transit: RouteOption = transitRes.status === 'fulfilled'
       ? transitRes.value
-      : {
-          ...calculateTransitRoute(safe.coordinates, safe.distanceMeters, profile, activeEvents),
-          isOfflineSynthetic: true,
-          engineSource: 'offline_fallback'
-        };
+      : calculateTransitRoute(
+          [origin, dest],
+          directMeters,
+          profile,
+          activeEvents,
+          undefined,
+          undefined,
+          'offline_fallback',
+          true
+        );
 
     // Phase 3: Topological Divergence & Identical Route Analysis (ONLY on real road-snapped geometry)
     const hasSyntheticGeometry = Boolean(safe.isOfflineSynthetic || fastest.isOfflineSynthetic);
@@ -185,14 +263,14 @@ export async function getOrchestratedRoutes(
     if (!hasSyntheticGeometry) {
       cacheRouteCollection(cacheKey, collection);
     }
-    return collection;
+    return cloneRouteCollection(collection);
   } catch (err) {
     // Phase 4: Offline fallback — explicitly flagged as synthetic, never emit fake divergence/identical claims
     const fallback = calculatePuneRoutes(0.8, activeEvents, origin, dest, profile);
 
     const safeFallback = calculateSafestRoute(
       fallback.safe.coordinates,
-      fallback.safe.distanceMeters,
+      Math.max(directMeters, fallback.safe.distanceMeters || 0),
       profile,
       activeEvents,
       undefined,
@@ -203,7 +281,7 @@ export async function getOrchestratedRoutes(
 
     const swiftSafeFallback = calculateSwiftSafeRoute(
       fallback.balanced.coordinates,
-      fallback.balanced.distanceMeters,
+      Math.max(directMeters, fallback.balanced.distanceMeters || 0),
       profile,
       activeEvents,
       undefined,
@@ -214,7 +292,7 @@ export async function getOrchestratedRoutes(
 
     const fastestFallback = calculateFastestRoute(
       fallback.fastest.coordinates,
-      fallback.fastest.distanceMeters,
+      Math.max(directMeters, fallback.fastest.distanceMeters || 0),
       profile,
       activeEvents,
       undefined,
@@ -223,12 +301,16 @@ export async function getOrchestratedRoutes(
       true
     );
 
-    const transitFallback: RouteOption = {
-      ...calculateTransitRoute(fallback.balanced.coordinates, fallback.balanced.distanceMeters, profile, activeEvents),
-      isOfflineSynthetic: true,
-      engineSource: 'offline_fallback',
-      tagline: 'Offline straight-line estimate only — live road routing unavailable.'
-    };
+    const transitFallback = calculateTransitRoute(
+      fallback.balanced.coordinates,
+      Math.max(directMeters, fallback.balanced.distanceMeters || 0),
+      profile,
+      activeEvents,
+      undefined,
+      undefined,
+      'offline_fallback',
+      true
+    );
 
     return {
       safe: safeFallback,

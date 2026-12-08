@@ -1,6 +1,11 @@
 import { RouteOption, FactorBreakdown, DynamicEvent, TravelProfile, RouteManeuver } from '../../types/routing';
 import { calculateModeDurationMinutes } from '../graphRouter';
-import { getMinDistanceToHavens, calculateHazardPenalty, createSemanticSegments, generateRouteManeuvers } from './routeHelpers';
+import {
+  getMinDistanceToHavens,
+  evaluateCorridorFactors,
+  createSemanticSegments,
+  generateRouteManeuvers
+} from './routeHelpers';
 
 export function calculateTransitRoute(
   coords: [number, number][],
@@ -8,19 +13,12 @@ export function calculateTransitRoute(
   profile: TravelProfile = 'pedestrian',
   activeEvents: DynamicEvent[] = [],
   providedDurationMinutes?: number,
-  providedManeuvers?: RouteManeuver[]
+  providedManeuvers?: RouteManeuver[],
+  engineSource: 'mappls' | 'osrm' | 'nasa_blended' | 'offline_fallback' = 'osrm',
+  isOfflineSynthetic: boolean = false
 ): RouteOption {
   const minHavenDist = getMinDistanceToHavens(coords);
-  const hazardPenalty = calculateHazardPenalty(coords, activeEvents);
-
-  const factors: FactorBreakdown = {
-    lighting: 0.76,
-    activity: 0.88,
-    transit: 0.94,
-    emergency: minHavenDist <= 400 ? 0.85 : 0.72,
-    incidentPenalty: hazardPenalty * 0.7,
-    compositeScore: Math.max(30, Math.round(79 - hazardPenalty * 70))
-  };
+  const factors: FactorBreakdown = evaluateCorridorFactors(coords, activeEvents, providedManeuvers);
 
   const durationMinutes = (providedDurationMinutes && providedDurationMinutes > 0)
     ? providedDurationMinutes
@@ -28,28 +26,43 @@ export function calculateTransitRoute(
 
   const maneuvers = (providedManeuvers && providedManeuvers.length > 0)
     ? providedManeuvers
-    : generateRouteManeuvers(coords, 'BRTS Public Transit Boulevard');
+    : generateRouteManeuvers(coords, 'Transit-Corridor Road Proxy');
 
   return {
     id: 'route_transit',
-    name: 'Route 4 · 🚌 Transit & High-Footfall Corridor',
-    tagline: 'Balanced travel time along illuminated transit lines, BRTS stops, and regular footfall hubs',
+    name: isOfflineSynthetic
+      ? 'Route 4 · Transit Proxy (Offline Estimate)'
+      : 'Route 4 · 🚌 Transit-Corridor Road Proxy',
+    tagline: isOfflineSynthetic
+      ? 'Road-corridor proxy (offline straight-line estimate only — not real public transit).'
+      : 'Road-corridor proxy along transit streets (not a real public-transit route or schedule)',
     routeType: 'transit',
     travelProfile: profile,
     distanceMeters,
     durationMinutes,
-    safetyScore: factors.compositeScore,
+    safetyScore: isOfflineSynthetic ? 0 : factors.compositeScore,
     betaUsed: 0.4,
     factors,
     coordinates: coords,
-    segments: createSemanticSegments('transit', 'Transit Corridor & Metro Strip', coords, distanceMeters, factors, 'primary'),
+    segments: createSemanticSegments(
+      'transit',
+      isOfflineSynthetic ? 'Offline Estimate' : 'Transit-Corridor Road Proxy',
+      coords,
+      distanceMeters,
+      factors,
+      'primary'
+    ),
     maneuvers,
-    isRecommendedNightRoute: false,
+    isRecommendedNightRoute: !isOfflineSynthetic && factors.compositeScore >= 65,
+    engineSource,
+    isOfflineSynthetic,
+    warningNotice: isOfflineSynthetic
+      ? 'OFFLINE ESTIMATE: Straight-line road-corridor proxy only — not real public transit.'
+      : 'Road-corridor proxy only: routed on road geometry near transit hubs, not live bus/metro schedules.',
     reasons: [
-      'Follows major illuminated public transit corridors with continuous active bus stops and metro stations.',
-      'High natural crowd surveillance: consistent pedestrian presence throughout evening hours.',
-      `Proximity to transit kiosks and safe shelter zones (~${Math.round(minHavenDist)}m).`,
-      'Excellent choice for commuters traveling via or alongside public transit lines.'
+      'Road-corridor proxy routed near bus/metro corridors (not an official public transit itinerary).',
+      `Evaluated dynamically from corridor geometry (${Math.round(minHavenDist)}m nearest refuge).`,
+      'Actual bus/metro availability and schedules are not fetched.'
     ]
   };
 }

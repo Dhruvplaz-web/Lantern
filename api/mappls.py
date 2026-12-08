@@ -326,25 +326,39 @@ def _validate_locations_param(locations: str) -> str:
 
 def _parse_mappls_steps(route: Dict[str, Any]) -> List[Dict[str, Any]]:
     legs = route.get("legs") or []
-    if not legs or not isinstance(legs[0].get("steps"), list):
+    if not legs:
         return []
     maneuvers: List[Dict[str, Any]] = []
-    for idx, step in enumerate(legs[0]["steps"]):
-        man = step.get("maneuver") or {}
-        loc = man.get("location")
-        coords = [round(float(loc[1]), 5), round(float(loc[0]), 5)] if (isinstance(loc, list) and len(loc) >= 2) else [0.0, 0.0]
-        road_name = (step.get("name") or "").strip() or "Unnamed Road"
-        m_type = man.get("type") or "turn"
-        maneuvers.append({
-            "id": f"mappls_step_{idx}",
-            "type": "depart" if m_type == "depart" else "arrive" if m_type == "arrive" else "turn",
-            "modifier": man.get("modifier"),
-            "instruction": man.get("instruction") or f"Proceed onto {road_name}",
-            "roadName": road_name,
-            "coordinates": coords,
-            "distanceMeters": round(float(step.get("distance") or 0)),
-            "durationSeconds": round(float(step.get("duration") or 0)),
-        })
+    total_legs = len(legs)
+    for leg_idx, leg in enumerate(legs):
+        steps = leg.get("steps") if isinstance(leg, dict) else None
+        if not isinstance(steps, list):
+            continue
+        is_final_leg = leg_idx == total_legs - 1
+        for step in steps:
+            man = step.get("maneuver") or {}
+            loc = man.get("location")
+            coords = [round(float(loc[1]), 5), round(float(loc[0]), 5)] if (isinstance(loc, list) and len(loc) >= 2) else [0.0, 0.0]
+            road_name = (step.get("name") or "").strip() or "Unnamed Road"
+            raw_type = man.get("type") or "turn"
+            dist_m = round(float(step.get("distance") or 0))
+
+            if raw_type == "arrive" and not is_final_leg:
+                continue
+            if raw_type == "depart" and leg_idx > 0 and dist_m == 0:
+                continue
+
+            m_type = "continue" if (raw_type == "depart" and leg_idx > 0) else raw_type
+            maneuvers.append({
+                "id": f"mappls_step_{len(maneuvers)}",
+                "type": "depart" if m_type == "depart" else "arrive" if m_type == "arrive" else "turn",
+                "modifier": man.get("modifier"),
+                "instruction": man.get("instruction") or f"Proceed onto {road_name}",
+                "roadName": road_name,
+                "coordinates": coords,
+                "distanceMeters": dist_m,
+                "durationSeconds": round(float(step.get("duration") or 0)),
+            })
     return maneuvers
 
 
