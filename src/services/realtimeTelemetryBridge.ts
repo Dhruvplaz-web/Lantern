@@ -11,7 +11,7 @@ export interface LiveTelemetryPacket {
   commuterName: string;
   coordinates: [number, number];
   speedKmh: number;
-  batteryPercent: number;
+  batteryPercent?: number; // only a real reading; omitted when unknown
   crossTrackMeters: number;
   isDeviated: boolean;
   isStationary: boolean;

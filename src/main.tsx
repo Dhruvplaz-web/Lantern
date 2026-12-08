@@ -2,7 +2,9 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import { AuthProvider } from './context/AuthContext';
+import 'leaflet/dist/leaflet.css';
 import './index.css';
+import { registerServiceWorker } from './services/offline';
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
@@ -16,3 +18,5 @@ ReactDOM.createRoot(rootElement).render(
     </AuthProvider>
   </React.StrictMode>
 );
+
+registerServiceWorker();

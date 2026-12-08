@@ -153,6 +153,27 @@ class TestLiveShareE2E(unittest.TestCase):
             self.assertEqual(errors, [])
             browser.close()
 
+    def test_sos_opens_with_call_and_text_actions(self):
+        """Regression: the SOS screen crashed (React hook after an early return)."""
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            for viewport, label in (({"width": 412, "height": 900}, "Instant Emergency SOS"), ({"width": 1440, "height": 900}, "Instant 1-Tap Emergency SOS")):
+                ctx = browser.new_context(viewport=viewport, geolocation={"latitude": 18.52, "longitude": 73.85, "accuracy": 20}, permissions=["geolocation"])
+                pg = ctx.new_page()
+                errors = []
+                pg.on("pageerror", lambda e: errors.append(str(e)))
+                pg.on("console", lambda m: errors.append(m.text) if m.type == "error" and "React" in m.text else None)
+                pg.route("**/*", self._local_only)
+                pg.goto(BASE + "/", wait_until="domcontentloaded")
+                pg.get_by_label(label, exact=True).click(timeout=20000)
+                pg.wait_for_selector("[data-testid='sos-quick-actions']", timeout=10000)
+                self.assertIn("Call 112", pg.locator("[data-testid='sos-quick-actions']").inner_text())
+                body = pg.locator("body").inner_text()
+                self.assertNotIn("Broadcast will still alert", body)
+                self.assertEqual(errors, [])
+                ctx.close()
+            browser.close()
+
 
 if __name__ == "__main__":
     unittest.main()

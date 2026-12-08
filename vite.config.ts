@@ -2,6 +2,8 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import fs from 'node:fs';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
 
 const realRoot = fs.realpathSync(process.cwd());
 
@@ -26,10 +28,55 @@ function siteUrlPlugin(siteUrlRaw: string | undefined): Plugin {
   };
 }
 
+/**
+ * Production build only:
+ *  - sw.js: offline support. Precaches the app shell (every built file + key public files) so
+ *    Lantern opens with no signal; see public/sw-template.js for the caching rules.
+ *  - robots.txt and sitemap.xml for the configured site URL (none are published for a domain
+ *    the project does not own).
+ */
+function offlinePlugin(siteUrlRaw: string | undefined): Plugin {
+  const site = (siteUrlRaw || '').trim().replace(/\/+$/, '');
+  const valid = /^https:\/\//i.test(site);
+  return {
+    name: 'lantern-offline',
+    apply: 'build',
+    generateBundle(_opts, bundle) {
+      const built = Object.keys(bundle).filter(f => !f.endsWith('.map') && !f.endsWith('.html'));
+      const publicFiles = ['/', '/index.html', '/manifest.webmanifest', '/favicon.svg', '/icon-192.png', '/icon-512.png', '/logo-icon.jpg'];
+      const precache = [...publicFiles, ...built.map(f => `/${f}`)];
+      const version = createHash('sha256').update(precache.join('|')).digest('hex').slice(0, 12);
+      const template = fs.readFileSync(path.join(realRoot, 'sw-template.js'), 'utf-8');
+      this.emitFile({
+        type: 'asset',
+        fileName: 'sw.js',
+        source: template.replace('__PRECACHE__', JSON.stringify(precache)).replace('__VERSION__', version),
+      });
+      this.emitFile({
+        type: 'asset',
+        fileName: 'robots.txt',
+        source: `User-agent: *\nAllow: /\nDisallow: /api/\n${valid ? `Sitemap: ${site}/sitemap.xml\n` : ''}`,
+      });
+      if (valid) {
+        const today = new Date().toISOString().slice(0, 10);
+        this.emitFile({
+          type: 'asset',
+          fileName: 'sitemap.xml',
+          source: `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${site}/</loc><lastmod>${today}</lastmod></url>\n</urlset>\n`,
+        });
+      }
+    },
+  };
+}
+
 // https://vitejs.dev/config/
 export default defineConfig(({ command, mode }) => ({
   ...(command === 'build' ? { root: realRoot } : {}),
-  plugins: [react(), siteUrlPlugin(loadEnv(mode, process.cwd(), 'VITE_').VITE_SITE_URL)],
+  plugins: [
+    react(),
+    siteUrlPlugin(loadEnv(mode, process.cwd(), 'VITE_').VITE_SITE_URL),
+    offlinePlugin(loadEnv(mode, process.cwd(), 'VITE_').VITE_SITE_URL),
+  ],
   server: {
     port: 5173,
     host: true,

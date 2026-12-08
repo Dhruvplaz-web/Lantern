@@ -78,6 +78,7 @@ import { EmergencyAssistCard } from './components/Emergency/EmergencyAssistCard'
 import { FakeCallModal } from './components/Emergency/FakeCallModal';
 import { LocationShareModal } from './components/Emergency/LocationShareModal';
 import { SafeArrivalBar } from './components/Emergency/SafeArrivalBar';
+import { OfflineBanner } from './components/Common/OfflineBanner';
 import { TripFeedbackModal } from './components/Commuter/TripFeedbackModal';
 import { StreetViewData } from './components/Map/StreetViewModal';
 import { getStreetViewDataForSegment } from './data/streetViewData';
@@ -835,7 +836,6 @@ export const App: React.FC = () => {
       commuterName: user?.displayName || 'Citizen Commuter',
       coordinates: telemetry.currentPosition,
       speedKmh: telemetry.speedKmh,
-      batteryPercent: 88,
       crossTrackMeters: telemetry.crossTrackDistanceMeters,
       isDeviated: telemetry.isDeviated,
       isStationary: telemetry.isStationary,
@@ -1040,6 +1040,7 @@ export const App: React.FC = () => {
 
   return (
     <div className="app-container">
+      <OfflineBanner />
       <Header
         currentRole={userRole}
         onSelectRole={setUserRole}

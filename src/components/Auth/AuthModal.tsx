@@ -190,7 +190,7 @@ export const AuthModal: React.FC = () => {
           {/* Brand Logo & Security Assurance Badge */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '12px' }}>
             <img
-              src="/logo.png"
+              src="/logo-icon.jpg"
               alt="Lantern Official Logo"
               style={{
                 width: '42px',

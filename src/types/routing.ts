@@ -262,7 +262,7 @@ export interface MunicipalTicket {
 
 export interface GuardianSession {
   studentName: string;
-  batteryPercent: number;
+  batteryPercent?: number; // only a real reading; omitted when unknown
   signalStrength: '5G Excellent' | '4G Good' | 'Low Coverage';
   lastPingTime: string;
   activeRouteName: string;

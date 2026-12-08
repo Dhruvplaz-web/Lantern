@@ -2,10 +2,13 @@
  * Lantern - Emergency SOS Cockpit Modal
  * 
  * Life-safety emergency cockpit designed for immediate high-stress activation:
- * - 1-Tap National Emergency (112) & Damini Squad (1091) Dialing
- * - Web Audio Acoustic Deterrent Siren & Visual Strobe
- * - Automated Telematics Dispatch to 3 Trusted Guardians
- * - Nearest Verified Pune Police Stations with landline contacts
+ * - 1-tap call to 112 and the women helpline 1091
+ * - Text all guardians by SMS from the phone's own messaging app (works with no internet)
+ * - SOS on an active live share (guardian page turns red), when online
+ * - Siren and screen/torch strobe
+ * - Nearest police stations from map data (call 112; landline numbers are not shown unless they
+ *   come from OpenStreetMap)
+ * Lantern never alerts police or anyone else automatically, and says so.
  */
 
 import React, { useState, useEffect } from 'react';
@@ -16,6 +19,9 @@ import { realtimeTelemetry } from '../../services/realtimeTelemetryBridge';
 import { initiateDirectCall, sanitizePhoneNumber, dispatchInstantWhatsApp } from '../../services/directActionService';
 import { getKnownSafeHavensSync } from '../../services/liveShelterService';
 import { PUNE_CATEGORIZED_POIS, PunePoi } from '../../data/punePois';
+import { locationShareService } from '../../services/locationShareService';
+import { buildSmsHref, sosMessage } from '../../utils/sms';
+import { useOnline } from '../../services/offline';
 import {
   X,
   PhoneCall,
@@ -62,6 +68,18 @@ export const EmergencySosModal: React.FC<Props> = ({
   const [duressState, setDuressState] = useState<'idle' | 'triggered'>('idle');
   const [freshGps, setFreshGps] = useState<{ coords: [number, number]; accuracyMeters: number; timestamp: number } | null>(null);
   const [gpsStatus, setGpsStatus] = useState<'checking' | 'ready' | 'unavailable'>('checking');
+  const [battery, setBattery] = useState<number | null>(null);
+  // All hooks must run before the early return below (a hook after it crashed SOS: React #310).
+  const [sosCallBanner, setSosCallBanner] = useState<string | null>(null);
+  const [dispatchResult, setDispatchResult] = useState<'delivered' | 'not_delivered' | null>(null);
+  const online = useOnline();
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setDispatchResult(null);
+    setSosDispatched(false);
+    (navigator as any).getBattery?.().then((b: any) => setBattery(Math.round(b.level * 100))).catch(() => setBattery(null));
+  }, [isOpen]);
 
   // Subscribe to strobe 8Hz pulses for real-time visual feedback
   useEffect(() => {
@@ -189,7 +207,7 @@ export const EmergencySosModal: React.FC<Props> = ({
       commuterName: user?.displayName || 'Citizen Commuter',
       coordinates: sosCoords,
       speedKmh: 0,
-      batteryPercent: 82,
+      batteryPercent: battery ?? undefined,
       crossTrackMeters: crossTrackDistanceMeters,
       isDeviated: crossTrackDistanceMeters > 50,
       isStationary: true,
@@ -200,6 +218,7 @@ export const EmergencySosModal: React.FC<Props> = ({
       timestamp: Date.now()
     });
     setSosDispatched(true);
+    setDispatchResult(pub.delivered ? 'delivered' : 'not_delivered');
     return pub;
   };
 
@@ -253,7 +272,8 @@ export const EmergencySosModal: React.FC<Props> = ({
       name: p.name,
       coordinates: p.coordinates,
       openHours: p.openHours,
-      phone: p.phone || '112'
+      // Bundled directory numbers are not verified: call 112 instead.
+      phone: '112'
     }))
   ];
 
@@ -294,7 +314,6 @@ export const EmergencySosModal: React.FC<Props> = ({
   const cleanPrimaryPhone = primaryGuardian ? sanitizePhoneNumber(primaryGuardian.phone) : '112';
   const primaryGuardianTelUrl = `tel:${cleanPrimaryPhone}`;
 
-  const [sosCallBanner, setSosCallBanner] = useState<string | null>(null);
 
   const handleDirectDial = (phone: string, label: string) => {
     const res = initiateDirectCall(phone, label);
@@ -312,6 +331,21 @@ export const EmergencySosModal: React.FC<Props> = ({
     `Route: ${activeRouteName}\n` +
     `${sosLocationLine}\n` +
     `Immediate assistance needed!`;
+
+  // Location for the SMS: fresh GPS, else the last position from live sharing / the map.
+  const shareSession = locationShareService.getSession();
+  const smsPosition: [number, number] | null = freshGps?.coords ?? shareSession.coordinates ?? (currentPosition && (currentPosition[0] !== 0 || currentPosition[1] !== 0) ? currentPosition : null);
+  const smsText = sosMessage({
+    name: user?.displayName?.split(' ')[0],
+    position: smsPosition,
+    accuracyM: freshGps?.accuracyMeters ?? shareSession.accuracyMeters,
+    positionTime: freshGps?.timestamp ?? (shareSession.lastUpdatedAt || null),
+    isLastKnown: !freshGps,
+    battery,
+    trackingUrl: shareSession.isActive ? shareSession.shareUrl : null,
+  });
+  const guardianNumbers = guardians.map(g => sanitizePhoneNumber(g.phone)).filter(Boolean);
+  const smsAllHref = buildSmsHref(guardianNumbers, smsText);
 
   const handleWhatsAppSos = (phone?: string) => {
     dispatchInstantWhatsApp(phone, sosDistressText);
@@ -444,6 +478,26 @@ export const EmergencySosModal: React.FC<Props> = ({
 
           {/* Scrollable Body */}
           <div style={{ padding: '20px 24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            {/* Works with no internet: SMS from the phone's own app, and a normal call to 112. */}
+            <div data-testid="sos-quick-actions" style={{ display: 'grid', gridTemplateColumns: guardianNumbers.length ? '1fr 1fr' : '1fr', gap: '10px' }}>
+              <a href="tel:112" className="btn-civic btn-danger-crimson" style={{ padding: '14px', justifyContent: 'center', fontSize: '15px', fontWeight: 800, textDecoration: 'none' }}>
+                <PhoneCall size={16} /> Call 112
+              </a>
+              {guardianNumbers.length > 0 && (
+                <a href={smsAllHref} data-testid="sos-sms-all" className="btn-civic" style={{ padding: '14px', justifyContent: 'center', fontSize: '15px', fontWeight: 800, textDecoration: 'none', backgroundColor: 'rgba(59,130,246,0.2)', color: '#bfdbfe' }}>
+                  <MessageSquare size={16} /> Text {guardianNumbers.length === 1 ? 'my guardian' : `all ${guardianNumbers.length} guardians`}
+                </a>
+              )}
+            </div>
+            <div data-testid="sos-connection" style={{ fontSize: '11px', color: online ? 'var(--text-muted)' : '#fde68a', lineHeight: 1.45 }}>
+              {online
+                ? 'The text opens your messaging app with your location filled in: tap Send. It works even without internet.'
+                : guardianNumbers.length > 0
+                  ? 'No internet: use "Call 112" or the text message. SMS works with mobile signal alone.'
+                  : 'No internet: use "Call 112". Calls work with mobile signal alone.'}
+              {!smsPosition && ' Your location is not available yet, so the text says so.'}
+              {guardianNumbers.length === 0 && ' Add guardians in your profile so you can text them in one tap.'}
+            </div>
             {/* Honest Manual-Action Banner */}
             <div role="alert" style={{
               backgroundColor: 'rgba(239, 68, 68, 0.16)',
@@ -816,12 +870,7 @@ export const EmergencySosModal: React.FC<Props> = ({
                 <div style={{ fontSize: '12px', fontWeight: 800, color: 'var(--safe-emerald, #10b981)' }}>
                   TRUSTED GUARDIANS ({guardians.length})
                 </div>
-                {sosDispatched && (
-                  <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--accent-amber, #f59e0b)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    <CheckCircle2 size={13} />
-                    <span>Automatic SMS not available — use Call/WhatsApp</span>
-                  </span>
-                )}
+
               </div>
 
               {guardians.length > 0 ? (
@@ -909,7 +958,7 @@ export const EmergencySosModal: React.FC<Props> = ({
                 </div>
               ) : (
                 <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                  No guardians linked yet. Broadcast will still alert Emergency Police Control (112).
+                  No guardians saved yet. Lantern does not contact police or anyone else automatically: call 112.
                 </div>
               )}
 
@@ -933,15 +982,20 @@ export const EmergencySosModal: React.FC<Props> = ({
                   gap: '8px'
                 }}
               >
-                {sosDispatched ? (
+                {dispatchResult === 'delivered' ? (
                   <>
                     <CheckCircle2 size={14} />
-                    <span>Alert NOT sent automatically — Call 112 or tap WhatsApp above</span>
+                    <span data-testid="sos-live-delivered">SOS shown on your guardian&apos;s live tracking page</span>
+                  </>
+                ) : dispatchResult === 'not_delivered' ? (
+                  <>
+                    <CheckCircle2 size={14} />
+                    <span data-testid="sos-live-not-delivered">Not delivered (no live share or no internet). Use the text or call above.</span>
                   </>
                 ) : (
                   <>
                     <Send size={14} />
-                    <span>Attempt Guardian Alert</span>
+                    <span>Flag SOS on my live share</span>
                   </>
                 )}
               </button>
@@ -950,7 +1004,7 @@ export const EmergencySosModal: React.FC<Props> = ({
             {/* Nearest Police Stations Directory */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               <div style={{ fontSize: '11px', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                Nearest Verified Police Stations &amp; 112 Dispatch
+                Nearest police stations (from map data) · call 112
               </div>
 
               {policeStations.map((station) => (
