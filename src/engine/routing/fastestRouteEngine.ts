@@ -81,14 +81,14 @@ export function calculateFastestRoute(
 
   const maneuvers = (providedManeuvers && providedManeuvers.length > 0)
     ? providedManeuvers
-    : generateRouteManeuvers(coords, 'Interior Service Connector');
+    : generateRouteManeuvers(coords, 'Road');
 
   return {
     id: 'route_fastest',
-    name: isOfflineSynthetic ? 'Route 3 · Offline Direct Line' : 'Route 3 · ⏱️ Direct Cut (Fastest)',
+    name: isOfflineSynthetic ? 'Route 3 · Offline Direct Line' : 'Route 3 · ⏱️ Fastest',
     tagline: isOfflineSynthetic
       ? 'Offline straight-line estimate only — live road routing unavailable.'
-      : 'Shortest travel time, may use lower-visibility local streets',
+      : 'Shortest travel time from the routing provider; not optimised for safety factors',
     routeType: 'fastest',
     travelProfile: profile,
     distanceMeters,
@@ -97,17 +97,15 @@ export function calculateFastestRoute(
     betaUsed: 0.0,
     factors,
     coordinates: coords,
-    segments: createSemanticSegments('fastest', isOfflineSynthetic ? 'Offline Estimate' : 'Direct Cut-Through', coords, distanceMeters, factors, 'residential'),
+    segments: createSemanticSegments('fastest', isOfflineSynthetic ? 'Offline Estimate' : 'Fastest Route', coords, distanceMeters, factors, 'residential'),
     maneuvers,
     isRecommendedNightRoute: false,
     engineSource,
     isOfflineSynthetic,
-    warningNotice: 'Caution: Reduced nighttime illumination and sparse emergency shelter coverage along interior cuts.',
+    warningNotice: isOfflineSynthetic ? 'OFFLINE APPROXIMATE LINE: Not snapped to real roads. Do not follow blindly.' : undefined,
     reasons: [
-      'Minimizes overall travel distance and travel duration.',
-      'Warning: Traverses stretches with lower illumination and sparse 24/7 commercial footfall.',
-      `Emergency shelter distance is higher (~${Math.round(minHavenDist)}m average).`,
-      'Recommended when traveling in groups or during daylight hours.'
+      'Minimizes travel time; safety factors are scored but not used to choose this route.',
+      Number.isFinite(minHavenDist) && minHavenDist < 5000 ? `Nearest indexed safe haven (police/hospital/shelter) is about ${Math.round(minHavenDist)} m from this route.` : 'No indexed safe haven (police/hospital/shelter) found near this route; haven data may be incomplete here.'
     ]
   };
 }

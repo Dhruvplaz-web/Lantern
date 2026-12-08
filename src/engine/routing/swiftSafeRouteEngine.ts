@@ -133,10 +133,10 @@ export function calculateSwiftSafeRoute(
 
   return {
     id: 'route_balanced',
-    name: isOfflineSynthetic ? 'Route 2 · Offline Approximate Path' : 'Route 2 · ⚡ Swift & Safe (Everyday Favorite)',
+    name: isOfflineSynthetic ? 'Route 2 · Offline Approximate Path' : 'Route 2 · ⚡ Balanced (Time & Safety)',
     tagline: isOfflineSynthetic
       ? 'Offline straight-line estimate only — live road routing unavailable.'
-      : 'Balanced arterial alternative avoiding unlit interior cut-throughs',
+      : 'Trades a little travel time for a better safety-factor estimate',
     routeType: 'balanced',
     travelProfile: profile,
     distanceMeters,
@@ -152,10 +152,9 @@ export function calculateSwiftSafeRoute(
     engineSource,
     isOfflineSynthetic,
     reasons: [
-      'Smart commuter compromise: keeps travel time quick while avoiding all dark interior cut-throughs.',
-      'Follows well-paved secondary arterials with good visibility and steady vehicular traffic.',
-      `Maintains reliable ~${Math.round(minHavenDist)}m refuge access across the commute.`,
-      'Ideal for everyday evening commutes from office or college.'
+      'Weighs travel time against the same lighting, activity and hazard estimates used for the safety-weighted route.',
+      Number.isFinite(minHavenDist) && minHavenDist < 5000 ? `Nearest indexed safe haven (police/hospital/shelter) is about ${Math.round(minHavenDist)} m from this route.` : 'No indexed safe haven (police/hospital/shelter) found near this route; haven data may be incomplete here.',
+      'Traffic levels are not measured.'
     ]
   };
 }

@@ -129,14 +129,14 @@ export function calculateSafestRoute(
 
   const maneuvers = (providedManeuvers && providedManeuvers.length > 0)
     ? providedManeuvers
-    : generateRouteManeuvers(coords, 'Surakshit High-Mast Arterial');
+    : generateRouteManeuvers(coords, 'Road');
 
   return {
     id: 'route_safe',
-    name: isOfflineSynthetic ? 'Route 1 · Offline Approximate Path' : 'Route 1 · 🛡️ Surakshit Maximum Shield',
+    name: isOfflineSynthetic ? 'Route 1 · Offline Approximate Path' : 'Route 1 · 🛡️ Safety-Weighted Route',
     tagline: isOfflineSynthetic
       ? 'Offline straight-line estimate only — live road routing unavailable.'
-      : 'Road-snapped via illuminated arterials, commercial hubs, and verified Safe Havens',
+      : 'Chosen from real road alternatives by estimated lighting, activity, haven access and reported hazards',
     routeType: 'safe',
     travelProfile: profile,
     distanceMeters,
@@ -145,17 +145,17 @@ export function calculateSafestRoute(
     betaUsed: 0.85,
     factors,
     coordinates: coords,
-    segments: createSemanticSegments('safe', isOfflineSynthetic ? 'Offline Estimate' : 'Surakshit Shield Corridor', coords, distanceMeters, factors, 'primary'),
+    segments: createSemanticSegments('safe', isOfflineSynthetic ? 'Offline Estimate' : 'Safety-Weighted Route', coords, distanceMeters, factors, 'primary'),
     maneuvers,
     isRecommendedNightRoute: !isOfflineSynthetic,
     warningNotice: isOfflineSynthetic ? 'OFFLINE APPROXIMATE LINE: Not snapped to real roads. Do not follow blindly.' : undefined,
     engineSource,
     isOfflineSynthetic,
     reasons: [
-      'Strictly follows primary illuminated thoroughfares with verified high-mast lighting.',
-      `Maintains continuous ${Math.round(minHavenDist)}m proximity to 24/7 "Ask for Angela" Safe Havens.`,
-      'Filters out unmonitored interior cut-throughs, dark alleys, and unlit service roads.',
-      'Active natural surveillance: passes open fuel plazas, 24/7 pharmacies, and transit nodes.'
+      'Picked among the road alternatives returned by the routing provider using a weighted estimate of lighting, activity, haven access and reported hazards.',
+      Number.isFinite(minHavenDist) && minHavenDist < 5000 ? `Nearest indexed safe haven (police/hospital/shelter) is about ${Math.round(minHavenDist)} m from this route.` : 'No indexed safe haven (police/hospital/shelter) found near this route; haven data may be incomplete here.',
+      'Lighting is estimated from road type and limited city lighting data, not measured street-light status.',
+      'This is an estimate, not a guarantee of safety. In an emergency dial 112.'
     ]
   };
 }

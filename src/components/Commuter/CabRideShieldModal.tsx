@@ -137,48 +137,33 @@ export const CabRideShieldModal: React.FC<Props> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  // Fallback defaults for origin, destination, and active route
+  // Never invent a pickup, destination or route: a ride app opened with a made-up pickup point is
+  // worse than no ride link at all. Booking actions are blocked until real trip data exists.
+  const tripIncomplete = !origin || !destination;
   const currentOrigin: PuneLocation = origin || {
-    id: 'origin_default',
-    name: 'Current Location',
-    subtitle: '18.5204° N, 73.8567° E',
-    coordinates: [18.5204, 73.8567],
+    id: 'origin_unset',
+    name: 'Pickup not set',
+    subtitle: '',
+    coordinates: [0, 0],
     category: 'landmark'
   };
-
   const currentDestination: PuneLocation = destination || {
-    id: 'dest_default',
-    name: 'Selected Destination',
-    subtitle: '18.5204° N, 73.8402° E',
-    coordinates: [18.5204, 73.8402],
+    id: 'dest_unset',
+    name: 'Destination not set',
+    subtitle: '',
+    coordinates: [0, 0],
     category: 'landmark'
   };
-
-  const defaultRoute: RouteOption = activeRoute || {
-    id: 'route_safe',
-    name: 'High-Visibility Safe Corridor',
-    tagline: 'Continuous High Street Illumination',
-    routeType: 'safe',
-    distanceMeters: 13800,
-    durationMinutes: 27,
-    safetyScore: 88,
-    betaUsed: 0.8,
-    factors: {
-      lighting: 0.88,
-      activity: 0.82,
-      transit: 0.79,
-      emergency: 0.85,
-      incidentPenalty: 0.05,
-      compositeScore: 88
-    },
-    coordinates: [[18.6186, 73.7483], [18.5085, 73.8040]],
-    segments: [],
-    reasons: ['Continuous high-mast lighting', '24/7 active frontage']
+  const defaultRoute = {
+    id: activeRoute?.id || 'route_unset',
+    name: activeRoute?.name || 'No route selected',
+    safetyScore: activeRoute && !activeRoute.isOfflineSynthetic ? activeRoute.safetyScore : undefined
   };
 
   // Nearest safe havens calculation
   const nearestHavens = useMemo(() => {
-    const pos = telemetry?.currentPosition || currentOrigin.coordinates;
+    const pos = telemetry?.currentPosition || (origin ? origin.coordinates : null);
+    if (!pos) return [];
     const candidateHavens = getKnownSafeHavensSync(pos).filter(h => Boolean(h.coordinates) || typeof h.distanceMeters === 'number');
     return candidateHavens.slice(0, 3).map(haven => {
       const dist = haven.coordinates
@@ -199,6 +184,7 @@ export const CabRideShieldModal: React.FC<Props> = ({
 
   // Step 1: User clicks "Open Provider" -> Show Confirmation Dialog
   const handleInitiateRedirect = (providerId: RideProviderId) => {
+    if (tripIncomplete) return;
     const prov = providers.find(p => p.id === providerId) || providers[0];
     setSelectedProviderId(providerId);
     setRedirectedProvider(prov);
@@ -207,7 +193,7 @@ export const CabRideShieldModal: React.FC<Props> = ({
 
   // Step 2: User confirms leaving SurakshitPath to open provider
   const handleConfirmRedirect = () => {
-    if (!redirectedProvider) return;
+    if (!redirectedProvider || tripIncomplete) return;
 
     // Create or update ride session
     const session = rideShieldService.createSession(
@@ -257,6 +243,7 @@ export const CabRideShieldModal: React.FC<Props> = ({
   // Step 3: Start Ride Monitoring
   const handleStartRideMonitoring = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (tripIncomplete && !activeSession) return;
 
     let session = activeSession;
     if (!session) {
@@ -595,6 +582,23 @@ Live Guardian Companion: ${tripShareUrl}`;
         {/* Modal Scrollable Body */}
         <div style={{ padding: '20px', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '16px' }}>
 
+          {tripIncomplete && (
+            <div
+              role="alert"
+              data-testid="ride-trip-incomplete"
+              style={{
+                backgroundColor: 'rgba(245, 158, 11, 0.12)',
+                border: '1px solid rgba(245, 158, 11, 0.4)',
+                borderRadius: '10px',
+                padding: '10px 14px',
+                fontSize: '12px',
+                color: '#fde68a'
+              }}
+            >
+              Set both a pickup point and a destination first. Lantern will not open a ride app with a guessed pickup location.
+            </div>
+          )}
+
           {/* Demo Mode Alert Banner */}
           {demoRedirectMessage && (
             <div
@@ -703,15 +707,15 @@ Live Guardian Companion: ${tripShareUrl}`;
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', fontWeight: 800, color: 'var(--accent-amber)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                 <Sparkles size={13} />
-                <span>SURAKSHITPATH ROUTE CONTEXT</span>
+                <span>LANTERN ROUTE CONTEXT</span>
               </div>
               <div
                 style={{
                   display: 'flex',
                   alignItems: 'center',
                   gap: '4px',
-                  backgroundColor: defaultRoute.safetyScore >= 70 ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)',
-                  color: defaultRoute.safetyScore >= 70 ? 'var(--safe-emerald)' : 'var(--accent-amber)',
+                  backgroundColor: (defaultRoute.safetyScore ?? 0) >= 70 ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)',
+                  color: (defaultRoute.safetyScore ?? 0) >= 70 ? 'var(--safe-emerald)' : 'var(--accent-amber)',
                   padding: '3px 8px',
                   borderRadius: '6px',
                   fontSize: '11px',
@@ -719,7 +723,7 @@ Live Guardian Companion: ${tripShareUrl}`;
                 }}
               >
                 <ShieldCheck size={13} />
-                <span>Safety Index: {defaultRoute.safetyScore}/100</span>
+                <span>{defaultRoute.safetyScore !== undefined ? `Safety estimate: ${defaultRoute.safetyScore}/100` : 'No safety estimate'}</span>
               </div>
             </div>
 
@@ -752,7 +756,9 @@ Live Guardian Companion: ${tripShareUrl}`;
               }}
             >
               <span>Selected Corridor: <strong>{defaultRoute.name}</strong></span>
-              <span><strong>{(defaultRoute.distanceMeters / 1000).toFixed(1)} km</strong> · ~<strong>{defaultRoute.durationMinutes} min</strong></span>
+              {activeRoute && (
+                <span><strong>{(activeRoute.distanceMeters / 1000).toFixed(1)} km</strong> · ~<strong>{activeRoute.durationMinutes} min</strong></span>
+              )}
             </div>
           </div>
 
@@ -1116,7 +1122,7 @@ Live Guardian Companion: ${tripShareUrl}`;
                 {broadcastSent && (
                   <div style={{ fontSize: '11px', color: 'var(--safe-emerald)', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
                     <CheckCircle2 size={13} />
-                    <span>Live status broadcast dispatched to trusted emergency channel.</span>
+                    <span>Status shared with other Lantern tabs open on this device only. Guardians are not notified automatically; share your trip link with them.</span>
                   </div>
                 )}
               </div>

@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { RouteOption, AppLanguage } from '../../types/routing';
 import { getTranslation } from '../../services/localizationService';
-import { ShieldCheck, Bus, AlertTriangle, Building, Compass, Shield, Store, Sparkles, Car } from 'lucide-react';
+import { ShieldCheck, Bus, AlertTriangle, Building, Compass, Shield, Store, Sparkles, Car, Clock, Scale } from 'lucide-react';
 import { analyzeRouteShelters } from '../../services/corridorShelterEngine';
 import { getKnownSafeHavensSync } from '../../services/liveShelterService';
 import { MapplsStatusResponse } from '../../services/mapplsRoutingService';
@@ -53,35 +53,43 @@ export const RouteComparisonCard: React.FC<Props> = ({
     return 'var(--danger-crimson)';
   };
 
+  const pick = (en: string, hi: string, mr: string) => (currentLanguage === 'mr' ? mr : currentLanguage === 'hi' ? hi : en);
+
+  // Badges describe how each route was CHOSEN, never unmeasured road conditions.
   const getRouteBadge = (type: RouteOption['routeType']) => {
     switch (type) {
       case 'safe':
         return {
           icon: <ShieldCheck size={13} color="var(--safe-emerald)" />,
-          label: `${t.safeRoute} · ${currentLanguage === 'mr' ? 'सतत प्रकाश व्यवस्था' : currentLanguage === 'hi' ? 'निरंतर रोशनी' : 'Continuous Lighting'}`,
+          label: `${t.safeRoute} · ${pick('Safety-weighted', 'सुरक्षा-आधारित', 'सुरक्षा-आधारित')}`,
           className: 'gmaps-badge-safe'
         };
       case 'fastest':
         return {
-          icon: <AlertTriangle size={13} color="var(--danger-crimson)" />,
-          label: `${t.fastestRoute} · ${currentLanguage === 'mr' ? 'अंधारे शॉर्टकट' : currentLanguage === 'hi' ? 'अंधेरे शॉर्टकट' : '4 High-Risk Unlit Cuts'}`,
-          className: 'gmaps-badge-danger'
+          icon: <Clock size={13} color="var(--text-secondary)" />,
+          label: `${t.fastestRoute} · ${pick('Shortest time', 'सबसे कम समय', 'सर्वात कमी वेळ')}`,
+          className: 'gmaps-badge-balanced'
         };
       case 'balanced':
         return {
-          icon: <Bus size={13} color="var(--haven-blue)" />,
-          label: `${t.balancedRoute} · ${currentLanguage === 'mr' ? 'मेट्रो व बस कॉरिडोअर' : currentLanguage === 'hi' ? 'मेट्रो एवं बस कॉरिडोर' : 'Metro Transit'}`,
+          icon: <Scale size={13} color="var(--haven-blue)" />,
+          label: `${t.balancedRoute} · ${pick('Time & safety balance', 'समय व सुरक्षा संतुलन', 'वेळ व सुरक्षा संतुलन')}`,
           className: 'gmaps-badge-balanced'
         };
       case 'transit':
       default:
         return {
           icon: <Bus size={13} color="var(--haven-blue)" />,
-          label: `${currentLanguage === 'mr' ? 'सार्वजनिक वाहतूक कॉरिडोअर' : currentLanguage === 'hi' ? 'सार्वजनिक परिवहन कॉरिडोर' : 'Transit Boulevard'} · ${currentLanguage === 'mr' ? 'हायवे व बस' : currentLanguage === 'hi' ? 'हाईवे एवं बस' : 'Highways & Hubs'}`,
+          label: `${pick('Road route near transit corridors', 'परिवहन कॉरिडोर के पास सड़क मार्ग', 'वाहतूक कॉरिडोअरजवळील रस्ता')} · ${pick('no live schedules', 'लाइव समय-सारणी नहीं', 'थेट वेळापत्रक नाही')}`,
           className: 'gmaps-badge-balanced'
         };
     }
   };
+
+  // Only flag the fastest route when its OWN estimate is materially below the safe route's.
+  const safeScoreGap = (!routes.safe.isOfflineSynthetic && !routes.fastest.isOfflineSynthetic)
+    ? routes.safe.safetyScore - routes.fastest.safetyScore
+    : 0;
 
   const getViaName = (route: RouteOption): string => {
     if (route.maneuvers && route.maneuvers.length > 0) {
@@ -120,17 +128,20 @@ export const RouteComparisonCard: React.FC<Props> = ({
       }
     }
 
-    if (route.routeType === 'safe') return 'via Well-Lit Main Corridor';
-    if (route.routeType === 'fastest') return 'via Direct Shortest Cut';
-    return 'via Transit & Arterial Connector';
+    return '';
   };
 
   const hasOfflineSynthetic = routeList.some(r => r.isOfflineSynthetic || r.engineSource === 'offline_fallback');
   const anyRouteUsedMappls = routeList.some(r => r.engineSource === 'mappls');
   const showProviderUnavailableNote = Boolean(!anyRouteUsedMappls && mapplsStatus && !mapplsStatus.available);
+  // Count only havens with real coordinates: name-only results cannot be mapped or used in scoring.
   const originHavensCount = useMemo(() => {
     const originCoords = routes.safe.coordinates[0];
-    return originCoords ? getKnownSafeHavensSync(originCoords).length : 0;
+    if (!originCoords) return 0;
+    return getKnownSafeHavensSync(originCoords).filter(h =>
+      Array.isArray(h.coordinates) && h.coordinates.length === 2 &&
+      Number.isFinite(h.coordinates[0]) && Number.isFinite(h.coordinates[1])
+    ).length;
   }, [routes.safe.coordinates]);
 
   return (
@@ -148,9 +159,20 @@ export const RouteComparisonCard: React.FC<Props> = ({
             lineHeight: 1.35
           }}
         >
-          <strong>Limited data here:</strong> Only {originHavensCount} verified local safe haven(s) indexed near this route. In an emergency, dial 112.
+          <strong>Limited data here:</strong> Only {originHavensCount} safe haven(s) with a known location are indexed near this route. In an emergency, dial 112.
         </div>
       )}
+      {/* Inline advisory: what the scores are and are not */}
+      <div
+        data-testid="route-score-advisory"
+        style={{ fontSize: '10px', lineHeight: 1.35, color: 'var(--text-muted)', padding: '0 2px' }}
+      >
+        {pick(
+          'Safety scores are estimates from open map data (road type, limited city lighting data, indexed havens and reports). They are not verified on-the-ground conditions. Stay alert; in an emergency dial 112.',
+          'सुरक्षा स्कोर खुले मानचित्र डेटा (सड़क प्रकार, सीमित रोशनी डेटा, दर्ज आश्रय व रिपोर्ट) पर आधारित अनुमान हैं, ज़मीनी सत्यापन नहीं। सतर्क रहें; आपात स्थिति में 112 डायल करें।',
+          'सुरक्षा गुण हे खुल्या नकाशा माहितीवर (रस्ता प्रकार, मर्यादित प्रकाश माहिती, नोंदलेले निवारे व अहवाल) आधारित अंदाज आहेत, प्रत्यक्ष पडताळणी नाही. सतर्क रहा; आपत्कालीन स्थितीत 112 डायल करा.'
+        )}
+      </div>
       {/* Explicit Red Warning Banner when routes are Offline Synthetic Estimates */}
       {hasOfflineSynthetic && (
         <div
@@ -217,7 +239,8 @@ export const RouteComparisonCard: React.FC<Props> = ({
 
       {routeList.map((route) => {
         const isActive = route.id === activeRouteId;
-        const scoreColor = getScoreColor(route.safetyScore);
+        const hasScore = !route.isOfflineSynthetic;
+        const scoreColor = hasScore ? getScoreColor(route.safetyScore) : 'var(--text-muted)';
         const badge = getRouteBadge(route.routeType);
         const viaName = getViaName(route);
         const shelterMetrics = shelterMetricsMap[route.routeType];
@@ -225,13 +248,13 @@ export const RouteComparisonCard: React.FC<Props> = ({
         // Circular gauge parameters
         const radius = 18;
         const circumference = 2 * Math.PI * radius;
-        const strokeDashoffset = circumference - (route.safetyScore / 100) * circumference;
+        const strokeDashoffset = hasScore ? circumference - (route.safetyScore / 100) * circumference : circumference;
 
         // Dynamic safety dimensions for Danger Graph
-        const lightingPct = Math.round((route.factors.lighting ?? 0.8) * 100);
-        const activityPct = Math.round((route.factors.activity ?? 0.7) * 100);
-        const emergencyPct = Math.round((route.factors.emergency ?? 0.75) * 100);
-        const threatLevel = 100 - route.safetyScore;
+        const lightingPct = Math.round(route.factors.lighting * 100);
+        const activityPct = Math.round(route.factors.activity * 100);
+        const emergencyPct = Math.round(route.factors.emergency * 100);
+        const riskEstimate = 100 - route.safetyScore;
 
         return (
           <div
@@ -258,15 +281,17 @@ export const RouteComparisonCard: React.FC<Props> = ({
                   </span>
                 </div>
 
-                <div className="gmaps-route-via">
-                  {viaName}
-                </div>
+                {viaName && (
+                  <div className="gmaps-route-via">
+                    {viaName}
+                  </div>
+                )}
               </div>
 
               {/* Radial Circular Safety Index Ring */}
               <div
                 className="score-radial-wrapper"
-                title={`Safety Confidence Index: ${route.safetyScore}/100`}
+                title={hasScore ? `Estimated safety score: ${route.safetyScore}/100` : 'No score: offline straight-line estimate'}
                 style={{ width: '44px', height: '44px', minWidth: '44px', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
               >
                 <svg
@@ -298,7 +323,7 @@ export const RouteComparisonCard: React.FC<Props> = ({
                   className="score-radial-text"
                   style={{ position: 'absolute', fontSize: '12px', fontWeight: 800, color: scoreColor, fontFamily: 'monospace' }}
                 >
-                  {route.safetyScore}
+                  {hasScore ? route.safetyScore : '—'}
                 </div>
               </div>
             </div>
@@ -310,26 +335,9 @@ export const RouteComparisonCard: React.FC<Props> = ({
                 <span>{badge.label}</span>
               </span>
 
-              {route.routeType === 'safe' && (
+              {route.routeType === 'fastest' && safeScoreGap >= 10 && (
                 <span
-                  style={{
-                    fontSize: '9px',
-                    fontWeight: 800,
-                    padding: '2px 6px',
-                    borderRadius: '4px',
-                    backgroundColor: 'rgba(16, 185, 129, 0.12)',
-                    color: 'var(--safe-emerald)',
-                    border: '1px solid rgba(16, 185, 129, 0.25)',
-                    whiteSpace: 'nowrap'
-                  }}
-                  title="Overcomes standard GPS shortcut algorithms by penalizing unlit alleys"
-                >
-                  🛡️ Anti-Shortcut Shield
-                </span>
-              )}
-
-              {route.routeType === 'fastest' && (
-                <span
+                  data-testid="fastest-score-gap-pill"
                   style={{
                     fontSize: '9px',
                     fontWeight: 800,
@@ -340,9 +348,9 @@ export const RouteComparisonCard: React.FC<Props> = ({
                     border: '1px solid rgba(239, 68, 68, 0.25)',
                     whiteSpace: 'nowrap'
                   }}
-                  title="Generic GPS default: routes through unlit alleys to save minimal travel time"
+                  title="Difference between this route's estimated safety score and the safety-weighted route's"
                 >
-                  ⚠️ Generic GPS Default
+                  {pick(`Safety estimate ${safeScoreGap} pts below Safe route`, `सुरक्षा अनुमान सुरक्षित मार्ग से ${safeScoreGap} अंक कम`, `सुरक्षा अंदाज सुरक्षित मार्गापेक्षा ${safeScoreGap} गुण कमी`)}
                 </span>
               )}
 
@@ -401,7 +409,7 @@ export const RouteComparisonCard: React.FC<Props> = ({
                 <div className="factor-progress-container" style={{ marginTop: '6px', paddingTop: '6px' }}>
                   {/* Illumination Meter */}
                   <div className="factor-row">
-                    <span style={{ color: 'var(--text-secondary)' }}>{t.illumination}</span>
+                    <span style={{ color: 'var(--text-secondary)' }}>{t.illumination} {pick('(est.)', '(अनुमान)', '(अंदाज)')}</span>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                       <div className="progress-track" style={{ width: '110px' }}>
                         <div
@@ -436,7 +444,7 @@ export const RouteComparisonCard: React.FC<Props> = ({
                           ? `${shelterMetrics.directCount} On-Corridor (${shelterMetrics.extendedCount} nearby)`
                           : shelterMetrics.extendedCount > 0
                             ? `${shelterMetrics.extendedCount} within 1.2km`
-                            : (currentLanguage === 'mr' ? '० निवारे (धोकादायक)' : currentLanguage === 'hi' ? '0 आश्रय (असुरक्षित)' : '0 Havens on Corridor')}
+                            : pick('None indexed on route', 'मार्ग पर कोई दर्ज नहीं', 'मार्गावर नोंद नाही')}
                       </span>
                       <span style={{ fontSize: '9px', opacity: 0.8 }}>↗</span>
                     </div>
@@ -456,10 +464,10 @@ export const RouteComparisonCard: React.FC<Props> = ({
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '10px', color: 'var(--text-muted)' }}>
                       <span style={{ display: 'flex', alignItems: 'center', gap: '4px', fontWeight: 700 }}>
                         <Sparkles size={11} color="var(--haven-blue)" />
-                        {currentLanguage === 'mr' ? 'सुरक्षा जोखीम आलेख (रिअल-टाइम)' : currentLanguage === 'hi' ? 'सुरक्षा जोखिम ग्राफ (रीयल-टाइम)' : 'Danger Graph & Corridor Telemetry'}
+                        {pick('Safety factor estimate', 'सुरक्षा कारक अनुमान', 'सुरक्षा घटक अंदाज')}
                       </span>
-                      <span className="mono-num" style={{ color: threatLevel > 40 ? 'var(--danger-crimson)' : 'var(--safe-emerald)', fontWeight: 800 }}>
-                        {threatLevel}% {currentLanguage === 'mr' ? 'धोका प्रमाण' : currentLanguage === 'hi' ? 'जोखिम स्तर' : 'Threat Level'}
+                      <span className="mono-num" style={{ color: riskEstimate > 40 ? 'var(--danger-crimson)' : 'var(--safe-emerald)', fontWeight: 800 }}>
+                        {hasScore ? `${riskEstimate}%` : '—'} {pick('risk estimate', 'जोखिम अनुमान', 'धोका अंदाज')}
                       </span>
                     </div>
 
@@ -467,7 +475,7 @@ export const RouteComparisonCard: React.FC<Props> = ({
                     <div style={{ height: '5px', borderRadius: '3px', display: 'flex', overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.1)' }}>
                       <div style={{ width: `${lightingPct}%`, backgroundColor: 'var(--safe-emerald)' }} title={`Illumination: ${lightingPct}%`} />
                       <div style={{ width: `${activityPct}%`, backgroundColor: 'var(--haven-blue)' }} title={`Frontage Activity: ${activityPct}%`} />
-                      <div style={{ width: `${threatLevel}%`, backgroundColor: 'var(--danger-crimson)' }} title={`Threat Gap: ${threatLevel}%`} />
+                      <div style={{ width: `${riskEstimate}%`, backgroundColor: 'var(--danger-crimson)' }} title={`Risk estimate: ${riskEstimate}%`} />
                     </div>
 
                     {/* Multi-attribute micro tokens */}
@@ -504,10 +512,10 @@ export const RouteComparisonCard: React.FC<Props> = ({
                     <Compass size={14} style={{ flexShrink: 0, marginTop: '1px', color: 'var(--haven-blue)' }} />
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ fontWeight: 800, color: 'var(--haven-blue)', fontSize: '10px' }}>
-                        SINGLE VIABLE ROADWAY CORRIDOR
+                        {pick('SAME ROAD PATH AS FASTEST', 'सबसे तेज़ मार्ग जैसा ही रास्ता', 'सर्वात जलद मार्गासारखाच रस्ता')}
                       </div>
                       <div style={{ color: 'var(--text-secondary)', fontSize: '10px', marginTop: '2px', wordBreak: 'break-word' }}>
-                        {route.sameRouteReason || 'Origin and destination are linked by only one continuous carriageway. Safe Shield and Fastest follow the same road.'}
+                        {route.sameRouteReason || 'The routing provider returned only one practical road path, so Safe and Fastest follow the same roads.'}
                       </div>
                     </div>
                   </div>
@@ -533,53 +541,24 @@ export const RouteComparisonCard: React.FC<Props> = ({
                     <Sparkles size={14} style={{ flexShrink: 0, marginTop: '1px', color: 'var(--accent-amber)' }} />
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ fontWeight: 800, color: 'var(--accent-amber)', fontSize: '10px' }}>
-                        🔀 ROAD BIFURCATION · DIVERGES FOR {route.divergentDistanceMeters >= 1000 ? (route.divergentDistanceMeters / 1000).toFixed(1) + ' KM' : route.divergentDistanceMeters + ' M'}
+                        🔀 {pick('DIFFERENT ROAD FOR', 'अलग रास्ता:', 'वेगळा रस्ता:')} {route.divergentDistanceMeters >= 1000 ? (route.divergentDistanceMeters / 1000).toFixed(1) + ' KM' : route.divergentDistanceMeters + ' M'}
                       </div>
                       <div style={{ color: 'var(--text-secondary)', fontSize: '10px', marginTop: '2px', wordBreak: 'break-word' }}>
-                        {route.divergenceSummary || 'Branches onto illuminated secondary carriageway and verified safe haven corridor.'}
+                        {route.divergenceSummary || 'Takes a different road for part of the trip.'}
                       </div>
                     </div>
                   </div>
                 )}
 
-                {/* Competitor Advantage Insight Callout (Anti-Google Maps Shortcut) */}
-                {route.routeType === 'safe' && (
-                  <div style={{
-                    marginTop: '8px',
-                    padding: '8px 10px',
-                    borderRadius: '6px',
-                    backgroundColor: 'rgba(16, 185, 129, 0.08)',
-                    border: '1px solid rgba(16, 185, 129, 0.25)',
-                    fontSize: '11px',
-                    lineHeight: 1.35,
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: '6px',
-                    boxSizing: 'border-box',
-                    width: '100%',
-                    overflow: 'hidden'
-                  }}>
-                    <ShieldCheck size={14} style={{ flexShrink: 0, marginTop: '1px', color: 'var(--safe-emerald)' }} />
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ fontWeight: 800, color: 'var(--safe-emerald)', fontSize: '10px' }}>
-                        SURAKSHIT ADVANTAGE OVER GENERIC MAPS
-                      </div>
-                      <div style={{ color: 'var(--text-secondary)', fontSize: '10px', marginTop: '2px', wordBreak: 'break-word' }}>
-                        Rejects unlit shortcuts that generic map apps default to. Maximizes continuous street illumination and 24/7 verified police shelters.
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Shelter Desert Early Warning Badge */}
-                {(shelterMetrics.shelterDesert.hasDesert || (route.routeType === 'fastest' && shelterMetrics.directCount === 0)) && (
+                {/* Long stretch without indexed havens (data-derived; may reflect missing data, not danger) */}
+                {shelterMetrics.shelterDesert.hasDesert && (
                   <div style={{
                     marginTop: '8px',
                     padding: '7px 10px',
                     borderRadius: '6px',
-                    backgroundColor: 'rgba(239, 68, 68, 0.16)',
-                    border: '1px solid rgba(239, 68, 68, 0.45)',
-                    color: '#fca5a5',
+                    backgroundColor: 'rgba(245, 158, 11, 0.12)',
+                    border: '1px solid rgba(245, 158, 11, 0.4)',
+                    color: '#fde68a',
                     fontSize: '11px',
                     lineHeight: 1.35,
                     display: 'flex',
@@ -589,27 +568,29 @@ export const RouteComparisonCard: React.FC<Props> = ({
                     width: '100%',
                     overflow: 'hidden'
                   }}>
-                    <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: '1px', color: '#ef4444' }} />
+                    <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: '1px', color: 'var(--accent-amber)' }} />
                     <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ fontWeight: 800, color: '#f87171', display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
-                        <span>{currentLanguage === 'mr' ? '⚠️ निवारा विरळ कॉरिडोअर (Shelter Desert)' : currentLanguage === 'hi' ? '⚠️ आश्रय विहीन क्षेत्र (Shelter Desert)' : '⚠️ SHELTER DESERT DETECTED'}</span>
-                        <span style={{ fontSize: '9px', padding: '1px 4px', borderRadius: '3px', backgroundColor: 'rgba(239,68,68,0.3)', color: '#fff' }}>
-                          {shelterMetrics.shelterDesert.desertSpanKm > 0 ? `${shelterMetrics.shelterDesert.desertSpanKm} km` : '2.8 km'}
-                        </span>
+                      <div style={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
+                        <span>{pick('Long stretch without indexed havens', 'लंबा हिस्सा: कोई दर्ज आश्रय नहीं', 'लांब भाग: नोंदलेले निवारे नाहीत')}</span>
+                        {shelterMetrics.shelterDesert.desertSpanKm > 0 && (
+                          <span style={{ fontSize: '9px', padding: '1px 4px', borderRadius: '3px', backgroundColor: 'rgba(245,158,11,0.3)', color: '#fff' }}>
+                            {shelterMetrics.shelterDesert.desertSpanKm} km
+                          </span>
+                        )}
                       </div>
-                      <div style={{ fontSize: '10px', marginTop: '2px', color: '#fecaca', wordBreak: 'break-word' }}>
-                        {currentLanguage === 'mr'
-                          ? 'या मार्गावर ६५० मीटरच्या आत २४/७ सुरक्षित निवारे नाहीत. रात्रीच्या वेळी टाळा.'
-                          : currentLanguage === 'hi'
-                            ? 'इस मार्ग पर 650 मी. के भीतर कोई 24/7 आश्रय नहीं है। रात में न चुनें।'
-                            : 'Extended stretch with zero verified 24/7 havens within 650m. High vulnerability for solo night commuters.'}
+                      <div style={{ fontSize: '10px', marginTop: '2px', wordBreak: 'break-word' }}>
+                        {pick(
+                          'No indexed police station, hospital or shelter within 650 m along this stretch. Haven data may be incomplete here.',
+                          'इस हिस्से में 650 मी. के भीतर कोई दर्ज पुलिस स्टेशन, अस्पताल या आश्रय नहीं मिला। यहाँ डेटा अधूरा हो सकता है।',
+                          'या भागात ६५० मीटरच्या आत नोंदलेले पोलीस ठाणे, रुग्णालय किंवा निवारा सापडला नाही. येथे माहिती अपूर्ण असू शकते.'
+                        )}
                       </div>
                     </div>
                   </div>
                 )}
 
-                {/* Warning Callout for Unrecommended Route */}
-                {(route.warningNotice || (route.routeType === 'fastest' && !shelterMetrics.shelterDesert.hasDesert)) && (
+                {/* Route-specific notice from the engine (e.g. offline straight-line warning) */}
+                {route.warningNotice && (
                   <div style={{
                     marginTop: '8px',
                     padding: '6px 10px',
@@ -627,17 +608,12 @@ export const RouteComparisonCard: React.FC<Props> = ({
                     overflow: 'hidden'
                   }}>
                     <AlertTriangle size={13} style={{ flexShrink: 0, marginTop: '2px', color: '#ef4444' }} />
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ fontWeight: 800, color: '#f87171', fontSize: '10px' }}>
-                        GENERIC NAVIGATION DANGEROUS SHORTCUT
-                      </div>
-                      <div style={{ fontSize: '10px', marginTop: '2px', color: '#fecaca', wordBreak: 'break-word' }}>
-                        {route.warningNotice || (currentLanguage === 'mr' ? '⚠️ रात्रीच्या वेळी शिफारस केलेली नाही: ४ अंधारे रस्ते, बंद दुकाने, उच्च धोका.' : currentLanguage === 'hi' ? '⚠️ रात में अनुशंसित नहीं: 4 अंधेरे रास्ते, बंद दुकानें, अत्यधिक जोखिम।' : 'Generic navigation algorithms route through here solely to save travel time, exposing commuters to dark stretches with zero verified emergency refuges.')}
-                      </div>
+                    <div style={{ minWidth: 0, flex: 1, fontSize: '10px', color: '#fecaca', wordBreak: 'break-word' }}>
+                      {route.warningNotice}
                     </div>
                   </div>
                 )}
-              </>
+      </>
             )}
 
             {/* Active Route Action Footer (Google Maps Style) */}

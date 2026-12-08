@@ -517,27 +517,54 @@ export function validateWaypointRoute(
 /**
  * Returns true if >= 95% of sampled points of coordsA lie within 25 m of coordsB.
  */
+/**
+ * Exact distance (meters) from a point to the nearest SEGMENT of a polyline (local equirectangular
+ * projection; accurate to well under 1% at city scale). Replaces vertex-stride sampling, which
+ * measured only to every n-th vertex and reported false divergence (e.g. 169 m) on identical routes.
+ */
+export function distanceToPolylineMeters(pt: [number, number], line: [number, number][]): number {
+  if (!line || line.length === 0) return Infinity;
+  const latRad = (pt[0] * Math.PI) / 180;
+  const mPerDegLat = 111320;
+  const mPerDegLon = 111320 * Math.cos(latRad);
+  if (line.length === 1) {
+    const dx = (line[0][1] - pt[1]) * mPerDegLon;
+    const dy = (line[0][0] - pt[0]) * mPerDegLat;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+  let best = Infinity;
+  for (let i = 0; i < line.length - 1; i++) {
+    const ax = (line[i][1] - pt[1]) * mPerDegLon;
+    const ay = (line[i][0] - pt[0]) * mPerDegLat;
+    const bx = (line[i + 1][1] - pt[1]) * mPerDegLon;
+    const by = (line[i + 1][0] - pt[0]) * mPerDegLat;
+    const sx = bx - ax;
+    const sy = by - ay;
+    const lenSq = sx * sx + sy * sy;
+    const t = lenSq === 0 ? 0 : Math.max(0, Math.min(1, -(ax * sx + ay * sy) / lenSq));
+    const cx = ax + t * sx;
+    const cy = ay + t * sy;
+    const d = Math.sqrt(cx * cx + cy * cy);
+    if (d < best) {
+      best = d;
+      if (best < 1) return best;
+    }
+  }
+  return best;
+}
+
 export function isSameCorridor(
   coordsA: [number, number][],
   coordsB: [number, number][]
 ): boolean {
   if (!coordsA || !coordsB || coordsA.length === 0 || coordsB.length === 0) return false;
   const stepA = Math.max(1, Math.floor(coordsA.length / 60));
-  const stepB = Math.max(1, Math.floor(coordsB.length / 120));
   let sampled = 0;
   let within25m = 0;
 
   for (let i = 0; i < coordsA.length; i += stepA) {
     sampled++;
-    const ptA = coordsA[i];
-    let hit = false;
-    for (let j = 0; j < coordsB.length; j += stepB) {
-      if (getDistanceMeters(ptA, coordsB[j]) <= 25) {
-        hit = true;
-        break;
-      }
-    }
-    if (hit) within25m++;
+    if (distanceToPolylineMeters(coordsA[i], coordsB) <= 25) within25m++;
   }
 
   return sampled > 0 && within25m / sampled >= 0.95;
@@ -574,15 +601,7 @@ export function areRouteCoordinatesDistinct(
 
   for (let i = 1; i < numChecks; i++) {
     const idxA = Math.floor((i / numChecks) * coordsA.length);
-    const ptA = coordsA[idxA];
-    let minD = Infinity;
-
-    const stepB = Math.max(1, Math.floor(coordsB.length / 40));
-    for (let j = 0; j < coordsB.length; j += stepB) {
-      const d = getDistanceMeters(ptA, coordsB[j]);
-      if (d < minD) minD = d;
-      if (minD < 12) break;
-    }
+    const minD = distanceToPolylineMeters(coordsA[idxA], coordsB);
 
     if (minD > maxDeviation) maxDeviation = minD;
     if (maxDeviation >= minDeviationMeters) return true;
@@ -608,15 +627,7 @@ export function analyzeRouteDivergence(
   let maxDev = 0;
 
   for (let i = 0; i < coordsA.length; i++) {
-    const ptA = coordsA[i];
-    let minD = Infinity;
-
-    const stepB = Math.max(1, Math.floor(coordsB.length / 50));
-    for (let j = 0; j < coordsB.length; j += stepB) {
-      const d = getDistanceMeters(ptA, coordsB[j]);
-      if (d < minD) minD = d;
-      if (minD < 10) break;
-    }
+    const minD = distanceToPolylineMeters(coordsA[i], coordsB);
 
     if (minD > maxDev) maxDev = minD;
 
@@ -628,19 +639,12 @@ export function analyzeRouteDivergence(
   if (divergenceIdx === -1 || maxDev < minDeviationThresholdMeters) {
     return {
       isIdentical: true,
-      sameRouteReason: 'Single Roadway Corridor: Only 1 physically viable roadway connects these points (e.g. single bridge, highway overpass, or cul-de-sac). Safe Shield and Fastest follow the same path here.'
+      sameRouteReason: 'The routing provider returned only one practical road path between these points, so the Safe and Fastest options follow the same roads.'
     };
   }
 
   for (let i = divergenceIdx; i < coordsA.length; i++) {
-    const ptA = coordsA[i];
-    let minD = Infinity;
-    const stepB = Math.max(1, Math.floor(coordsB.length / 50));
-    for (let j = 0; j < coordsB.length; j += stepB) {
-      const d = getDistanceMeters(ptA, coordsB[j]);
-      if (d < minD) minD = d;
-      if (minD < 10) break;
-    }
+    const minD = distanceToPolylineMeters(coordsA[i], coordsB);
 
     if (minD <= 25 && i > divergenceIdx + 2) {
       convergenceIdx = i;
@@ -664,7 +668,7 @@ export function analyzeRouteDivergence(
     divergencePoint: divPoint,
     convergencePoint: convPoint,
     divergentDistanceMeters: roundedDist,
-    divergenceSummary: `Diverges for ${roundedDist >= 1000 ? (roundedDist / 1000).toFixed(1) + ' km' : roundedDist + ' m'} via illuminated secondary carriageway and safe haven corridor.`
+    divergenceSummary: `Takes a different road for ${roundedDist >= 1000 ? (roundedDist / 1000).toFixed(1) + ' km' : roundedDist + ' m'} before rejoining.`
   };
 }
 

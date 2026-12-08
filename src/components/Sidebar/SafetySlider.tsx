@@ -27,9 +27,9 @@ export const SafetySlider: React.FC<Props> = ({
       color: 'var(--safe-emerald, #10b981)',
       bg: 'rgba(16, 185, 129, 0.12)',
       border: 'rgba(16, 185, 129, 0.35)',
-      badge: currentLanguage === 'mr' ? '🛡️ कमाल सुरक्षा' : currentLanguage === 'hi' ? '🛡️ अधिकतम सुरक्षा' : '🛡️ Max Shield',
-      title: currentLanguage === 'mr' ? 'कमाल सुरक्षित कॉरिडॉर' : currentLanguage === 'hi' ? 'अधिकतम सुरक्षित मार्ग' : 'Maximum Shield',
-      tagline: currentLanguage === 'mr' ? '१००% प्रकाशमान मुख्य रस्ते व निवारे' : currentLanguage === 'hi' ? '100% रोशनी वाले मुख्य मार्ग' : '100% Lit Arterials & Shelters'
+      badge: currentLanguage === 'mr' ? '🛡️ सुरक्षा-आधारित' : currentLanguage === 'hi' ? '🛡️ सुरक्षा-आधारित' : '🛡️ Safety-weighted',
+      title: currentLanguage === 'mr' ? 'सुरक्षा-आधारित मार्ग' : currentLanguage === 'hi' ? 'सुरक्षा-आधारित मार्ग' : 'Safety-weighted',
+      tagline: currentLanguage === 'mr' ? 'अंदाजित प्रकाश, वर्दळ व निवारे यांना प्राधान्य' : currentLanguage === 'hi' ? 'अनुमानित रोशनी, चहल-पहल व आश्रय को प्राथमिकता' : 'Favours estimated lighting, activity & havens'
     },
     {
       id: 'route_balanced',
@@ -38,9 +38,9 @@ export const SafetySlider: React.FC<Props> = ({
       color: 'var(--accent-amber, #f59e0b)',
       bg: 'rgba(245, 158, 11, 0.12)',
       border: 'rgba(245, 158, 11, 0.35)',
-      badge: currentLanguage === 'mr' ? '⚡ जलद व सुरक्षित' : currentLanguage === 'hi' ? '⚡ तेज़ व सुरक्षित' : '⚡ Swift & Safe',
-      title: currentLanguage === 'mr' ? 'जलद व सुरक्षित (शिफारस)' : currentLanguage === 'hi' ? 'तेज़ व सुरक्षित (अनुशंसित)' : 'Swift & Safe',
-      tagline: currentLanguage === 'mr' ? 'अंधाऱ्या गल्ल्या टाळून जलद प्रवास' : currentLanguage === 'hi' ? 'अंधेरी गलियां छोड़कर तेज़ रास्ता' : 'Fast with Zero Unlit Cuts'
+      badge: currentLanguage === 'mr' ? '⚡ संतुलित' : currentLanguage === 'hi' ? '⚡ संतुलित' : '⚡ Balanced',
+      title: currentLanguage === 'mr' ? 'वेळ व सुरक्षा संतुलन' : currentLanguage === 'hi' ? 'समय व सुरक्षा संतुलन' : 'Balanced',
+      tagline: currentLanguage === 'mr' ? 'थोडा जास्त वेळ, चांगला सुरक्षा अंदाज' : currentLanguage === 'hi' ? 'थोड़ा अधिक समय, बेहतर सुरक्षा अनुमान' : 'A little slower, better safety estimate'
     },
     {
       id: 'route_fastest',
@@ -50,8 +50,8 @@ export const SafetySlider: React.FC<Props> = ({
       bg: 'rgba(59, 130, 246, 0.12)',
       border: 'rgba(59, 130, 246, 0.35)',
       badge: currentLanguage === 'mr' ? '⏱️ सर्वात जलद' : currentLanguage === 'hi' ? '⏱️ सबसे तेज़' : '⏱️ Fastest Direct',
-      title: currentLanguage === 'mr' ? 'सर्वात जलद कट' : currentLanguage === 'hi' ? 'सबसे तेज़ सीधा मार्ग' : 'Direct Cut (Fastest)',
-      tagline: currentLanguage === 'mr' ? 'कमी वेळेचा थेट महामार्ग' : currentLanguage === 'hi' ? 'कम समय वाला सीधा रास्ता' : 'Shortest Time via Direct Cuts'
+      title: currentLanguage === 'mr' ? 'सर्वात जलद' : currentLanguage === 'hi' ? 'सबसे तेज़' : 'Fastest',
+      tagline: currentLanguage === 'mr' ? 'सर्वात कमी वेळ; सुरक्षेसाठी निवडलेला नाही' : currentLanguage === 'hi' ? 'सबसे कम समय; सुरक्षा के लिए नहीं चुना गया' : 'Shortest time; not chosen for safety'
     },
     {
       id: 'route_transit',
@@ -61,8 +61,8 @@ export const SafetySlider: React.FC<Props> = ({
       bg: 'rgba(168, 85, 247, 0.12)',
       border: 'rgba(168, 85, 247, 0.35)',
       badge: currentLanguage === 'mr' ? '🚌 ट्रान्झिट मार्ग' : currentLanguage === 'hi' ? '🚌 ट्रांजिट मार्ग' : '🚌 Transit Corridor',
-      title: currentLanguage === 'mr' ? 'मेट्रो व बीआरटीएस मार्ग' : currentLanguage === 'hi' ? 'मेट्रो व बस कॉरिडोर' : 'Transit Boulevard',
-      tagline: currentLanguage === 'mr' ? 'गर्दी व नियमित बस थांबे' : currentLanguage === 'hi' ? 'भीड़भाड़ व सार्वजनिक बस स्टॉप' : 'High Footfall & Metro Stops'
+      title: currentLanguage === 'mr' ? 'वाहतूक कॉरिडोअरजवळ' : currentLanguage === 'hi' ? 'परिवहन कॉरिडोर के पास' : 'Near transit corridors',
+      tagline: currentLanguage === 'mr' ? 'रस्ता मार्ग; थेट वेळापत्रक नाही' : currentLanguage === 'hi' ? 'सड़क मार्ग; लाइव समय-सारणी नहीं' : 'Road route; no live schedules'
     }
   ];
 

@@ -221,7 +221,7 @@ export async function getOrchestratedRoutes(
       divergence = analyzeRouteDivergence(safe.coordinates, fastest.coordinates, 35);
 
       if (divergence.isIdentical || safeMatchesFastest) {
-        const reason = divergence.sameRouteReason || 'Single Roadway Corridor: Only 1 physically viable roadway connects these points.';
+        const reason = divergence.sameRouteReason || 'The routing provider returned only one practical road path between these points.';
         safe.isIdenticalToOtherRoutes = true;
         safe.sameRouteReason = reason;
         fastest.isIdenticalToOtherRoutes = true;
