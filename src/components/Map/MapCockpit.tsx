@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
+import { getBaseTileConfig } from '../../config/mapTiles';
 import { RouteOption, SafeHaven, DynamicEvent, TelemetryState, UserRole, CitizenReport, TravelProfile, AppLanguage } from '../../types/routing';
 import { getTranslation } from '../../services/localizationService';
 import { useLiveShelters } from '../../services/liveShelterService';
@@ -39,7 +40,7 @@ interface Props {
   currentLanguage?: AppLanguage;
 }
 
-export type MapTileStyle = 'google_roads' | 'google_hybrid' | 'google_terrain' | 'osm' | 'osm_dark' | 'nasa_night';
+export type MapTileStyle = 'osm' | 'osm_dark' | 'nasa_night';
 
 export const MapCockpit: React.FC<Props> = ({
   userRole,
@@ -66,7 +67,7 @@ export const MapCockpit: React.FC<Props> = ({
   currentLanguage = 'en'
 }) => {
   const t = getTranslation(currentLanguage);
-  const [mapStyle, setMapStyle] = useState<MapTileStyle>('google_roads');
+  const [mapStyle, setMapStyle] = useState<MapTileStyle>('osm');
   const [showBoundaries, setShowBoundaries] = useState<boolean>(false);
   const [showCityLabels, setShowCityLabels] = useState<boolean>(false);
   const [isLayerMenuOpen, setIsLayerMenuOpen] = useState(false);
@@ -170,7 +171,7 @@ export const MapCockpit: React.FC<Props> = ({
     };
   }, []);
 
-  // Update Tile Layer dynamically based on user-selected Google Maps style
+  // Update base tile layer for the selected style (licensed/open sources only; see src/config/mapTiles.ts)
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
@@ -179,47 +180,26 @@ export const MapCockpit: React.FC<Props> = ({
       map.removeLayer(tileLayerRef.current);
     }
 
+    const base = getBaseTileConfig();
     let newLayer: L.TileLayer;
-    if (mapStyle === 'google_roads') {
-      // Google Maps Standard Roadmap (Fast, reliable, zero watermark, all Indian roads & landmarks)
-      newLayer = L.tileLayer('https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
-        subdomains: ['0', '1', '2', '3'],
-        attribution: '&copy; Google Maps · Pan-India Road Network',
-        maxZoom: 20
-      });
-    } else if (mapStyle === 'nasa_night') {
-      // NASA GIBS Black Marble (VIIRS VNP46A2) Nighttime Radiance Satellite Tiles
+    if (mapStyle === 'nasa_night') {
+      // NASA GIBS Black Marble (VIIRS) nighttime radiance: public domain, ~500 m/px, zoom-8 native
       newLayer = L.tileLayer('https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png', {
-        attribution: '&copy; NASA EOSDIS GIBS · VIIRS Black Marble Night Radiance',
+        attribution: 'NASA EOSDIS GIBS · VIIRS Black Marble',
         maxNativeZoom: 8,
         maxZoom: 19
       });
-    } else if (mapStyle === 'google_hybrid') {
-      // Google Maps Satellite Imagery with Road & District Overlays
-      newLayer = L.tileLayer('https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
-        subdomains: ['0', '1', '2', '3'],
-        attribution: '&copy; Google Maps · Satellite Hybrid Cartography',
-        maxZoom: 20
-      });
-    } else if (mapStyle === 'google_terrain') {
-      // Google Maps Physical Terrain & Contours
-      newLayer = L.tileLayer('https://mt{s}.google.com/vt/lyrs=p&x={x}&y={y}&z={z}', {
-        subdomains: ['0', '1', '2', '3'],
-        attribution: '&copy; Google Maps · Topographic Terrain',
-        maxZoom: 20
-      });
     } else if (mapStyle === 'osm_dark') {
-      // High-contrast nocturnal safe-routing dark street cartography
-      newLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; OpenStreetMap contributors · Night Mode',
-        maxZoom: 19,
+      // Same street tiles, darkened with a CSS filter for night use
+      newLayer = L.tileLayer(base.url, {
+        attribution: base.attribution,
+        maxZoom: base.maxZoom,
         className: 'leaflet-dark-tiles'
       });
     } else {
-      // OpenStreetMap Classic Daylight
-      newLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-        maxZoom: 19
+      newLayer = L.tileLayer(base.url, {
+        attribution: base.attribution,
+        maxZoom: base.maxZoom
       });
     }
 
@@ -988,7 +968,7 @@ export const MapCockpit: React.FC<Props> = ({
           >
             <Layers size={14} color="var(--accent-amber)" />
             <span>
-              {mapStyle === 'google_roads' ? '🗺️ Google Maps' : mapStyle === 'nasa_night' ? '🛰️ NASA Night (~500m)' : mapStyle === 'google_hybrid' ? '🛰️ Google Hybrid' : mapStyle === 'google_terrain' ? '⛰️ Google Terrain' : mapStyle === 'osm_dark' ? '🌙 Night Map' : '🌐 OpenStreetMap'}
+              {mapStyle === 'nasa_night' ? '🛰️ NASA Night (~500m)' : mapStyle === 'osm_dark' ? '🌙 Night Map' : '🗺️ Street Map'}
             </span>
             <ChevronDown size={13} style={{ transform: isLayerMenuOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s ease', color: 'var(--text-muted)' }} />
           </button>
@@ -1023,20 +1003,24 @@ export const MapCockpit: React.FC<Props> = ({
                 Map Cartography Layers
               </div>
               {[
-                { id: 'google_roads', label: '🗺️ Google Maps Roadmap', desc: 'Standard streets, landmarks & boundaries' },
-                { id: 'nasa_night', label: '🛰️ NASA Black Marble Night (~500m)', desc: 'Macro satellite nighttime radiance (~500m/px)' },
-                { id: 'google_hybrid', label: '🛰️ Google Satellite Hybrid', desc: 'Photographic imagery + road labels' },
-                { id: 'google_terrain', label: '⛰️ Google Physical Terrain', desc: 'Topographic contours & elevations' },
-                { id: 'osm_dark', label: '🌙 Night Street Map', desc: 'High-contrast nocturnal safe-routing tiles' },
-                { id: 'osm', label: '🌐 OpenStreetMap Classic', desc: 'Open crowdsourced vector street tiles' }
+                { id: 'osm', label: '🗺️ Street Map', desc: 'OpenStreetMap streets, landmarks & boundaries' },
+                { id: 'osm_dark', label: '🌙 Night Street Map', desc: 'Same streets, darkened for night viewing' },
+                { id: 'nasa_night', label: '🛰️ NASA Black Marble Night (~500m)', desc: 'Satellite night-time light (~500 m/px); not street-level lighting' }
               ].map(opt => (
-                <div
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={mapStyle === opt.id}
                   key={opt.id}
                   onClick={() => {
                     setMapStyle(opt.id as MapTileStyle);
                     setIsLayerMenuOpen(false);
                   }}
                   style={{
+                    width: '100%',
+                    textAlign: 'left',
+                    border: 'none',
+                    font: 'inherit',
                     padding: '7px 8px',
                     borderRadius: '6px',
                     cursor: 'pointer',
@@ -1061,7 +1045,7 @@ export const MapCockpit: React.FC<Props> = ({
                     <span style={{ fontSize: '9px', color: 'var(--text-muted)' }}>{opt.desc}</span>
                   </div>
                   {mapStyle === opt.id && <Check size={14} color="var(--accent-amber)" />}
-                </div>
+                </button>
               ))}
 
               {/* Administrative Overlay Toggles */}

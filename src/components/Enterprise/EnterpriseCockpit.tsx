@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import L from 'leaflet';
+import { getBaseTileConfig } from '../../config/mapTiles';
 import { 
   Building2, 
   ShieldCheck, 
@@ -149,12 +150,13 @@ export const EnterpriseCockpit: React.FC = () => {
       center: [18.5500, 73.8100],
       zoom: 12,
       zoomControl: false,
-      attributionControl: false
+      attributionControl: true
     });
 
-    L.tileLayer('https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
-      subdomains: ['0', '1', '2', '3'],
-      maxZoom: 20
+    const baseTiles = getBaseTileConfig();
+    L.tileLayer(baseTiles.url, {
+      attribution: baseTiles.attribution,
+      maxZoom: baseTiles.maxZoom
     }).addTo(map);
 
     fleetMarkersGroupRef.current = L.layerGroup().addTo(map);
