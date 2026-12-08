@@ -3,10 +3,9 @@ Behavioral Playwright TDD test for Step 6: UI Honesty & Per-Route Mappls Attribu
 - Case A (Mappls down): mocks /api/mappls/status -> available=false and /api/mappls/route -> 503.
   Asserts ZERO occurrences of "Mappls" or "MapmyIndia" anywhere in the rendered DOM,
   and asserts the neutral note "Indian road data provider unavailable, using OSRM" is shown.
-- Case B (Mappls up for Safe/SwiftSafe, OSRM fallback for Fastest):
-  mocks /api/mappls/status -> available=true, 3-waypoint /api/mappls/route -> 200 fixture,
-  2-waypoint /api/mappls/route -> 503 (so Fastest falls back to OSRM).
-  Asserts the Safe route card displays the Mappls pill + attribution, while the Fastest
+- Case B (Mappls up; Transit always from OSRM):
+  mocks /api/mappls/status -> available=true and /api/mappls/route -> 200 fixture.
+  Asserts the Safe route card displays the Mappls pill + attribution, while the Transit
   route card displays OSRM and NEVER claims Mappls.
 """
 
@@ -214,40 +213,38 @@ class TestMapplsStep6UIHonesty(unittest.TestCase):
                 ),
             )
 
-            def _route_handler(route):
-                parsed = urlparse(route.request.url)
-                locs = parse_qs(parsed.query).get("locations", [""])[0]
-                waypoint_count = len([x for x in locs.split(";") if x.strip()])
-                if waypoint_count >= 3:
-                    # Via-haven / corridor queries (Safe & SwiftSafe) succeed with Mappls geometry
-                    route.fulfill(
-                        status=200,
-                        content_type="application/json",
-                        body=json.dumps(MAPPLS_ROUTE_FIXTURE),
-                    )
-                else:
-                    # 2-waypoint direct queries (Fastest) fail -> Fastest must fall back to OSRM
-                    route.fulfill(
-                        status=503,
-                        content_type="application/json",
-                        body=json.dumps({"detail": "MAPPLS_ROUTE_UNAVAILABLE"}),
-                    )
-
-            page.route("**/api/mappls/route**", _route_handler)
+            # Since Batch 4B there are no invented via-waypoints: Safe/SwiftSafe/Fastest all come from the
+            # direct Mappls alternatives request, while Transit is always fetched from OSRM. That gives a
+            # real mixed-engine comparison to check per-card attribution against.
+            page.route(
+                "**/api/mappls/route**",
+                lambda route: route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps(MAPPLS_ROUTE_FIXTURE),
+                ),
+            )
 
             page.goto(f"{BASE_URL}/?origin=28.6315,77.2167&dest=28.5562,77.1000", wait_until="domcontentloaded")
             page.wait_for_selector("[data-testid='route-card-route_safe']", timeout=15000)
-            page.wait_for_selector("[data-testid='route-card-route_fastest']", timeout=15000)
+            page.wait_for_selector("[data-testid='route-card-route_transit']", timeout=15000)
             page.wait_for_timeout(1200)
 
             safe_card_text = page.locator("[data-testid='route-card-route_safe']").first.inner_text()
-            fastest_card_text = page.locator("[data-testid='route-card-route_fastest']").first.inner_text()
+            transit_card_text = page.locator("[data-testid='route-card-route_transit']").first.inner_text()
 
             self.assertIn("Mappls", safe_card_text, f"Safe card must show Mappls pill when sourced from Mappls; got: {safe_card_text}")
             self.assertIn("Powered by Mappls", safe_card_text, "Mappls-sourced route must display attribution")
 
-            self.assertIn("OSRM", fastest_card_text, f"Fastest card must show OSRM when Mappls failed for it; got: {fastest_card_text}")
-            self.assertNotIn("Mappls", fastest_card_text, f"Fastest card must NOT claim Mappls when sourced from OSRM; got: {fastest_card_text}")
+            self.assertIn("OSRM", transit_card_text, f"Transit card must show OSRM (it is fetched from OSRM); got: {transit_card_text}")
+            self.assertNotIn("Mappls", transit_card_text, f"Transit card must NOT claim Mappls when sourced from OSRM; got: {transit_card_text}")
+
+            # Every card that mentions Mappls must carry the attribution; no card may claim both engines.
+            for card in page.locator("[data-testid^='route-card-']").all():
+                text = card.inner_text()
+                if "Mappls" in text:
+                    self.assertIn("Powered by Mappls", text)
+                    self.assertNotIn("OSRM Road Graph", text)
             browser.close()
 
 
