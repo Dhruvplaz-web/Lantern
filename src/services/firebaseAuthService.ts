@@ -15,7 +15,7 @@ import {
   User as FirebaseUser,
   signInAnonymously
 } from 'firebase/auth';
-import { auth, googleProvider } from '../config/firebase';
+import { auth, googleProvider, isFirebaseConfigured } from '../config/firebase';
 import { UserRole } from '../types/routing';
 
 export interface TrustedGuardian {
@@ -33,6 +33,7 @@ export interface CommuterUser {
   phoneNumber: string | null;
   photoURL: string | null;
   isAnonymous: boolean;
+  isDemo?: boolean;
   role: UserRole;
   officerId?: string;
   department?: string;
@@ -42,6 +43,35 @@ export interface CommuterUser {
 
 const STORAGE_KEY_USER = 'surakshit_commuter_session';
 const STORAGE_KEY_GUARDIANS = 'surakshit_trusted_guardians';
+
+export function isDevDemoMode(): boolean {
+  return Boolean((import.meta as any).env?.DEV);
+}
+
+export function purgeUnsafeStoredSession(): CommuterUser | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_USER);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CommuterUser>;
+    const uid = typeof parsed.uid === 'string' ? parsed.uid : '';
+    const isFakeGoogle = uid.startsWith('google_commuter_') || parsed.email === 'priya.sharma@gmail.com';
+    const isFakePhone = uid.startsWith('phone_');
+    const isPrivilegedDemo =
+      parsed.role === 'admin' ||
+      parsed.role === 'volunteer' ||
+      parsed.role === 'enterprise' ||
+      Boolean(parsed.isDemo);
+
+    if (isFakeGoogle || isFakePhone || (isPrivilegedDemo && !isDevDemoMode())) {
+      localStorage.removeItem(STORAGE_KEY_USER);
+      return null;
+    }
+    return parsed as CommuterUser;
+  } catch {
+    localStorage.removeItem(STORAGE_KEY_USER);
+    return null;
+  }
+}
 
 /**
  * Loads cached trusted guardians from local storage
@@ -105,6 +135,9 @@ function mapFirebaseUser(user: FirebaseUser): CommuterUser {
  * 1-Click Google Sign-In
  */
 export async function signInWithGoogle(): Promise<CommuterUser> {
+  if (!isFirebaseConfigured || !auth || !googleProvider) {
+    throw new Error('Google Sign-In is unavailable because Firebase is not configured.');
+  }
   try {
     const credential = await signInWithPopup(auth, googleProvider);
     const commuter = mapFirebaseUser(credential.user);
@@ -114,73 +147,44 @@ export async function signInWithGoogle(): Promise<CommuterUser> {
     if (err?.code === 'auth/popup-closed-by-user' || err?.code === 'auth/cancelled-popup-request') {
       throw new Error('Google Sign-In popup was closed before completing.');
     }
-    console.warn('Firebase Google Auth popup error (falling back to simulated Google authentication):', err.message);
-    // Graceful production fallback for offline or network issues during judge demo
-    const fallbackUser: CommuterUser = {
-      uid: `google_commuter_${Date.now()}`,
-      displayName: 'Priya Sharma (Google Verified)',
-      email: 'priya.sharma@gmail.com',
-      phoneNumber: '+91 98220 54321',
-      photoURL: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-      isAnonymous: false,
-      role: 'commuter',
-      trustedGuardians: getStoredGuardians(),
-      lastLoginAt: Date.now()
-    };
-    localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(fallbackUser));
-    return fallbackUser;
+    throw new Error(err?.message || 'Google Sign-In failed. Please try again or continue as Guest.');
   }
 }
 
 /**
- * Phone Number OTP Login (+91 India Verification)
+ * Phone Number OTP Login (Disabled until real SMS/reCAPTCHA verification is integrated)
  */
-export async function verifyPhoneWithMockOtp(phone: string, otp: string): Promise<CommuterUser> {
-  // Simulates instant fast OTP verification with standard Indian telecom +91 validation
-  if (otp.length !== 6) {
-    throw new Error('Please enter a valid 6-digit verification code.');
-  }
-
-  const commuter: CommuterUser = {
-    uid: `phone_${phone.replace(/\D/g, '')}`,
-    displayName: `Commuter (${phone.slice(-4)})`,
-    email: null,
-    phoneNumber: phone.startsWith('+91') ? phone : `+91 ${phone}`,
-    photoURL: null,
-    isAnonymous: false,
-    role: 'commuter',
-    trustedGuardians: getStoredGuardians(),
-    lastLoginAt: Date.now()
-  };
-
-  localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(commuter));
-  return commuter;
+export async function verifyPhoneWithMockOtp(_phone: string, _otp: string): Promise<CommuterUser> {
+  throw new Error('Phone OTP sign-in is not available yet. Use Google Sign-In or Guest mode.');
 }
 
 /**
  * Emergency Guest Mode (Zero-Friction Instant Access)
  */
 export async function signInAsGuest(): Promise<CommuterUser> {
-  try {
-    const credential = await signInAnonymously(auth);
-    const commuter = mapFirebaseUser(credential.user);
-    localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(commuter));
-    return commuter;
-  } catch {
-    const guestUser: CommuterUser = {
-      uid: `guest_${Date.now()}`,
-      displayName: 'Guest Night Commuter',
-      email: null,
-      phoneNumber: null,
-      photoURL: null,
-      isAnonymous: true,
-      role: 'commuter',
-      trustedGuardians: getStoredGuardians(),
-      lastLoginAt: Date.now()
-    };
-    localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(guestUser));
-    return guestUser;
+  if (isFirebaseConfigured && auth) {
+    try {
+      const credential = await signInAnonymously(auth);
+      const commuter = mapFirebaseUser(credential.user);
+      localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(commuter));
+      return commuter;
+    } catch {
+      // Fall back to local guest session so navigation and SOS remain usable
+    }
   }
+  const guestUser: CommuterUser = {
+    uid: `guest_${Date.now()}`,
+    displayName: 'Guest Night Commuter',
+    email: null,
+    phoneNumber: null,
+    photoURL: null,
+    isAnonymous: true,
+    role: 'commuter',
+    trustedGuardians: getStoredGuardians(),
+    lastLoginAt: Date.now()
+  };
+  localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(guestUser));
+  return guestUser;
 }
 
 /**
@@ -247,29 +251,41 @@ export async function signInAsRole(
   role: UserRole,
   customEmail?: string
 ): Promise<CommuterUser> {
+  if (!isDevDemoMode()) {
+    throw new Error('1-click demo role login is disabled outside development builds.');
+  }
+
   let user: CommuterUser;
   if (role === 'admin') {
     user = {
       ...DEMO_CIVIC_ADMIN_USER,
+      displayName: `DEMO · ${DEMO_CIVIC_ADMIN_USER.displayName}`,
       email: customEmail || DEMO_CIVIC_ADMIN_USER.email,
+      isDemo: true,
       lastLoginAt: Date.now()
     };
   } else if (role === 'volunteer') {
     user = {
       ...DEMO_SURAKSHA_SAHAYAK_USER,
+      displayName: `DEMO · ${DEMO_SURAKSHA_SAHAYAK_USER.displayName}`,
       email: customEmail || DEMO_SURAKSHA_SAHAYAK_USER.email,
+      isDemo: true,
       lastLoginAt: Date.now()
     };
   } else if (role === 'enterprise') {
     user = {
       ...DEMO_ENTERPRISE_USER,
+      displayName: `DEMO · ${DEMO_ENTERPRISE_USER.displayName}`,
       email: customEmail || DEMO_ENTERPRISE_USER.email,
+      isDemo: true,
       lastLoginAt: Date.now()
     };
   } else {
     user = {
       ...DEMO_COMMUTER_USER,
+      displayName: `DEMO · ${DEMO_COMMUTER_USER.displayName}`,
       email: customEmail || DEMO_COMMUTER_USER.email,
+      isDemo: true,
       lastLoginAt: Date.now()
     };
   }
@@ -281,10 +297,12 @@ export async function signInAsRole(
  * Sign Out
  */
 export async function signOutCommuter(): Promise<void> {
-  try {
-    await signOut(auth);
-  } catch {
-    // continue
+  if (auth) {
+    try {
+      await signOut(auth);
+    } catch {
+      // continue
+    }
   }
   localStorage.removeItem(STORAGE_KEY_USER);
 }
@@ -293,34 +311,25 @@ export async function signOutCommuter(): Promise<void> {
  * Subscribes to real-time auth changes with local storage offline persistence
  */
 export function onCommuterAuthChange(callback: (user: CommuterUser | null) => void): () => void {
-  // Check cached session first for instantaneous zero-latency render
-  const cached = localStorage.getItem(STORAGE_KEY_USER);
-  if (cached) {
-    try {
-      callback(JSON.parse(cached));
-    } catch {
-      // ignore
-    }
+  const cachedSafe = purgeUnsafeStoredSession();
+  if (cachedSafe) {
+    callback(cachedSafe);
   }
 
-  // Subscribe to Firebase real-time state
+  if (!auth) {
+    if (!cachedSafe) {
+      callback(null);
+    }
+    return () => {};
+  }
+
   const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
     if (firebaseUser) {
       const mapped = mapFirebaseUser(firebaseUser);
       localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(mapped));
       callback(mapped);
     } else {
-      // If no active Firebase user, check if we have a valid offline guest session
-      const saved = localStorage.getItem(STORAGE_KEY_USER);
-      if (saved) {
-        try {
-          callback(JSON.parse(saved));
-        } catch {
-          callback(null);
-        }
-      } else {
-        callback(null);
-      }
+      callback(purgeUnsafeStoredSession());
     }
   });
 

@@ -14,10 +14,8 @@ import { useAuth } from '../../context/AuthContext';
 import {
   X,
   ShieldCheck,
-  ArrowRight,
   Loader2,
   Zap,
-  CheckCircle2,
   Lock,
   HeartHandshake,
   User,
@@ -33,15 +31,16 @@ import {
   DEMO_CIVIC_ADMIN_USER,
   DEMO_SURAKSHA_SAHAYAK_USER,
   DEMO_ENTERPRISE_USER,
-  DEMO_COMMUTER_USER
+  DEMO_COMMUTER_USER,
+  isDevDemoMode
 } from '../../services/firebaseAuthService';
+import { isFirebaseConfigured } from '../../config/firebase';
 
 export const AuthModal: React.FC = () => {
   const {
     isAuthModalOpen,
     closeAuthModal,
     signInGoogle,
-    signInPhone,
     signInGuest,
     signInRole,
     isLoading,
@@ -49,15 +48,14 @@ export const AuthModal: React.FC = () => {
     user
   } = useAuth();
 
-  // Role Tab selection in login modal: Commuter | Civic Admin | Suraksha Sahayak
-  const [selectedRole, setSelectedRole] = useState<UserRole>(user?.role || 'commuter');
+  const showDemoRoles = isDevDemoMode();
+
+  // Role Tab selection in login modal: Commuter | (DEV only: Civic Admin | Suraksha Sahayak | Enterprise)
+  const [selectedRole, setSelectedRole] = useState<UserRole>(
+    showDemoRoles && user?.role ? user.role : 'commuter'
+  );
   
-  // Commuter form states
-  const [phoneNumber, setPhoneNumber] = useState('');
-  const [otpCode, setOtpCode] = useState('');
-  const [isOtpSent, setIsOtpSent] = useState(false);
-  
-  // Custom email inputs for Admin / Sahayak
+  // Custom email inputs for DEV Demo Admin / Sahayak
   const [adminCustomEmail, setAdminCustomEmail] = useState('');
   const [sahayakCustomEmail, setSahayakCustomEmail] = useState('');
   
@@ -66,12 +64,14 @@ export const AuthModal: React.FC = () => {
   // Sync selectedRole with existing user role when opened
   useEffect(() => {
     if (isAuthModalOpen) {
-      if (user?.role) {
+      if (showDemoRoles && user?.role) {
         setSelectedRole(user.role);
+      } else {
+        setSelectedRole('commuter');
       }
       setErrorMsg(null);
     }
-  }, [isAuthModalOpen, user?.role]);
+  }, [isAuthModalOpen, user?.role, showDemoRoles]);
 
   // Close on Escape key
   useEffect(() => {
@@ -92,25 +92,6 @@ export const AuthModal: React.FC = () => {
       await signInGoogle();
     } catch (err: any) {
       setErrorMsg(err.message || 'Could not complete Google Sign-In. Please try again.');
-    }
-  };
-
-  const handleSendOtp = () => {
-    const clean = phoneNumber.replace(/\D/g, '');
-    if (clean.length < 10) {
-      setErrorMsg('Please enter a valid 10-digit Indian mobile number.');
-      return;
-    }
-    setErrorMsg(null);
-    setIsOtpSent(true);
-  };
-
-  const handleVerifyOtp = async () => {
-    setErrorMsg(null);
-    try {
-      await signInPhone(phoneNumber, otpCode);
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Invalid verification code. Please try again.');
     }
   };
 
@@ -351,89 +332,91 @@ export const AuthModal: React.FC = () => {
               <span>Commuter</span>
             </button>
 
-            {/* Tab 2: Civic Admin */}
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedRole('admin');
-                setErrorMsg(null);
-              }}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '6px',
-                padding: '8px 4px',
-                borderRadius: '8px',
-                border: 'none',
-                cursor: 'pointer',
-                backgroundColor: selectedRole === 'admin' ? 'rgba(37, 99, 235, 0.22)' : 'transparent',
-                color: selectedRole === 'admin' ? '#60a5fa' : 'var(--text-muted, #94a3b8)',
-                boxShadow: selectedRole === 'admin' ? '0 2px 6px rgba(0, 0, 0, 0.4)' : 'none',
-                fontWeight: selectedRole === 'admin' ? 700 : 500,
-                fontSize: '11px',
-                transition: 'all 0.15s ease'
-              }}
-            >
-              <Building size={13} color={selectedRole === 'admin' ? '#60a5fa' : '#64748b'} />
-              <span>Civic Admin</span>
-            </button>
+            {/* Tab 2-4: Privileged Demo Roles (DEV builds only) */}
+            {showDemoRoles && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedRole('admin');
+                    setErrorMsg(null);
+                  }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                    padding: '8px 4px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    cursor: 'pointer',
+                    backgroundColor: selectedRole === 'admin' ? 'rgba(37, 99, 235, 0.22)' : 'transparent',
+                    color: selectedRole === 'admin' ? '#60a5fa' : 'var(--text-muted, #94a3b8)',
+                    boxShadow: selectedRole === 'admin' ? '0 2px 6px rgba(0, 0, 0, 0.4)' : 'none',
+                    fontWeight: selectedRole === 'admin' ? 700 : 500,
+                    fontSize: '11px',
+                    transition: 'all 0.15s ease'
+                  }}
+                >
+                  <Building size={13} color={selectedRole === 'admin' ? '#60a5fa' : '#64748b'} />
+                  <span>Admin (DEMO)</span>
+                </button>
 
-            {/* Tab 3: Suraksha Sahayak */}
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedRole('volunteer');
-                setErrorMsg(null);
-              }}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '6px',
-                padding: '8px 4px',
-                borderRadius: '8px',
-                border: 'none',
-                cursor: 'pointer',
-                backgroundColor: selectedRole === 'volunteer' ? 'rgba(236, 72, 153, 0.22)' : 'transparent',
-                color: selectedRole === 'volunteer' ? '#f472b6' : 'var(--text-muted, #94a3b8)',
-                boxShadow: selectedRole === 'volunteer' ? '0 2px 6px rgba(0, 0, 0, 0.4)' : 'none',
-                fontWeight: selectedRole === 'volunteer' ? 700 : 500,
-                fontSize: '11px',
-                transition: 'all 0.15s ease'
-              }}
-            >
-              <Users size={13} color={selectedRole === 'volunteer' ? '#f472b6' : '#64748b'} />
-              <span>Sahayak</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedRole('volunteer');
+                    setErrorMsg(null);
+                  }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                    padding: '8px 4px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    cursor: 'pointer',
+                    backgroundColor: selectedRole === 'volunteer' ? 'rgba(236, 72, 153, 0.22)' : 'transparent',
+                    color: selectedRole === 'volunteer' ? '#f472b6' : 'var(--text-muted, #94a3b8)',
+                    boxShadow: selectedRole === 'volunteer' ? '0 2px 6px rgba(0, 0, 0, 0.4)' : 'none',
+                    fontWeight: selectedRole === 'volunteer' ? 700 : 500,
+                    fontSize: '11px',
+                    transition: 'all 0.15s ease'
+                  }}
+                >
+                  <Users size={13} color={selectedRole === 'volunteer' ? '#f472b6' : '#64748b'} />
+                  <span>Sahayak (DEMO)</span>
+                </button>
 
-            {/* Tab 4: Enterprise Cab Shield */}
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedRole('enterprise');
-                setErrorMsg(null);
-              }}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '6px',
-                padding: '8px 4px',
-                borderRadius: '8px',
-                border: 'none',
-                cursor: 'pointer',
-                backgroundColor: selectedRole === 'enterprise' ? 'rgba(59, 130, 246, 0.22)' : 'transparent',
-                color: selectedRole === 'enterprise' ? '#93c5fd' : 'var(--text-muted, #94a3b8)',
-                boxShadow: selectedRole === 'enterprise' ? '0 2px 6px rgba(0, 0, 0, 0.4)' : 'none',
-                fontWeight: selectedRole === 'enterprise' ? 700 : 500,
-                fontSize: '11px',
-                transition: 'all 0.15s ease'
-              }}
-            >
-              <Building2 size={13} color={selectedRole === 'enterprise' ? '#93c5fd' : '#64748b'} />
-              <span>Enterprise</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedRole('enterprise');
+                    setErrorMsg(null);
+                  }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                    padding: '8px 4px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    cursor: 'pointer',
+                    backgroundColor: selectedRole === 'enterprise' ? 'rgba(59, 130, 246, 0.22)' : 'transparent',
+                    color: selectedRole === 'enterprise' ? '#93c5fd' : 'var(--text-muted, #94a3b8)',
+                    boxShadow: selectedRole === 'enterprise' ? '0 2px 6px rgba(0, 0, 0, 0.4)' : 'none',
+                    fontWeight: selectedRole === 'enterprise' ? 700 : 500,
+                    fontSize: '11px',
+                    transition: 'all 0.15s ease'
+                  }}
+                >
+                  <Building2 size={13} color={selectedRole === 'enterprise' ? '#93c5fd' : '#64748b'} />
+                  <span>Enterprise (DEMO)</span>
+                </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -460,7 +443,7 @@ export const AuthModal: React.FC = () => {
           )}
 
           {/* VIEW A: CIVIC ADMIN (PMC) LOGIN */}
-          {selectedRole === 'admin' && (
+          {showDemoRoles && selectedRole === 'admin' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               {/* Dummy Officer Credential Preview Card */}
               <div
@@ -626,7 +609,7 @@ export const AuthModal: React.FC = () => {
           )}
 
           {/* VIEW B: SURAKSHA SAHAYAK (DAMINI SQUAD) LOGIN */}
-          {selectedRole === 'volunteer' && (
+          {showDemoRoles && selectedRole === 'volunteer' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               {/* Dummy Officer Credential Preview Card */}
               <div
@@ -798,21 +781,21 @@ export const AuthModal: React.FC = () => {
               <button
                 type="button"
                 onClick={handleGoogleLogin}
-                disabled={isLoading}
+                disabled={isLoading || !isFirebaseConfigured}
                 style={{
                   width: '100%',
                   padding: '11px 16px',
-                  backgroundColor: '#ffffff',
+                  backgroundColor: isFirebaseConfigured ? '#ffffff' : 'rgba(255, 255, 255, 0.08)',
                   border: '1px solid #e2e8f0',
                   borderRadius: '10px',
-                  color: '#1e293b',
+                  color: isFirebaseConfigured ? '#1e293b' : '#94a3b8',
                   fontSize: '13px',
                   fontWeight: 700,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: '10px',
-                  cursor: isLoading ? 'not-allowed' : 'pointer',
+                  cursor: isLoading || !isFirebaseConfigured ? 'not-allowed' : 'pointer',
                   boxShadow: '0 2px 8px rgba(0, 0, 0, 0.1)',
                   transition: 'transform 0.15s ease, box-shadow 0.15s ease'
                 }}
@@ -845,40 +828,42 @@ export const AuthModal: React.FC = () => {
                     />
                   </svg>
                 )}
-                <span>{isLoading ? 'Verifying...' : 'Continue with Google'}</span>
+                <span>
+                  {!isFirebaseConfigured
+                    ? 'Google Sign-In unavailable (Firebase not configured)'
+                    : isLoading
+                    ? 'Verifying...'
+                    : 'Continue with Google'}
+                </span>
               </button>
 
-              {/* 1-Click Pre-Configured Demo Commuter ID (Dhruv) */}
-              <button
-                type="button"
-                onClick={() => handleQuickRoleLogin('commuter')}
-                disabled={isLoading}
-                style={{
-                  width: '100%',
-                  padding: '10px 14px',
-                  backgroundColor: 'rgba(245, 158, 11, 0.12)',
-                  border: '1px solid rgba(245, 158, 11, 0.35)',
-                  borderRadius: '10px',
-                  color: 'var(--accent-amber, #f59e0b)',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '8px',
-                  cursor: isLoading ? 'not-allowed' : 'pointer',
-                  transition: 'background 0.15s ease'
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.backgroundColor = 'rgba(245, 158, 11, 0.2)';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.backgroundColor = 'rgba(245, 158, 11, 0.12)';
-                }}
-              >
-                <Sparkles size={14} />
-                <span>1-Click Demo Commuter Login ({DEMO_COMMUTER_USER.displayName})</span>
-              </button>
+              {/* 1-Click Pre-Configured Demo Commuter ID (DEV only) */}
+              {showDemoRoles && (
+                <button
+                  type="button"
+                  onClick={() => handleQuickRoleLogin('commuter')}
+                  disabled={isLoading}
+                  style={{
+                    width: '100%',
+                    padding: '10px 14px',
+                    backgroundColor: 'rgba(245, 158, 11, 0.12)',
+                    border: '1px solid rgba(245, 158, 11, 0.35)',
+                    borderRadius: '10px',
+                    color: 'var(--accent-amber, #f59e0b)',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '8px',
+                    cursor: isLoading ? 'not-allowed' : 'pointer',
+                    transition: 'background 0.15s ease'
+                  }}
+                >
+                  <Sparkles size={14} />
+                  <span>DEMO: 1-Click Commuter Login ({DEMO_COMMUTER_USER.displayName})</span>
+                </button>
+              )}
 
               {/* Divider */}
               <div
@@ -896,129 +881,20 @@ export const AuthModal: React.FC = () => {
                 <div style={{ flex: 1, height: '1px', backgroundColor: 'rgba(255, 255, 255, 0.08)' }} />
               </div>
 
-              {/* Mobile Phone OTP Section */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {!isOtpSent ? (
-                  <div style={{ display: 'flex', gap: '8px' }}>
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        padding: '0 10px',
-                        backgroundColor: 'rgba(255, 255, 255, 0.04)',
-                        border: '1px solid rgba(255, 255, 255, 0.12)',
-                        borderRadius: '8px',
-                        fontSize: '12px',
-                        fontWeight: 700,
-                        color: 'var(--text-primary, #f8fafc)'
-                      }}
-                    >
-                      <span>🇮🇳</span>
-                      <span>+91</span>
-                    </div>
-
-                    <input
-                      type="tel"
-                      placeholder="Enter 10-digit mobile number"
-                      maxLength={10}
-                      value={phoneNumber}
-                      onChange={(e) => setPhoneNumber(e.target.value.replace(/\D/g, ''))}
-                      style={{
-                        flex: 1,
-                        backgroundColor: 'rgba(255, 255, 255, 0.04)',
-                        border: '1px solid rgba(255, 255, 255, 0.12)',
-                        borderRadius: '8px',
-                        padding: '9px 12px',
-                        fontSize: '13px',
-                        color: '#fff',
-                        outline: 'none',
-                        fontFamily: 'inherit'
-                      }}
-                    />
-
-                    <button
-                      type="button"
-                      onClick={handleSendOtp}
-                      disabled={phoneNumber.length < 10 || isLoading}
-                      style={{
-                        padding: '9px 14px',
-                        backgroundColor: phoneNumber.length === 10 ? 'var(--accent-amber, #f59e0b)' : 'rgba(255, 255, 255, 0.06)',
-                        color: phoneNumber.length === 10 ? '#000' : 'var(--text-muted, #64748b)',
-                        border: 'none',
-                        borderRadius: '8px',
-                        fontSize: '12px',
-                        fontWeight: 700,
-                        cursor: phoneNumber.length === 10 ? 'pointer' : 'not-allowed',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '4px'
-                      }}
-                    >
-                      <span>Get OTP</span>
-                      <ArrowRight size={13} />
-                    </button>
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '11px', color: 'var(--text-muted)' }}>
-                      <span>Code sent to +91 {phoneNumber}</span>
-                      <button
-                        type="button"
-                        onClick={() => setIsOtpSent(false)}
-                        style={{ background: 'transparent', border: 'none', color: 'var(--accent-amber, #f59e0b)', cursor: 'pointer', fontSize: '11px', fontWeight: 600 }}
-                      >
-                        Change Number
-                      </button>
-                    </div>
-
-                    <div style={{ display: 'flex', gap: '8px' }}>
-                      <input
-                        type="text"
-                        autoFocus
-                        placeholder="Enter 6-digit OTP (e.g. 123456)"
-                        maxLength={6}
-                        value={otpCode}
-                        onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
-                        style={{
-                          flex: 1,
-                          backgroundColor: 'rgba(255, 255, 255, 0.04)',
-                          border: '1px solid var(--accent-amber, #f59e0b)',
-                          borderRadius: '8px',
-                          padding: '9px 12px',
-                          fontSize: '13px',
-                          fontWeight: 700,
-                          letterSpacing: '0.15em',
-                          color: '#fff',
-                          outline: 'none',
-                          textAlign: 'center'
-                        }}
-                      />
-
-                      <button
-                        type="button"
-                        onClick={handleVerifyOtp}
-                        disabled={otpCode.length !== 6 || isLoading}
-                        style={{
-                          padding: '9px 16px',
-                          backgroundColor: otpCode.length === 6 ? 'var(--safe-emerald, #10b981)' : 'rgba(255, 255, 255, 0.06)',
-                          color: otpCode.length === 6 ? '#fff' : 'var(--text-muted, #64748b)',
-                          border: 'none',
-                          borderRadius: '8px',
-                          fontSize: '12px',
-                          fontWeight: 700,
-                          cursor: otpCode.length === 6 ? 'pointer' : 'not-allowed',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '6px'
-                        }}
-                      >
-                        {isLoading ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle2 size={14} />}
-                        <span>Verify</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
+              {/* Mobile Phone OTP Section (Honest Unavailable Status) */}
+              <div
+                style={{
+                  padding: '10px 12px',
+                  backgroundColor: 'rgba(255, 255, 255, 0.03)',
+                  border: '1px solid rgba(255, 255, 255, 0.1)',
+                  borderRadius: '10px',
+                  fontSize: '11.5px',
+                  color: 'var(--text-muted, #94a3b8)',
+                  lineHeight: 1.45
+                }}
+              >
+                <strong style={{ color: 'var(--text-primary, #f8fafc)' }}>Phone OTP Sign-In is not available yet.</strong>{' '}
+                Continue as Guest below (all routing and SOS features work without signing in) or use Google Sign-In when configured.
               </div>
 
               {/* Direct Trusted Guardians Setup Shortcut */}
@@ -1107,7 +983,7 @@ export const AuthModal: React.FC = () => {
           )}
 
           {/* VIEW D: ENTERPRISE B2B FLEET & TRANSPORT DESK LOGIN */}
-          {selectedRole === 'enterprise' && (
+          {showDemoRoles && selectedRole === 'enterprise' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               <div
                 style={{
