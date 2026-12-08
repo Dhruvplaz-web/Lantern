@@ -7,6 +7,7 @@ import {
   createSemanticSegments,
   generateRouteManeuvers,
   fetchOsrmRoutes,
+  getDistanceMeters,
   OsrmRouteResult
 } from './routeHelpers';
 import { fetchMapplsRoutes } from '../../services/mapplsRoutingService';
@@ -42,7 +43,7 @@ export async function solveFastestRoute(
     : null;
 
   if (!bestFastest) {
-    const directDist = Math.round(Math.hypot((dest[0] - origin[0]) * 111320, (dest[1] - origin[1]) * 105000));
+    const directDist = Math.max(50, Math.round(getDistanceMeters(origin, dest)));
     return calculateFastestRoute([origin, dest], directDist, profile, activeEvents, undefined, undefined, 'offline_fallback', true);
   }
 

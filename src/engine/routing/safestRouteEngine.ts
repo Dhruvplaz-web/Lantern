@@ -7,9 +7,9 @@ import {
   createSemanticSegments, 
   generateRouteManeuvers,
   fetchOsrmRoutes,
-  snapToNearestRoad,
   findCorridorWaypoint,
-  calculateLateralCorridorWaypoint,
+  validateWaypointRoute,
+  getDistanceMeters,
   calculateShieldCost,
   OsrmRouteResult
 } from './routeHelpers';
@@ -29,38 +29,50 @@ export async function solveSafestRoute(
   const osrmMode = resolveOsrmMode(profile);
   const mapplsProfile: 'walking' | 'driving' = osrmMode === 'foot' ? 'walking' : 'driving';
 
-  // Step 1: Identify best verified Safe Haven or illuminated arterial corridor waypoint
+  // Step 1: Identify real Safe Haven or known landmark waypoint (null if none qualifies; never invent lateral offset)
   const rawSafeWp = findCorridorWaypoint(origin, dest, 'safe_haven');
 
-  // Step 2: Query Mappls primary routing (via-haven + direct with alternatives)
-  const [mapplsCorridor, mapplsDirect] = await Promise.all([
-    fetchMapplsRoutes([origin, rawSafeWp, dest], mapplsProfile, false),
-    fetchMapplsRoutes([origin, dest], mapplsProfile, true)
+  // Step 2: Query Mappls primary routing (direct alternatives + optional real waypoint)
+  const [mapplsDirect, mapplsCorridor] = await Promise.all([
+    fetchMapplsRoutes([origin, dest], mapplsProfile, true),
+    rawSafeWp ? fetchMapplsRoutes([origin, rawSafeWp, dest], mapplsProfile, false) : Promise.resolve([] as OsrmRouteResult[])
   ]);
 
-  let candidates: OsrmRouteResult[] = [
-    ...mapplsCorridor,
-    ...mapplsDirect
-  ].filter(r => r.coordinates && r.coordinates.length > 1);
+  let directCandidates: OsrmRouteResult[] = mapplsDirect.filter(r => r.coordinates && r.coordinates.length > 1);
+  let waypointCandidates: OsrmRouteResult[] = mapplsCorridor.filter(r => r.coordinates && r.coordinates.length > 1);
 
   // Fallback strictly to OSRM only when Mappls returns no valid routes
-  if (candidates.length === 0) {
-    const snappedSafeWp = await snapToNearestRoad(rawSafeWp, osrmMode);
-    const [corridorRoutes, directRoutes] = await Promise.all([
-      fetchOsrmRoutes([origin, snappedSafeWp, dest], osrmMode, false),
-      fetchOsrmRoutes([origin, dest], osrmMode, true)
+  if (directCandidates.length === 0 && waypointCandidates.length === 0) {
+    const [osrmDirect, osrmCorridor] = await Promise.all([
+      fetchOsrmRoutes([origin, dest], osrmMode, true),
+      rawSafeWp ? fetchOsrmRoutes([origin, rawSafeWp, dest], osrmMode, false) : Promise.resolve([] as OsrmRouteResult[])
     ]);
-    candidates = [...corridorRoutes, ...directRoutes].filter(r => r.coordinates && r.coordinates.length > 1);
+    directCandidates = osrmDirect.filter(r => r.coordinates && r.coordinates.length > 1);
+    waypointCandidates = osrmCorridor.filter(r => r.coordinates && r.coordinates.length > 1);
   }
 
-  // Step 3: Evaluate each candidate independently from its OWN geometry
-  let bestCandidate: OsrmRouteResult | null = null;
+  const allRawCandidates = [...directCandidates, ...waypointCandidates];
+  const directFastest = allRawCandidates.length > 0
+    ? [...(directCandidates.length > 0 ? directCandidates : allRawCandidates)].sort(
+        (a, b) => a.durationMinutes - b.durationMinutes || a.distanceMeters - b.distanceMeters
+      )[0]
+    : null;
+
+  const validWaypoints = waypointCandidates.filter(c => validateWaypointRoute(c, directFastest));
+  const candidates = [...directCandidates, ...validWaypoints].filter(c =>
+    !directFastest || directFastest.distanceMeters <= 0 || c.distanceMeters <= directFastest.distanceMeters * 1.30
+  );
+
+  // Step 3: Pick highest safety score (tie-break by lowest shield cost). If none beats directFastest on safety, Safe may equal Fastest.
+  let bestCandidate: OsrmRouteResult | null = directFastest;
+  let bestSafetyScore = directFastest
+    ? evaluateCorridorFactors(directFastest.coordinates, activeEvents, directFastest.maneuvers).compositeScore
+    : -Infinity;
   let bestShieldCost = Infinity;
 
   for (const cand of candidates) {
     const havenDist = getMinDistanceToHavens(cand.coordinates);
     const f = evaluateCorridorFactors(cand.coordinates, activeEvents, cand.maneuvers);
-
     const shieldCost = calculateShieldCost(
       cand.distanceMeters,
       f.lighting,
@@ -69,17 +81,17 @@ export async function solveSafestRoute(
       f.incidentPenalty
     );
 
-    if (shieldCost < bestShieldCost) {
+    if (f.compositeScore > bestSafetyScore || (f.compositeScore === bestSafetyScore && shieldCost < bestShieldCost)) {
+      bestSafetyScore = f.compositeScore;
       bestShieldCost = shieldCost;
       bestCandidate = cand;
     }
   }
 
-  // Fallback if network fails: explicit offline synthetic estimate (never claim road-aligned or Mappls/NASA)
+  // Fallback if network fails: explicit 2-point offline synthetic estimate (no lateral waypoint)
   if (!bestCandidate) {
-    const lateralWp = calculateLateralCorridorWaypoint(origin, dest, 'left', 0.25, 220);
-    const synthCoords: [number, number][] = [origin, lateralWp, dest];
-    const synthDist = Math.round(Math.hypot((dest[0] - origin[0]) * 111320, (dest[1] - origin[1]) * 105000) * 1.15);
+    const synthCoords: [number, number][] = [origin, dest];
+    const synthDist = Math.max(50, Math.round(getDistanceMeters(origin, dest)));
     return calculateSafestRoute(synthCoords, synthDist, profile, activeEvents, undefined, undefined, 'offline_fallback', true);
   }
 

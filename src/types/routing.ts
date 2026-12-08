@@ -96,6 +96,8 @@ export interface RouteOption {
   isRecommendedNightRoute?: boolean;
   warningNotice?: string;
   isIdenticalToOtherRoutes?: boolean;
+  sameCorridorAsFastest?: boolean;
+  alternativesFound?: number;
   sameRouteReason?: string;
   divergencePoint?: [number, number]; // [lat, lng] where this route splits from fastest/safe
   convergencePoint?: [number, number]; // [lat, lng] where this route rejoins

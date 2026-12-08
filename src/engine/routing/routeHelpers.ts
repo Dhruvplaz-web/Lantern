@@ -348,28 +348,24 @@ export function calculateLateralCorridorWaypoint(
 }
 
 /**
- * Selects an optimal intermediate waypoint between origin and destination
- * to guarantee that Safest, SwiftSafe, and Transit routes traverse different physical roads.
+ * Selects an intermediate waypoint between origin and destination ONLY from real verified places
+ * (safe havens or known landmarks). Returns null when no real place qualifies (never invents lateral offsets).
  */
 export function findCorridorWaypoint(
   origin: [number, number],
   dest: [number, number],
   strategy: 'safe_haven' | 'necessity' | 'transit'
-): [number, number] {
+): [number, number] | null {
   const directDist = getDistanceMeters(origin, dest);
   const liveHavens = getKnownSafeHavensSync(origin);
   const candidateHavens = liveHavens.length > 0 ? liveHavens : PUNE_SAFE_HAVENS;
 
-  // Only micro trips under 120m return pure midpoint without lateral deviation
+  // Micro trips under 120m do not need an intermediate waypoint
   if (directDist < 120) {
-    return [
-      Number(((origin[0] + dest[0]) / 2).toFixed(5)),
-      Number(((origin[1] + dest[1]) / 2).toFixed(5))
-    ];
+    return null;
   }
 
   if (strategy === 'safe_haven') {
-    // Look for verified Police Station, Women Helpdesk, or 24/7 Hospital in the corridor
     let bestHaven: [number, number] | null = null;
     let bestScore = -Infinity;
 
@@ -380,7 +376,6 @@ export function findCorridorWaypoint(
       const totalDetour = dOrigin + dDest;
       const ratio = totalDetour / directDist;
 
-      // Haven must sit in a reasonable corridor (adding between 5% and 55% detour)
       if (ratio >= 1.05 && ratio <= 1.55 && dOrigin >= directDist * 0.10 && dDest >= directDist * 0.10) {
         const score = (h.trustScore || 85) - ratio * 15;
         if (score > bestScore) {
@@ -392,7 +387,6 @@ export function findCorridorWaypoint(
 
     if (bestHaven) return bestHaven;
 
-    // Check pan-India landmarks
     for (const lm of PAN_INDIA_LANDMARKS) {
       const dOrigin = getDistanceMeters(origin, lm.coordinates);
       const dDest = getDistanceMeters(lm.coordinates, dest);
@@ -402,18 +396,16 @@ export function findCorridorWaypoint(
       }
     }
 
-    // Fallback: guaranteed lateral offset to primary illuminated arterial corridor
-    return calculateLateralCorridorWaypoint(origin, dest, 'left', 0.24, 240);
+    return null;
   }
 
   if (strategy === 'transit') {
-    // Look for transit station or transit boulevard in the corridor
     let bestTransit: [number, number] | null = null;
     let minDetour = Infinity;
 
     for (const h of candidateHavens) {
-      const isTransit = h.type === 'transit_hub' || 
-        h.name.toLowerCase().includes('metro') || 
+      const isTransit = h.type === 'transit_hub' ||
+        h.name.toLowerCase().includes('metro') ||
         h.name.toLowerCase().includes('station') ||
         h.name.toLowerCase().includes('depot') ||
         h.name.toLowerCase().includes('stand') ||
@@ -436,7 +428,6 @@ export function findCorridorWaypoint(
 
     if (bestTransit) return bestTransit;
 
-    // Check nationwide transit landmarks
     for (const lm of PAN_INDIA_LANDMARKS) {
       if (lm.category === 'transit') {
         const dOrigin = getDistanceMeters(origin, lm.coordinates);
@@ -448,11 +439,10 @@ export function findCorridorWaypoint(
       }
     }
 
-    return calculateLateralCorridorWaypoint(origin, dest, 'right', 0.25, 260);
+    return null;
   }
 
   // strategy === 'necessity' (Swift & Safe / Balanced)
-  // Look for 24/7 lighted commercial avenue
   for (const lm of PAN_INDIA_LANDMARKS) {
     if (lm.category === 'it_hub' || lm.category === 'landmark') {
       const dOrigin = getDistanceMeters(origin, lm.coordinates);
@@ -464,7 +454,108 @@ export function findCorridorWaypoint(
     }
   }
 
-  return calculateLateralCorridorWaypoint(origin, dest, 'left', 0.16, 180);
+  return null;
+}
+
+/**
+ * Validates a waypoint-routed candidate against a direct baseline:
+ * (a) total distance <= 1.30x direct distance
+ * (b) no U-turn: heading reversal > 150 degrees within 60 m of path
+ * (c) no repeated stretch: same 30 m spatial cell visited more than twice
+ */
+export function validateWaypointRoute(
+  candidate: { coordinates: [number, number][]; distanceMeters: number },
+  direct?: { distanceMeters: number } | null
+): boolean {
+  if (!candidate.coordinates || candidate.coordinates.length < 2) return false;
+
+  // (a) Distance cap
+  if (direct && direct.distanceMeters > 0 && candidate.distanceMeters > direct.distanceMeters * 1.30) {
+    return false;
+  }
+
+  // (b) No U-turn (>150 deg heading change within 60 m of path)
+  const segments: Array<{ bearing: number; len: number }> = [];
+  for (let i = 0; i < candidate.coordinates.length - 1; i++) {
+    const len = getDistanceMeters(candidate.coordinates[i], candidate.coordinates[i + 1]);
+    if (len >= 5) {
+      segments.push({
+        bearing: calculateBearing(candidate.coordinates[i], candidate.coordinates[i + 1]),
+        len
+      });
+    }
+  }
+
+  for (let i = 0; i < segments.length; i++) {
+    let cumDist = 0;
+    for (let j = i + 1; j < segments.length; j++) {
+      cumDist += segments[j - 1].len;
+      if (cumDist > 60) break;
+      const diff = Math.abs(((segments[j].bearing - segments[i].bearing + 540) % 360) - 180);
+      if (diff > 150) {
+        return false;
+      }
+    }
+  }
+
+  // (c) No repeated stretch: same ~30 m cell entered more than twice
+  const cellVisits = new Map<string, number>();
+  let prevCell: string | null = null;
+  for (const pt of candidate.coordinates) {
+    const cell = `${Math.round(pt[0] * 3700)},${Math.round(pt[1] * 3500)}`;
+    if (cell !== prevCell) {
+      const nextCount = (cellVisits.get(cell) ?? 0) + 1;
+      if (nextCount > 2) return false;
+      cellVisits.set(cell, nextCount);
+      prevCell = cell;
+    }
+  }
+
+  return true;
+}
+
+/**
+ * Returns true if >= 95% of sampled points of coordsA lie within 25 m of coordsB.
+ */
+export function isSameCorridor(
+  coordsA: [number, number][],
+  coordsB: [number, number][]
+): boolean {
+  if (!coordsA || !coordsB || coordsA.length === 0 || coordsB.length === 0) return false;
+  const stepA = Math.max(1, Math.floor(coordsA.length / 60));
+  const stepB = Math.max(1, Math.floor(coordsB.length / 120));
+  let sampled = 0;
+  let within25m = 0;
+
+  for (let i = 0; i < coordsA.length; i += stepA) {
+    sampled++;
+    const ptA = coordsA[i];
+    let hit = false;
+    for (let j = 0; j < coordsB.length; j += stepB) {
+      if (getDistanceMeters(ptA, coordsB[j]) <= 25) {
+        hit = true;
+        break;
+      }
+    }
+    if (hit) within25m++;
+  }
+
+  return sampled > 0 && within25m / sampled >= 0.95;
+}
+
+/**
+ * Counts distinct physical corridors among candidate geometries using isSameCorridor.
+ */
+export function countDistinctCorridors(candidates: Array<{ coordinates: [number, number][] }>): number {
+  const unique: Array<{ coordinates: [number, number][] }> = [];
+  for (const cand of candidates) {
+    if (!cand.coordinates || cand.coordinates.length < 2) continue;
+    const matchesExisting = unique.some(u => isSameCorridor(cand.coordinates, u.coordinates));
+    if (!matchesExisting) {
+      unique.push(cand);
+    }
+  }
+  return unique.length;
 }
 
 /**
@@ -658,7 +749,6 @@ export function parseOsrmSteps(route: any): RouteManeuver[] {
 
 const OSRM_ROUTE_CACHE = new Map<string, { ts: number; data: OsrmRouteResult[] }>();
 const OSRM_IN_FLIGHT = new Map<string, Promise<OsrmRouteResult[]>>();
-const OSRM_SNAP_CACHE = new Map<string, { ts: number; coord: [number, number] }>();
 const OSRM_CACHE_TTL_MS = 5 * 60 * 1000;
 let osrmBackoffUntil = 0;
 let osrmBackoffMs = 5000;
@@ -747,17 +837,11 @@ export async function fetchOsrmRoutes(
 }
 
 /**
- * Snaps intermediate lat/lng waypoint to nearest road (cached & deduplicated; OSRM /route also snaps natively).
+ * NOT IMPLEMENTED, returns input unchanged (no longer called by routing engines).
  */
 export async function snapToNearestRoad(
   coords: [number, number],
-  mode: string = 'driving'
+  _mode: string = 'driving'
 ): Promise<[number, number]> {
-  // OSRM /route/v1/ natively snaps every waypoint to the closest routable road segment,
-  // avoiding redundant /nearest/ HTTP round-trips that double request volume.
-  const snapKey = `${mode}|${coords[0].toFixed(3)},${coords[1].toFixed(3)}`;
-  const cached = OSRM_SNAP_CACHE.get(snapKey);
-  if (cached && Date.now() - cached.ts < OSRM_CACHE_TTL_MS) return cached.coord;
-  OSRM_SNAP_CACHE.set(snapKey, { ts: Date.now(), coord: coords });
   return coords;
 }

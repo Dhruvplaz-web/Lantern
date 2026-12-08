@@ -5,11 +5,11 @@ import { solveSafestRoute, calculateSafestRoute } from './safestRouteEngine';
 import { solveSwiftSafeRoute, calculateSwiftSafeRoute } from './swiftSafeRouteEngine';
 import { solveFastestRoute, calculateFastestRoute } from './fastestRouteEngine';
 import { calculateTransitRoute } from './transitRouteEngine';
-import { 
-  findCorridorWaypoint, 
-  snapToNearestRoad, 
-  fetchOsrmRoutes, 
+import {
+  fetchOsrmRoutes,
   analyzeRouteDivergence,
+  isSameCorridor,
+  countDistinctCorridors,
   parseOsrmSteps,
   resolveOsrmMode
 } from './routeHelpers';
@@ -146,13 +146,11 @@ export async function getOrchestratedRoutes(
       ? safeRes.value
       : calculateSafestRoute([origin, dest], directMeters, profile, activeEvents, undefined, undefined, 'offline_fallback', true);
 
-    // Phase 2: Solve SwiftSafe and Transit with knowledge of baseline geometry
+    // Phase 2: Solve SwiftSafe and Transit with knowledge of baseline geometry (no blind waypoints or snapToNearestRoad)
     const [swiftRes, transitRes] = await Promise.allSettled([
       solveSwiftSafeRoute(origin, dest, profile, activeEvents, fastest.coordinates, safe.coordinates),
       (async () => {
-        const rawTransitWp = findCorridorWaypoint(origin, dest, 'transit');
-        const snappedTransitWp = await snapToNearestRoad(rawTransitWp, preferredMode);
-        const transitRoutes = await fetchOsrmRoutes([origin, snappedTransitWp, dest], preferredMode, false);
+        const transitRoutes = await fetchOsrmRoutes([origin, dest], preferredMode, true);
         const candidate = transitRoutes.find(r => r.coordinates && r.coordinates.length > 1);
         if (candidate) {
           return calculateTransitRoute(
@@ -182,37 +180,47 @@ export async function getOrchestratedRoutes(
     const swiftSafe: RouteOption = swiftRes.status === 'fulfilled'
       ? swiftRes.value
       : calculateSwiftSafeRoute(
-          safe.isOfflineSynthetic ? [origin, dest] : safe.coordinates,
-          safe.isOfflineSynthetic ? directMeters : safe.distanceMeters,
-          profile,
-          activeEvents,
-          undefined,
-          undefined,
-          'offline_fallback',
-          true
-        );
+        safe.isOfflineSynthetic ? [origin, dest] : safe.coordinates,
+        safe.isOfflineSynthetic ? directMeters : safe.distanceMeters,
+        profile,
+        activeEvents,
+        undefined,
+        undefined,
+        'offline_fallback',
+        true
+      );
 
     const transit: RouteOption = transitRes.status === 'fulfilled'
       ? transitRes.value
       : calculateTransitRoute(
-          [origin, dest],
-          directMeters,
-          profile,
-          activeEvents,
-          undefined,
-          undefined,
-          'offline_fallback',
-          true
-        );
+        [origin, dest],
+        directMeters,
+        profile,
+        activeEvents,
+        undefined,
+        undefined,
+        'offline_fallback',
+        true
+      );
 
     // Phase 3: Topological Divergence & Identical Route Analysis (ONLY on real road-snapped geometry)
     const hasSyntheticGeometry = Boolean(safe.isOfflineSynthetic || fastest.isOfflineSynthetic);
     let divergence = undefined;
 
     if (!hasSyntheticGeometry) {
+      const alternativesFound = countDistinctCorridors([fastest, safe, swiftSafe]);
+      const safeMatchesFastest = isSameCorridor(safe.coordinates, fastest.coordinates);
+      const swiftMatchesFastest = isSameCorridor(swiftSafe.coordinates, fastest.coordinates);
+
+      fastest.alternativesFound = alternativesFound;
+      safe.alternativesFound = alternativesFound;
+      safe.sameCorridorAsFastest = safeMatchesFastest;
+      swiftSafe.alternativesFound = alternativesFound;
+      swiftSafe.sameCorridorAsFastest = swiftMatchesFastest;
+
       divergence = analyzeRouteDivergence(safe.coordinates, fastest.coordinates, 35);
 
-      if (divergence.isIdentical) {
+      if (divergence.isIdentical || safeMatchesFastest) {
         const reason = divergence.sameRouteReason || 'Single Roadway Corridor: Only 1 physically viable roadway connects these points.';
         safe.isIdenticalToOtherRoutes = true;
         safe.sameRouteReason = reason;
@@ -220,7 +228,7 @@ export async function getOrchestratedRoutes(
         fastest.sameRouteReason = reason;
         if (!swiftSafe.isOfflineSynthetic) {
           const swiftDiv = analyzeRouteDivergence(swiftSafe.coordinates, fastest.coordinates, 35);
-          if (swiftDiv.isIdentical) {
+          if (swiftDiv.isIdentical || swiftMatchesFastest) {
             swiftSafe.isIdenticalToOtherRoutes = true;
             swiftSafe.sameRouteReason = reason;
           } else {

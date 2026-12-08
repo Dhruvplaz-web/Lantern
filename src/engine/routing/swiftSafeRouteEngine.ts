@@ -7,8 +7,9 @@ import {
   createSemanticSegments,
   generateRouteManeuvers,
   fetchOsrmRoutes,
-  snapToNearestRoad,
   findCorridorWaypoint,
+  validateWaypointRoute,
+  getDistanceMeters,
   calculateSwiftSafeCost,
   areRouteCoordinatesDistinct,
   OsrmRouteResult
@@ -32,35 +33,39 @@ export async function solveSwiftSafeRoute(
   const osrmMode = resolveOsrmMode(profile);
   const mapplsProfile: 'walking' | 'driving' = osrmMode === 'foot' ? 'walking' : 'driving';
 
-  // Step 1: Identify commercial necessity avenue waypoint
+  // Step 1: Identify real commercial avenue waypoint (null if none qualifies)
   const rawSwiftWp = findCorridorWaypoint(origin, dest, 'necessity');
 
-  // Step 2: Query Mappls primary routing (corridor + direct alternatives)
-  const [mapplsCorridor, mapplsDirect] = await Promise.all([
-    fetchMapplsRoutes([origin, rawSwiftWp, dest], mapplsProfile, false),
-    fetchMapplsRoutes([origin, dest], mapplsProfile, true)
+  // Step 2: Query Mappls primary routing (direct alternatives + optional real waypoint)
+  const [mapplsDirect, mapplsCorridor] = await Promise.all([
+    fetchMapplsRoutes([origin, dest], mapplsProfile, true),
+    rawSwiftWp ? fetchMapplsRoutes([origin, rawSwiftWp, dest], mapplsProfile, false) : Promise.resolve([] as OsrmRouteResult[])
   ]);
 
-  let candidates: OsrmRouteResult[] = [
-    ...mapplsCorridor,
-    ...mapplsDirect
-  ].filter(r => r.coordinates && r.coordinates.length > 1);
+  let directCandidates: OsrmRouteResult[] = mapplsDirect.filter(r => r.coordinates && r.coordinates.length > 1);
+  let waypointCandidates: OsrmRouteResult[] = mapplsCorridor.filter(r => r.coordinates && r.coordinates.length > 1);
 
   // Fallback to OSRM only if Mappls returned no valid routes
-  if (candidates.length === 0) {
-    const snappedSwiftWp = await snapToNearestRoad(rawSwiftWp, osrmMode);
-    const [corridorRoutes, directRoutes] = await Promise.all([
-      fetchOsrmRoutes([origin, snappedSwiftWp, dest], osrmMode, false),
-      fetchOsrmRoutes([origin, dest], osrmMode, true)
+  if (directCandidates.length === 0 && waypointCandidates.length === 0) {
+    const [osrmDirect, osrmCorridor] = await Promise.all([
+      fetchOsrmRoutes([origin, dest], osrmMode, true),
+      rawSwiftWp ? fetchOsrmRoutes([origin, rawSwiftWp, dest], osrmMode, false) : Promise.resolve([] as OsrmRouteResult[])
     ]);
-    candidates = [...corridorRoutes, ...directRoutes].filter(r => r.coordinates && r.coordinates.length > 1);
+    directCandidates = osrmDirect.filter(r => r.coordinates && r.coordinates.length > 1);
+    waypointCandidates = osrmCorridor.filter(r => r.coordinates && r.coordinates.length > 1);
   }
+
+  const directFastest = directCandidates.length > 0
+    ? [...directCandidates].sort((a, b) => a.durationMinutes - b.durationMinutes || a.distanceMeters - b.distanceMeters)[0]
+    : null;
+
+  const validWaypoints = waypointCandidates.filter(c => validateWaypointRoute(c, directFastest));
+  const candidates = [...directCandidates, ...validWaypoints];
 
   // Step 3: Find candidate that balances Pareto cost and physical road distinction
   let bestCandidate: OsrmRouteResult | null = null;
   let bestCost = Infinity;
 
-  // First pass: look for a distinct candidate from both fastest and safe
   for (const cand of candidates) {
     const f = evaluateCorridorFactors(cand.coordinates, activeEvents, cand.maneuvers);
     const cost = calculateSwiftSafeCost(cand.durationMinutes, f.incidentPenalty, f.lighting);
@@ -72,7 +77,6 @@ export async function solveSwiftSafeRoute(
       ? areRouteCoordinatesDistinct(cand.coordinates, baselineSafeCoords, 30)
       : true;
 
-    // Prioritize candidates that actually offer an alternative path
     const distinctBonus = (isDistinctFromFastest && isDistinctFromSafe) ? 0.75 : 1.0;
     const adjustedCost = cost * distinctBonus;
 
@@ -82,13 +86,12 @@ export async function solveSwiftSafeRoute(
     }
   }
 
-  // Fallback to first available candidate or baseline
   if (!bestCandidate && candidates.length > 0) {
     bestCandidate = candidates[0];
   }
 
   if (!bestCandidate) {
-    const directDist = Math.round(Math.hypot((dest[0] - origin[0]) * 111320, (dest[1] - origin[1]) * 105000));
+    const directDist = Math.max(50, Math.round(getDistanceMeters(origin, dest)));
     return calculateSwiftSafeRoute([origin, dest], directDist, profile, activeEvents, undefined, undefined, 'offline_fallback', true);
   }
 
