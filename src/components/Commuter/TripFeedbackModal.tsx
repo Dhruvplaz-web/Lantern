@@ -178,7 +178,7 @@ export const TripFeedbackModal: React.FC<Props> = ({
             <div style={{ textAlign: 'center', padding: '24px 0' }}>
               <CheckCircle2 size={42} color="var(--safe-emerald, #10b981)" style={{ margin: '0 auto 12px auto' }} />
               <div style={{ fontSize: '16px', fontWeight: 800, color: 'var(--text-primary)' }}>
-                Thank you for keeping Pune safe!
+                Thank you for keeping our communities safe!
               </div>
               <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
                 Your feedback calibrates our safety cost weights for fellow nocturnal commuters.

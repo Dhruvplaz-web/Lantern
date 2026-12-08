@@ -1,4 +1,4 @@
-import { RouteOption, FactorBreakdown, DynamicEvent, TravelProfile } from '../../types/routing';
+import { RouteOption, FactorBreakdown, DynamicEvent, TravelProfile, RouteManeuver } from '../../types/routing';
 import { calculateModeDurationMinutes } from '../graphRouter';
 import { getMinDistanceToHavens, calculateHazardPenalty, createSemanticSegments, generateRouteManeuvers } from './routeHelpers';
 
@@ -6,7 +6,9 @@ export function calculateTransitRoute(
   coords: [number, number][],
   distanceMeters: number,
   profile: TravelProfile = 'pedestrian',
-  activeEvents: DynamicEvent[] = []
+  activeEvents: DynamicEvent[] = [],
+  providedDurationMinutes?: number,
+  providedManeuvers?: RouteManeuver[]
 ): RouteOption {
   const minHavenDist = getMinDistanceToHavens(coords);
   const hazardPenalty = calculateHazardPenalty(coords, activeEvents);
@@ -20,7 +22,13 @@ export function calculateTransitRoute(
     compositeScore: Math.max(30, Math.round(79 - hazardPenalty * 70))
   };
 
-  const durationMinutes = calculateModeDurationMinutes(distanceMeters, profile);
+  const durationMinutes = (providedDurationMinutes && providedDurationMinutes > 0)
+    ? providedDurationMinutes
+    : calculateModeDurationMinutes(distanceMeters, profile);
+
+  const maneuvers = (providedManeuvers && providedManeuvers.length > 0)
+    ? providedManeuvers
+    : generateRouteManeuvers(coords, 'BRTS Public Transit Boulevard');
 
   return {
     id: 'route_transit',
@@ -35,7 +43,7 @@ export function calculateTransitRoute(
     factors,
     coordinates: coords,
     segments: createSemanticSegments('transit', 'Transit Corridor & Metro Strip', coords, distanceMeters, factors, 'primary'),
-    maneuvers: generateRouteManeuvers(coords, 'BRTS Public Transit Boulevard'),
+    maneuvers,
     isRecommendedNightRoute: false,
     reasons: [
       'Follows major illuminated public transit corridors with continuous active bus stops and metro stations.',

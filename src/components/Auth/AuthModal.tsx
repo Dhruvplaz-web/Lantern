@@ -22,6 +22,7 @@ import {
   HeartHandshake,
   User,
   Building,
+  Building2,
   Users,
   BadgeCheck,
   Radio,
@@ -31,6 +32,7 @@ import { UserRole } from '../../types/routing';
 import {
   DEMO_CIVIC_ADMIN_USER,
   DEMO_SURAKSHA_SAHAYAK_USER,
+  DEMO_ENTERPRISE_USER,
   DEMO_COMMUTER_USER
 } from '../../services/firebaseAuthService';
 
@@ -272,7 +274,7 @@ export const AuthModal: React.FC = () => {
                 </span>
               </div>
               <div style={{ fontSize: '11px', color: 'var(--text-muted, #94a3b8)', marginTop: '2px' }}>
-                Pune Smart City Safety Ecosystem
+                National Smart City Safety Ecosystem
               </div>
             </div>
           </div>
@@ -288,7 +290,7 @@ export const AuthModal: React.FC = () => {
             }}
           >
             {selectedRole === 'admin'
-              ? 'Civic Admin (PMC) Login'
+              ? 'Civic Municipal Admin Login'
               : selectedRole === 'volunteer'
               ? 'Suraksha Sahayak Login'
               : 'Commuter & Guardian Login'}
@@ -302,18 +304,18 @@ export const AuthModal: React.FC = () => {
             }}
           >
             {selectedRole === 'admin'
-              ? 'Authorize as Pune Municipal Corporation officer to resolve dark spots, monitor lighting grids & push infrastructure updates.'
+              ? 'Authorize as Municipal Corporation / ULB officer to resolve dark spots, monitor lighting grids & push infrastructure updates.'
               : selectedRole === 'volunteer'
-              ? 'Authorize as Pune Police Damini Squad responder or verified citizen safety escort for live emergency distress intercepts.'
+              ? 'Authorize as Police Emergency / Pink Squad responder or verified citizen safety escort for live emergency distress intercepts.'
               : 'Sign in to plan safe nocturnal routes, view ML hazard breakdowns, and sync with Trusted Guardians for automated SOS alerts.'}
           </p>
 
-          {/* Segmented 3-Way Role Selector */}
+          {/* Segmented 4-Way Role Selector */}
           <div
             style={{
               marginTop: '16px',
               display: 'grid',
-              gridTemplateColumns: 'repeat(3, 1fr)',
+              gridTemplateColumns: 'repeat(4, 1fr)',
               gap: '6px',
               backgroundColor: 'rgba(0, 0, 0, 0.35)',
               padding: '4px',
@@ -403,6 +405,34 @@ export const AuthModal: React.FC = () => {
             >
               <Users size={13} color={selectedRole === 'volunteer' ? '#f472b6' : '#64748b'} />
               <span>Sahayak</span>
+            </button>
+
+            {/* Tab 4: Enterprise Cab Shield */}
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedRole('enterprise');
+                setErrorMsg(null);
+              }}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '6px',
+                padding: '8px 4px',
+                borderRadius: '8px',
+                border: 'none',
+                cursor: 'pointer',
+                backgroundColor: selectedRole === 'enterprise' ? 'rgba(59, 130, 246, 0.22)' : 'transparent',
+                color: selectedRole === 'enterprise' ? '#93c5fd' : 'var(--text-muted, #94a3b8)',
+                boxShadow: selectedRole === 'enterprise' ? '0 2px 6px rgba(0, 0, 0, 0.4)' : 'none',
+                fontWeight: selectedRole === 'enterprise' ? 700 : 500,
+                fontSize: '11px',
+                transition: 'all 0.15s ease'
+              }}
+            >
+              <Building2 size={13} color={selectedRole === 'enterprise' ? '#93c5fd' : '#64748b'} />
+              <span>Enterprise</span>
             </button>
           </div>
         </div>
@@ -539,12 +569,12 @@ export const AuthModal: React.FC = () => {
               {/* Optional Custom Govt Email Field */}
               <div style={{ marginTop: '4px' }}>
                 <label style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted, #94a3b8)', display: 'block', marginBottom: '6px' }}>
-                  Or enter custom PMC official email:
+                  Or enter official municipal email:
                 </label>
                 <div style={{ display: 'flex', gap: '8px' }}>
                   <input
                     type="email"
-                    placeholder="officer@pmc.punecorporation.gov.in"
+                    placeholder="officer@municipal.gov.in"
                     value={adminCustomEmail}
                     onChange={(e) => setAdminCustomEmail(e.target.value)}
                     style={{
@@ -705,12 +735,12 @@ export const AuthModal: React.FC = () => {
               {/* Optional Custom Squad/Responder Email Field */}
               <div style={{ marginTop: '4px' }}>
                 <label style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted, #94a3b8)', display: 'block', marginBottom: '6px' }}>
-                  Or enter custom responder badge email:
+                  Or enter official responder badge email:
                 </label>
                 <div style={{ display: 'flex', gap: '8px' }}>
                   <input
                     type="email"
-                    placeholder="officer@damini.punepolice.gov.in"
+                    placeholder="officer@police.gov.in"
                     value={sahayakCustomEmail}
                     onChange={(e) => setSahayakCustomEmail(e.target.value)}
                     style={{
@@ -1073,6 +1103,59 @@ export const AuthModal: React.FC = () => {
                   Continue as Guest →
                 </button>
               </div>
+            </div>
+          )}
+
+          {/* VIEW D: ENTERPRISE B2B FLEET & TRANSPORT DESK LOGIN */}
+          {selectedRole === 'enterprise' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <div
+                style={{
+                  backgroundColor: 'rgba(59, 130, 246, 0.08)',
+                  borderRadius: '12px',
+                  border: '1px solid rgba(59, 130, 246, 0.25)',
+                  padding: '16px'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+                  <Building2 size={16} color="#93c5fd" />
+                  <span style={{ fontSize: '12px', fontWeight: 800, color: '#93c5fd' }}>
+                    ENTERPRISE FLEET SAFETY OFFICER (B2B DEMO)
+                  </span>
+                </div>
+                <div style={{ fontSize: '14px', fontWeight: 800, color: 'var(--text-primary)' }}>
+                  {DEMO_ENTERPRISE_USER.displayName}
+                </div>
+                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                  {DEMO_ENTERPRISE_USER.email}
+                </div>
+                <div style={{ fontSize: '10px', color: 'var(--text-secondary)', marginTop: '4px' }}>
+                  {DEMO_ENTERPRISE_USER.department}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleQuickRoleLogin('enterprise')}
+                disabled={isLoading}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '8px',
+                  padding: '12px',
+                  borderRadius: '10px',
+                  border: 'none',
+                  backgroundColor: '#2563eb',
+                  color: '#ffffff',
+                  fontSize: '13px',
+                  fontWeight: 800,
+                  cursor: 'pointer'
+                }}
+              >
+                {isLoading ? <Loader2 size={16} className="animate-spin" /> : <Zap size={16} />}
+                <span>Access B2B Fleet Transport Desk</span>
+              </button>
             </div>
           )}
         </div>

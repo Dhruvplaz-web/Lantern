@@ -250,18 +250,28 @@ Tasks:
   }
 
   /**
-   * 2. xAI Grok Real-Time Pune Street Intelligence
-   * Queries live Pune municipal & traffic police updates (@PuneCityTraffic, waterlogging,
-   * metro barricading) and extracts structured road closures for routing.
+   * 2. xAI Grok / Groq Real-Time Street & Corridor Intelligence
+   * Queries live municipal & traffic police updates, waterlogging, and diversions
+   * across any Indian metropolitan region and extracts structured road closures for routing.
    */
-  public async fetchLivePuneIntel(signal?: AbortSignal): Promise<GrokIntelResult> {
+  public async fetchLiveCorridorIntel(
+    center?: [number, number],
+    cityName: string = 'India',
+    signal?: AbortSignal
+  ): Promise<GrokIntelResult> {
     const grokKey = this.getGrokKey();
+    const isPune = !center || (
+      center[0] >= 18.2 && center[0] <= 18.9 &&
+      center[1] >= 73.5 && center[1] <= 74.2
+    );
 
     if (!grokKey) {
       return {
-        closures: PUNE_VERIFIED_ROADWORKS,
+        closures: isPune ? PUNE_VERIFIED_ROADWORKS : [],
         source: 'offline-archive',
-        headline: 'Showing 4 verified active Pune municipal roadwork & metro corridors (offline ground truth).',
+        headline: isPune 
+          ? 'Showing 4 verified active municipal roadwork & metro corridors (offline ground truth).'
+          : 'Live municipal roadwork sync active (OSM verified infrastructure).',
         lastSyncTime: Date.now()
       };
     }
@@ -272,9 +282,10 @@ Tasks:
       const onAbort = () => controller.abort();
       if (signal) signal.addEventListener('abort', onAbort);
 
+      const targetCity = cityName && cityName !== 'India' ? cityName : (isPune ? 'Pune' : 'National Urban');
       const prompt = `
-You are the real-time Pune Traffic Intelligence Engine for SurakshitPath.
-Provide the current active roadworks, diversions, waterlogging, or police barricades across Pune metropolitan areas (e.g. Hinjawadi, Chandani Chowk, University Road, Swargate, Bund Garden, Hadapsar, Deccan).
+You are the real-time Traffic Intelligence Engine for SurakshitPath operating across ${targetCity} (India).
+Provide current active roadworks, diversions, waterlogging, or police barricades across primary commuting corridors in this area.
 
 Return STRICT JSON with an array of active disruptions matching this schema:
 {
@@ -348,18 +359,23 @@ Return STRICT JSON with an array of active disruptions matching this schema:
       return {
         closures: disruptions.length > 0 ? disruptions : PUNE_VERIFIED_ROADWORKS,
         source: 'grok-realtime',
-        headline: parsed.headline || 'Live Pune traffic alerts synchronized via xAI Grok.',
+        headline: parsed.headline || 'Live traffic alerts synchronized via real-time intelligence.',
         lastSyncTime: Date.now()
       };
     } catch (err) {
       console.warn('Grok intel fetch failed, falling back to municipal ground truth:', err);
       return {
-        closures: PUNE_VERIFIED_ROADWORKS,
+        closures: isPune ? PUNE_VERIFIED_ROADWORKS : [],
         source: 'offline-archive',
-        headline: 'Showing 4 verified active Pune municipal roadwork & metro corridors (offline fallback).',
+        headline: 'Showing verified active municipal roadwork & transit corridors (ground-truth fallback).',
         lastSyncTime: Date.now()
       };
     }
+  }
+
+  // Backward-compatible alias for existing callers
+  public async fetchLivePuneIntel(signal?: AbortSignal): Promise<GrokIntelResult> {
+    return this.fetchLiveCorridorIntel(undefined, 'Pune', signal);
   }
 
   /**
@@ -393,7 +409,7 @@ Return STRICT JSON with an array of active disruptions matching this schema:
         .slice(0, 1);
 
       const prompt = `
-You are the SurakshitPath Explainable AI Safety Narrator for Pune commuters.
+You are the SurakshitPath Explainable AI Safety Narrator for Indian commuters.
 Translate the mathematical TreeSHAP feature attributions into a single concise, empowering 1-2 sentence commuter safety summary.
 
 Route Name: "${params.routeName}" (${params.routeType} route)

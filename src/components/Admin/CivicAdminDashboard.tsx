@@ -93,10 +93,10 @@ export const CivicAdminDashboard: React.FC<Props> = ({
 
   const handleExportAuditJson = () => {
     const reportData = {
-      agency: 'Pune Municipal Corporation (PMC) & Pimpri Chinchwad Municipal Corporation (PCMC)',
-      auditTitle: 'Pune Urban Night Mobility & Municipal Infrastructure Assessment 2026',
+      agency: 'Municipal Corporation & Urban Local Body (ULB) Smart City Mission',
+      auditTitle: 'Urban Night Mobility & Municipal Infrastructure Assessment 2026',
       generatedAt: new Date().toISOString(),
-      coverageZone: 'Tathawade / Hinjawadi ⇄ Baner ⇄ Kothrud Urban Corridors',
+      coverageZone: 'National Urban Corridors & Smart City Zones',
       sdgAlignment: ['SDG 5: Gender Equality', 'SDG 11: Sustainable Cities & Communities'],
       kpiSummary: {
         totalDarkSpotDistanceKm: 13.2,
@@ -127,7 +127,7 @@ export const CivicAdminDashboard: React.FC<Props> = ({
     const featureCollection = {
       type: 'FeatureCollection',
       metadata: {
-        generator: 'SurakshitPath Municipal SCADA Defect Cockpit (PMC / PCMC)',
+        generator: 'SurakshitPath Municipal SCADA Defect Cockpit (Pan-India ULBs & Municipal Corporations)',
         exportedAt: new Date().toISOString(),
         totalDarkSpotSegments: PUNE_DARK_SPOTS.length,
         totalRoadProjects: roadProjects.length,
@@ -300,10 +300,10 @@ export const CivicAdminDashboard: React.FC<Props> = ({
           </div>
           <div>
             <div style={{ fontSize: '13px', fontWeight: 800, color: 'var(--text-primary)' }}>
-              Pune Municipal Civic Cockpit (PMC &amp; PCMC)
+              Municipal Civic Infrastructure Cockpit
             </div>
             <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-              Urban Roads, Streetlight SCADA &amp; Night Crime Prevention
+              Smart Cities Mission · Streetlight SCADA, Road Defect Tracking &amp; Night Safety
             </div>
           </div>
         </div>

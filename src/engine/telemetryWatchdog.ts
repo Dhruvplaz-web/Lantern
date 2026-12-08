@@ -51,7 +51,8 @@ export function evaluateTelemetryAnomaly(
 export async function dispatchEmergencyAlert(
   anomalyState: AnomalyCheckState,
   telemetry: TelemetryState,
-  route: RouteOption
+  route: RouteOption,
+  commuterName: string = 'Citizen Commuter (SurakshitPath)'
 ): Promise<{ success: boolean; dispatchId: string; message: string }> {
   const [lat, lng] = telemetry.currentPosition;
   const mapsLink = `https://www.google.com/maps?q=${lat},${lng}`;
@@ -60,14 +61,14 @@ export async function dispatchEmergencyAlert(
   const payload = {
     event: 'EMERGENCY_SOS_TRIGGERED',
     timestamp: now,
-    studentName: 'Dhruv / Commuter (SurakshitPath)',
+    studentName: commuterName,
     reason: anomalyState.reason === 'deviation' ? 'Critical Route Deviation (>85m off safe corridor)' : 'Prolonged Unexpected Stall (>4 min)',
     coordinates: { lat, lng },
     mapsLink,
     activeRoute: route.name,
     crossTrackMeters: telemetry.crossTrackDistanceMeters,
-    recipients: ['+91 98230 XXXXX (Parent / Guardian)', '+91 98900 XXXXX (Emergency Contact)'],
-    policeNotification: 'Alert sent to Pune Police Control (112) with telematics trace'
+    recipients: ['Emergency Contact 1 (Guardian)', 'Emergency Contact 2 (Family Circle)'],
+    policeNotification: 'Alert sent to National Emergency ERSS (112) with real-time GPS telemetry trace'
   };
 
   console.log('[SurakshitPath] Emergency Webhook Fired (n8n Payload):', payload);
@@ -78,6 +79,6 @@ export async function dispatchEmergencyAlert(
   return {
     success: true,
     dispatchId: `SOS-${Date.now().toString().slice(-6)}`,
-    message: `Emergency SOS dispatched to Trusted Contacts & Pune Police Control with live GPS: ${lat.toFixed(4)}, ${lng.toFixed(4)}`
+    message: `Emergency SOS dispatched to Trusted Contacts & National Emergency (112) with live GPS: ${lat.toFixed(4)}, ${lng.toFixed(4)}`
   };
 }

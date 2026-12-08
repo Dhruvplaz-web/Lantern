@@ -68,26 +68,32 @@ export const PUNE_VERIFIED_ROADWORKS: LiveRoadClosure[] = [
 ];
 
 // In-memory cache for live Overpass construction queries
-let cachedClosures: LiveRoadClosure[] | null = null;
-let lastFetchTime = 0;
+const closureCacheMap = new Map<string, { time: number; data: LiveRoadClosure[] }>();
 const CLOSURE_CACHE_TTL = 10 * 60 * 1000; // 10 minutes
 
 /**
- * Fetches real-time road construction & closed ways in Pune from Overpass API
- * Falls back to verified active municipal roadworks if API is slow.
+ * Fetches real-time road construction & closed ways from Overpass API
+ * Bounded dynamically around any given coordinate pair across India.
  */
-export async function fetchLiveRoadClosures(): Promise<LiveRoadClosure[]> {
+export async function fetchLiveRoadClosures(center?: [number, number]): Promise<LiveRoadClosure[]> {
+  const cacheKey = center ? `${center[0].toFixed(2)}_${center[1].toFixed(2)}` : 'default_pune';
   const now = Date.now();
-  if (cachedClosures && (now - lastFetchTime < CLOSURE_CACHE_TTL)) {
-    return cachedClosures;
+  const cached = closureCacheMap.get(cacheKey);
+  if (cached && (now - cached.time < CLOSURE_CACHE_TTL)) {
+    return cached.data;
   }
+
+  const latMin = (center ? center[0] - 0.08 : 18.44).toFixed(3);
+  const lngMin = (center ? center[1] - 0.08 : 73.72).toFixed(3);
+  const latMax = (center ? center[0] + 0.08 : 18.63).toFixed(3);
+  const lngMax = (center ? center[1] + 0.08 : 73.94).toFixed(3);
 
   const query = `
     [out:json][timeout:12];
     (
-      way["highway"="construction"](18.44,73.72,18.63,73.94);
-      way["construction"](18.44,73.72,18.63,73.94);
-      way["access"="no"](18.44,73.72,18.63,73.94);
+      way["highway"="construction"](${latMin},${lngMin},${latMax},${lngMax});
+      way["construction"](${latMin},${lngMin},${latMax},${lngMax});
+      way["access"="no"](${latMin},${lngMin},${latMax},${lngMax});
     );
     out body geom 25;
   `.trim();
@@ -150,8 +156,7 @@ export async function fetchLiveRoadClosures(): Promise<LiveRoadClosure[]> {
           }
         }
 
-        cachedClosures = consolidated;
-        lastFetchTime = now;
+        closureCacheMap.set(cacheKey, { time: now, data: consolidated });
         return consolidated;
       }
     } catch {
@@ -160,9 +165,14 @@ export async function fetchLiveRoadClosures(): Promise<LiveRoadClosure[]> {
     }
   }
 
-  // Gracefully fallback to verified municipal testbed roadworks
-  cachedClosures = PUNE_VERIFIED_ROADWORKS;
-  return PUNE_VERIFIED_ROADWORKS;
+  // Gracefully fallback to verified municipal testbed roadworks only when in Pune region
+  const isNearPune = !center || (
+    center[0] >= 18.2 && center[0] <= 18.9 &&
+    center[1] >= 73.5 && center[1] <= 74.2
+  );
+  const fallback = isNearPune ? PUNE_VERIFIED_ROADWORKS : [];
+  closureCacheMap.set(cacheKey, { time: now, data: fallback });
+  return fallback;
 }
 
 /**

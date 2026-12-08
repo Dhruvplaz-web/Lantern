@@ -14,11 +14,11 @@ import {
   ShieldCheck
 } from 'lucide-react';
 import { 
-  PUNE_EMERGENCY_NECESSITIES, 
   EmergencyNecessity, 
   EmergencyServiceCategory, 
   calculateDistanceKm, 
-  estimateDriveMinutes 
+  estimateDriveMinutes,
+  getEmergencyNecessitiesSync
 } from '../../data/necessitiesData';
 import { PuneLocation } from '../../services/geocodingService';
 import { AppLanguage } from '../../types/routing';
@@ -116,8 +116,9 @@ export const NecessityDropdown: React.FC<Props> = ({
   // Compute sorted items with real-time distance from user's current coordinates
   const sortedNecessities = useMemo(() => {
     const [userLat, userLng] = currentCoords;
+    const itemsPool = getEmergencyNecessitiesSync([userLat, userLng]);
 
-    return PUNE_EMERGENCY_NECESSITIES
+    return itemsPool
       .map(item => {
         const distKm = calculateDistanceKm(userLat, userLng, item.coordinates[0], item.coordinates[1]);
         const etaMins = estimateDriveMinutes(distKm);

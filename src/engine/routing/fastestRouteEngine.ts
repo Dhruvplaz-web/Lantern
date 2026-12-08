@@ -1,10 +1,10 @@
 import { RouteOption, FactorBreakdown, DynamicEvent, TravelProfile, RouteManeuver } from '../../types/routing';
 import { calculateModeDurationMinutes } from '../graphRouter';
-import { 
-  getMinDistanceToHavens, 
+import {
+  getMinDistanceToHavens,
   evaluateCorridorFactors,
   resolveOsrmMode,
-  createSemanticSegments, 
+  createSemanticSegments,
   generateRouteManeuvers,
   fetchOsrmRoutes,
   OsrmRouteResult

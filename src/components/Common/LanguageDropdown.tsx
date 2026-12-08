@@ -22,8 +22,8 @@ export const LanguageDropdown: React.FC<Props> = ({
 
   const languages: LangItem[] = [
     { id: 'en', label: 'English', native: 'EN' },
-    { id: 'mr', label: 'मराठी', native: 'MR (Pune)' },
-    { id: 'hi', label: 'हिंदी', native: 'HI' }
+    { id: 'mr', label: 'मराठी', native: 'मराठी (MR)' },
+    { id: 'hi', label: 'हिंदी', native: 'हिंदी (HI)' }
   ];
 
   const currentLangObj = languages.find(l => l.id === currentLanguage) || languages[0];

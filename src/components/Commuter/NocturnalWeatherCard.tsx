@@ -23,7 +23,7 @@ import {
   Sun
 } from 'lucide-react';
 
-import { fetchLivePuneWeather, WeatherTelemetry } from '../../services/weatherService';
+import { fetchLiveIndiaWeather, WeatherTelemetry } from '../../services/weatherService';
 
 export type WeatherMode = 'clear' | 'rain' | 'fog';
 
@@ -59,12 +59,14 @@ export interface NocturnalWeatherCardProps {
   compact?: boolean;
   activeWeatherMode?: WeatherMode;
   onWeatherModeChange?: (mode: WeatherMode, profile: WeatherRiskProfile) => void;
+  currentCoordinates?: [number, number];
 }
 
 export const NocturnalWeatherCard: React.FC<NocturnalWeatherCardProps> = ({
   compact = false,
   activeWeatherMode = 'clear',
-  onWeatherModeChange
+  onWeatherModeChange,
+  currentCoordinates
 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -83,15 +85,15 @@ export const NocturnalWeatherCard: React.FC<NocturnalWeatherCardProps> = ({
     windSpeedKmh: 8,
     lunarPhase: 'Waxing Crescent (शुक्ल पक्ष)',
     lunarIlluminationPercent: 38,
-    advisoryText: 'High ambient clarity along Baner, FC Road & Kothrud. No fog or waterlogging obstructions.',
+    advisoryText: 'High ambient clarity along safe urban transit corridors. No fog or waterlogging obstructions.',
     lastUpdated: 'Loading live data...',
     isLive: true
   });
 
-  // Load real-time live Pune weather on mount
+  // Load real-time live weather on mount or coordinates update
   useEffect(() => {
     let isMounted = true;
-    fetchLivePuneWeather().then(data => {
+    fetchLiveIndiaWeather(currentCoordinates).then(data => {
       if (isMounted) {
         setWeather(data);
         setLastRefreshed(data.lastUpdated || 'Just now');
@@ -100,7 +102,7 @@ export const NocturnalWeatherCard: React.FC<NocturnalWeatherCardProps> = ({
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [currentCoordinates?.[0], currentCoordinates?.[1]]);
 
   // Handle ESC key and outside click to dismiss popup
   useEffect(() => {
@@ -129,7 +131,7 @@ export const NocturnalWeatherCard: React.FC<NocturnalWeatherCardProps> = ({
     e.stopPropagation();
     setIsRefreshing(true);
     try {
-      const data = await fetchLivePuneWeather();
+      const data = await fetchLiveIndiaWeather(currentCoordinates);
       setWeather(data);
       setLastRefreshed(data.lastUpdated || 'Just now');
       setCurrentMode('clear');
@@ -205,9 +207,9 @@ export const NocturnalWeatherCard: React.FC<NocturnalWeatherCardProps> = ({
             cursor: 'pointer',
             transition: 'all 0.15s ease'
           }}
-          title="Pune Nocturnal Weather: 22°C Clear, 8.5km Visibility, 98% Road Grip"
+          title={`Live Nocturnal Weather: ${weather.tempCelsius}°C ${weather.conditionText}, ${weather.visibilityKm}km Visibility, ${weather.roadGripPercent}% Road Grip`}
           aria-expanded={isExpanded}
-          aria-label="Pune Nocturnal Weather Telemetry"
+          aria-label="Live Nocturnal Weather Telemetry"
         >
           <CloudMoon size={14} color="var(--haven-blue, #60a5fa)" />
           <span>{weather.tempCelsius}°C</span>
@@ -231,9 +233,9 @@ export const NocturnalWeatherCard: React.FC<NocturnalWeatherCardProps> = ({
             transition: 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
             outline: 'none'
           }}
-          title="Click to view Pune Nocturnal Weather & Road Grip Details"
+          title="Click to view Live Nocturnal Weather & Road Grip Details"
           aria-expanded={isExpanded}
-          aria-label="Pune Nocturnal Weather Telemetry"
+          aria-label="Live Nocturnal Weather Telemetry"
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <CloudMoon size={16} color="var(--haven-blue, #60a5fa)" />
@@ -306,7 +308,7 @@ export const NocturnalWeatherCard: React.FC<NocturnalWeatherCardProps> = ({
               </div>
               <div>
                 <div style={{ fontSize: '13px', fontWeight: 800, color: '#ffffff' }}>
-                  Pune Nocturnal Weather
+                  Live Nocturnal Weather
                 </div>
                 <div style={{ fontSize: '10px', color: 'rgba(255, 255, 255, 0.6)' }}>
                   {lastRefreshed}

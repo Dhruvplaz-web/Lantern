@@ -33,6 +33,11 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
+        <!-- Android 14+ Foreground Location Service for Continuous Background Safety Watchdog -->
+        <service
+            android:name="in.surakshitpath.app.BackgroundWatchdogService"
+            android:foregroundServiceType="location"
+            android:exported="false" />
     </application>
 
     <!-- Network & Internet -->

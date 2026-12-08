@@ -22,7 +22,7 @@ export const Footer: React.FC<Props> = ({
   onOpenContact,
   originName,
   destinationName,
-  corridorLabel = 'Maharashtra Safe Corridor'
+  corridorLabel = 'National Safe Corridor'
 }) => {
   return (
     <footer

@@ -466,6 +466,11 @@ body {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
 }
 
+.gmaps-mode-tab:focus-visible {
+  outline: 2px solid var(--accent-amber);
+  outline-offset: 2px;
+}
+
 .gmaps-inputs-container {
   display: flex;
   align-items: center;
@@ -568,6 +573,10 @@ body {
   cursor: pointer;
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
   position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .gmaps-route-card:hover {
@@ -1134,6 +1143,24 @@ body {
   margin: 10px 14px !important;
   font-size: 12px !important;
   line-height: 1.5 !important;
+}
+
+/* Prevent Leaflet tooltips from intercepting pointer events and causing hover flicker */
+.leaflet-tooltip {
+  pointer-events: none !important;
+  user-select: none !important;
+}
+
+.leaflet-tooltip-pane {
+  pointer-events: none !important;
+}
+
+.leaflet-container {
+  cursor: grab;
+}
+
+.leaflet-container:active {
+  cursor: grabbing;
 }
 
 /* Floating Controls on Map - Positioned on left above map drop box */
@@ -1820,4 +1847,10 @@ body {
     display: none !important;
   }
 }
+
+/* Nocturnal High-Contrast Map Styling */
+.leaflet-dark-tiles {
+  filter: brightness(0.68) invert(1) contrast(2.6) hue-rotate(200deg) saturate(0.35) brightness(0.8);
+}
+
 

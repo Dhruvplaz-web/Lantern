@@ -92,8 +92,8 @@ export function getStreetViewDataForSegment(edgeId: string, segmentName?: string
   const isHighLit = lightPct >= 70;
 
   return {
-    title: segmentName || 'Pune Urban Transport Corridor',
-    locationName: `Pune Metropolitan Corridor (Segment #${edgeId.slice(-6)})`,
+    title: segmentName || 'Urban Transport Corridor',
+    locationName: `Active Transit Corridor (${defaultCoord[0].toFixed(4)}°N, ${defaultCoord[1].toFixed(4)}°E)`,
     coordinates: defaultCoord,
     photoUrl: isHighLit
       ? 'https://images.unsplash.com/photo-1519501025264-65ba15a82390?w=800&auto=format&fit=crop&q=80'

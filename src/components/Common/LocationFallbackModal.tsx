@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { PuneLocation, searchPuneLocations } from '../../services/geocodingService';
-import { MapPin, Navigation, Crosshair, Search, X } from 'lucide-react';
+import { MapPin, Navigation, Crosshair, Search, X, AlertTriangle, ShieldAlert } from 'lucide-react';
 
 interface Props {
   isOpen: boolean;
@@ -9,49 +9,64 @@ interface Props {
   onPickOnMap: () => void;
   onRetryGps: () => void;
   targetField?: 'origin' | 'destination';
+  errorMessage?: string | null;
 }
 
-const COMMON_PUNE_HUBS: PuneLocation[] = [
+const MAJOR_METRO_HUBS_INDIA: PuneLocation[] = [
   {
-    id: 'loc_jspm_tathawade',
-    name: 'JSPM RSCOE Tathawade',
-    subtitle: 'Wakad-Tathawade Highway Link',
-    coordinates: [18.6186, 73.7483],
-    category: 'college'
-  },
-  {
-    id: 'loc_bhumkar_chowk',
-    name: 'Bhumkar Chowk / Wakad Flyover',
-    subtitle: 'Wakad-Hinjawadi Main Junction',
-    coordinates: [18.6085, 73.7540],
+    id: 'loc_delhi_cp',
+    name: 'Connaught Place (Rajiv Chowk)',
+    subtitle: 'Central Metro Interchange, New Delhi',
+    coordinates: [28.6315, 77.2167],
     category: 'transit'
   },
   {
-    id: 'loc_hinjawadi_phase1',
-    name: 'Infosys Circle, Hinjawadi Phase 1',
-    subtitle: 'Rajiv Gandhi Infotech Park',
+    id: 'loc_mumbai_bkc',
+    name: 'Bandra-Kurla Complex (BKC)',
+    subtitle: 'Financial Hub & Corporate Center, Mumbai',
+    coordinates: [19.0657, 72.8687],
+    category: 'it_hub'
+  },
+  {
+    id: 'loc_bengaluru_koramangala',
+    name: 'Koramangala 5th Block',
+    subtitle: 'Intermediate Ring Road, Bengaluru',
+    coordinates: [12.9352, 77.6245],
+    category: 'landmark'
+  },
+  {
+    id: 'loc_hyderabad_hitec',
+    name: 'Cyber Towers, Hitec City',
+    subtitle: 'Madhapur IT Corridor, Hyderabad',
+    coordinates: [17.4504, 78.3808],
+    category: 'it_hub'
+  },
+  {
+    id: 'loc_pune_hinjawadi',
+    name: 'Hinjawadi Infotech Park Phase 1',
+    subtitle: 'Rajiv Gandhi Infotech Park, Pune',
     coordinates: [18.5912, 73.7389],
     category: 'it_hub'
   },
   {
-    id: 'loc_balewadi_highstreet',
-    name: 'Balewadi High Street, Baner',
-    subtitle: 'Commercial Arterial & Dining Corridor',
-    coordinates: [18.5775, 73.7695],
-    category: 'landmark'
-  },
-  {
-    id: 'loc_kothrud_stand',
-    name: 'Kothrud Bus Stand / Vanaz Metro',
-    subtitle: 'Paud Road / Karve Road Terminal',
-    coordinates: [18.5074, 73.8077],
+    id: 'loc_kolkata_parkstreet',
+    name: 'Park Street Metro Hub',
+    subtitle: 'Central Arterial, Kolkata, West Bengal',
+    coordinates: [22.5535, 88.3518],
     category: 'transit'
   },
   {
-    id: 'haven_hosp_aditya_birla',
-    name: 'Aditya Birla Memorial Hospital 24/7 Trauma Wing',
-    subtitle: 'Thergaon / Chinchwad Corridor',
-    coordinates: [18.6180, 73.7850],
+    id: 'loc_chennai_central',
+    name: 'Puratchi Thalaivar Dr. MGR Central Station',
+    subtitle: 'Central Metro & Rail Terminal, Chennai',
+    coordinates: [13.0827, 80.2707],
+    category: 'transit'
+  },
+  {
+    id: 'loc_ahmedabad_sghighway',
+    name: 'SG Highway Business Corridor',
+    subtitle: 'Near ISKCON Cross Road, Ahmedabad',
+    coordinates: [23.0298, 72.5074],
     category: 'landmark'
   }
 ];
@@ -62,7 +77,8 @@ export const LocationFallbackModal: React.FC<Props> = ({
   onSelectLocation,
   onPickOnMap,
   onRetryGps,
-  targetField = 'origin'
+  targetField = 'origin',
+  errorMessage
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<PuneLocation[]>([]);
@@ -132,24 +148,27 @@ export const LocationFallbackModal: React.FC<Props> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <div
               style={{
-                width: '32px',
-                height: '32px',
+                width: '34px',
+                height: '34px',
                 borderRadius: '8px',
-                backgroundColor: 'rgba(245, 158, 11, 0.15)',
+                backgroundColor: 'rgba(239, 68, 68, 0.15)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: 'var(--accent-amber)'
+                color: 'var(--danger-crimson, #ef4444)'
               }}
             >
-              <Navigation size={18} />
+              <AlertTriangle size={18} />
             </div>
             <div>
-              <div style={{ fontSize: '14px', fontWeight: 800, color: 'var(--text-primary)' }}>
-                Set {targetField === 'origin' ? 'Starting Point' : 'Destination'}
+              <div style={{ fontSize: '14px', fontWeight: 800, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span>GPS Location Not Fetched</span>
+                <span style={{ fontSize: '9px', fontWeight: 800, textTransform: 'uppercase', padding: '1px 5px', borderRadius: '4px', backgroundColor: 'rgba(239, 68, 68, 0.2)', color: 'var(--danger-crimson, #ef4444)' }}>
+                  Signal Blocked
+                </span>
               </div>
               <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                Choose a common Pune hub or click directly on the map
+                Set {targetField === 'origin' ? 'Starting Point' : 'Destination'} manually or allow device permission
               </div>
             </div>
           </div>
@@ -164,13 +183,37 @@ export const LocationFallbackModal: React.FC<Props> = ({
           </button>
         </div>
 
-        {/* 2 Hero Primary Actions: Pick on Map & Retry GPS */}
-        <div style={{ padding: '14px 16px 8px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: '10px' }}>
+        {/* GPS Alert Troubleshooting Callout */}
+        <div
+          style={{
+            margin: '12px 16px 0',
+            padding: '12px 14px',
+            backgroundColor: 'rgba(239, 68, 68, 0.08)',
+            border: '1px solid rgba(239, 68, 68, 0.3)',
+            borderRadius: '10px',
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: '10px'
+          }}
+        >
+          <ShieldAlert size={18} color="var(--danger-crimson, #ef4444)" style={{ flexShrink: 0, marginTop: '2px' }} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)' }}>
+              Why wasn't my location detected?
+            </div>
+            <p style={{ fontSize: '11px', color: 'var(--text-muted)', margin: '4px 0 0', lineHeight: 1.45 }}>
+              {errorMessage || 'Your browser blocked location access, or the device GPS timed out. If you clicked "Block", tap the lock icon 🔒 in your browser URL bar to allow location access, then click "Retry Live GPS".'}
+            </p>
+          </div>
+        </div>
+
+        {/* 2 Hero Primary Actions: Retry Live GPS & Pick on Map */}
+        <div style={{ padding: '12px 16px 8px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: '10px' }}>
           <button
             type="button"
             onClick={() => {
               onClose();
-              onPickOnMap();
+              onRetryGps();
             }}
             className="btn-civic btn-primary-amber"
             style={{
@@ -184,15 +227,15 @@ export const LocationFallbackModal: React.FC<Props> = ({
               borderRadius: '8px'
             }}
           >
-            <Crosshair size={15} />
-            <span>Pick on City Map</span>
+            <Navigation size={15} />
+            <span>Retry Live GPS</span>
           </button>
 
           <button
             type="button"
             onClick={() => {
               onClose();
-              onRetryGps();
+              onPickOnMap();
             }}
             className="btn-civic"
             style={{
@@ -203,11 +246,12 @@ export const LocationFallbackModal: React.FC<Props> = ({
               alignItems: 'center',
               justifyContent: 'center',
               gap: '8px',
-              borderRadius: '8px'
+              borderRadius: '8px',
+              borderColor: 'var(--border-medium)'
             }}
           >
-            <Navigation size={15} color="var(--accent-amber)" />
-            <span>Retry Live GPS</span>
+            <Crosshair size={15} color="var(--accent-amber)" />
+            <span>Pin on City Map</span>
           </button>
         </div>
 
@@ -227,7 +271,7 @@ export const LocationFallbackModal: React.FC<Props> = ({
             <Search size={14} color="var(--text-muted)" />
             <input
               type="text"
-              placeholder="Search Pune address, landmark, college, or station..."
+              placeholder="Search any Indian address, city, station, or landmark..."
               value={searchQuery}
               onChange={handleSearchChange}
               style={{
@@ -245,14 +289,14 @@ export const LocationFallbackModal: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Results or Common Pune Hubs */}
+        {/* Results or Major Metro Hubs */}
         <div style={{ flex: 1, overflowY: 'auto', padding: '6px 16px 16px', WebkitOverflowScrolling: 'touch' }}>
           <div style={{ fontSize: '10px', fontWeight: 800, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '8px', letterSpacing: '0.05em' }}>
-            {searchResults.length > 0 ? `Search Results (${searchResults.length})` : 'Popular Pune Commuter Hubs'}
+            {searchResults.length > 0 ? `Search Results (${searchResults.length})` : 'Popular National Transit Hubs'}
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            {(searchResults.length > 0 ? searchResults : COMMON_PUNE_HUBS).map(loc => (
+            {(searchResults.length > 0 ? searchResults : MAJOR_METRO_HUBS_INDIA).map(loc => (
               <div
                 key={loc.id}
                 onClick={() => {

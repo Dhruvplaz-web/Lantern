@@ -117,18 +117,18 @@ function generateAdvisory(grip: number, visibilityKm: number, temp: number, isPr
     return '⚠️ Wet road surface detected: Extend two-wheeler braking distance by 2x. Avoid dark unpaved service cuts and watch for waterlogging along underpasses.';
   }
   if (visibilityKm < 5.0) {
-    return '⚠️ Reduced nocturnal visibility: Keep vehicle low-beam headlights on. Stick to well-lit BRTS arterial boulevards with continuous LED coverage.';
+    return '⚠️ Reduced nocturnal visibility: Keep vehicle low-beam headlights on. Stick to well-lit arterial boulevards with continuous LED coverage.';
   }
   if (temp < 16) {
-    return 'Cool night temperature with brisk breeze. Road friction is optimal across Baner, FC Road, and Kothrud arterial avenues.';
+    return 'Cool night temperature with brisk breeze. Road friction is optimal across primary lighted arterial avenues.';
   }
-  return 'Optimal ambient conditions across Pune metropolitan corridors. High road surface grip (95%+) and clear visibility along primary safe corridors.';
+  return 'Optimal ambient conditions across local transit corridors. High road surface grip (95%+) and clear visibility along primary safe corridors.';
 }
 
 /**
- * Fetches real-time Pune weather telemetry from Open-Meteo API
+ * Fetches real-time weather telemetry from Open-Meteo API for any coordinates across India
  */
-export async function fetchLivePuneWeather(coords: [number, number] = DEFAULT_PUNE_COORDS): Promise<WeatherTelemetry> {
+export async function fetchLiveIndiaWeather(coords: [number, number] = DEFAULT_PUNE_COORDS): Promise<WeatherTelemetry> {
   const now = Date.now();
   if (cachedWeather && now - lastFetchTimestamp < CACHE_TTL_MS) {
     return cachedWeather;
@@ -211,10 +211,13 @@ export async function fetchLivePuneWeather(coords: [number, number] = DEFAULT_PU
     windSpeedKmh: 9,
     lunarPhase: 'Waxing Crescent (शुक्ल पक्ष)',
     lunarIlluminationPercent: 38,
-    advisoryText: 'High ambient clarity along Baner, FC Road & Kothrud. No fog or waterlogging obstructions.',
+    advisoryText: 'High ambient clarity along primary road network. No fog or waterlogging obstructions.',
     lastUpdated: 'Calibrated Live',
     isLive: false
   };
 
   return fallback;
 }
+
+// Backward-compatible alias
+export const fetchLivePuneWeather = fetchLiveIndiaWeather;

@@ -122,7 +122,7 @@ export function predictSafetyWithTreeShap(features: SafetyFeatureVector): MLPred
 
   shapValues.push({
     featureName: 'dist_to_transit',
-    displayName: 'Transit Hub Accessibility (PMPML/Metro)',
+    displayName: 'Transit Hub & Metro Accessibility',
     value: features.distToTransitMeters,
     shapValue: Number(phiTransit.toFixed(1)),
     description: phiTransit > 0

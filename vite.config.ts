@@ -1,12 +1,19 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import fs from 'node:fs';
+
+const realRoot = fs.realpathSync(process.cwd());
 
 // https://vitejs.dev/config/
-export default defineConfig({
+export default defineConfig(({ command }) => ({
+  ...(command === 'build' ? { root: realRoot } : {}),
   plugins: [react()],
   server: {
     port: 5173,
     host: true,
+    fs: {
+      allow: [process.cwd(), realRoot]
+    },
     proxy: {
       '/api': {
         target: 'http://127.0.0.1:8000',
@@ -24,12 +31,20 @@ export default defineConfig({
     rollupOptions: {
       output: {
         // Chunk splitting strategy: isolate heavy libraries into dedicated cacheable bundles
-        manualChunks: {
-          'vendor-react': ['react', 'react-dom'],
-          'vendor-geo': ['leaflet', '@turf/turf'],
-          'vendor-ui': ['lucide-react']
+        manualChunks(id) {
+          if (id.includes('node_modules')) {
+            if (id.includes('react') || id.includes('react-dom')) return 'vendor-react';
+            if (id.includes('leaflet') || id.includes('@turf')) return 'vendor-geo';
+            if (id.includes('lucide-react')) return 'vendor-ui';
+            if (id.includes('firebase')) return 'vendor-firebase';
+            return 'vendor-misc';
+          }
+          if (id.includes('puneCurvedRoutesData') || id.includes('puneCorridorGraph')) {
+            return 'corridor-geometry';
+          }
         }
       }
     }
   }
-});
+}));
+

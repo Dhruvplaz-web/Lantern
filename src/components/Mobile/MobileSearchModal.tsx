@@ -11,7 +11,7 @@ interface Props {
   onSelectOrigin: (loc: PuneLocation) => void;
   onSelectDestination: (loc: PuneLocation | null) => void;
   onSwapLocations: () => void;
-  onPickOnMap: (target: 'origin' | 'destination') => void;
+  onPickOnMap: (target: 'origin' | 'destination' | null) => void;
   isPickingOnMap: 'origin' | 'destination' | null;
 }
 
@@ -119,7 +119,7 @@ export const MobileSearchModal: React.FC<Props> = ({
             onSwapLocations={onSwapLocations}
             onPickOnMap={(target) => {
               onPickOnMap(target);
-              onClose(); // Close modal so user can tap directly on the map
+              if (target) onClose(); // Close modal so user can tap directly on the map
             }}
             isPickingOnMap={isPickingOnMap}
           />

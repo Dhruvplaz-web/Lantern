@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { RouteOption } from '../../types/routing';
 import { PuneLocation } from '../../services/geocodingService';
+import { dispatchInstantWhatsApp } from '../../services/directActionService';
 import { ShieldCheck, Share2, Copy, Check, MessageSquare, X } from 'lucide-react';
 
 interface Props {
@@ -8,6 +9,7 @@ interface Props {
   activeRoute: RouteOption;
   origin: PuneLocation;
   destination: PuneLocation;
+  tripId?: string;
   onClose: () => void;
 }
 
@@ -16,29 +18,31 @@ export const RouteShareModal: React.FC<Props> = ({
   activeRoute,
   origin,
   destination,
+  tripId,
   onClose
 }) => {
   const [copied, setCopied] = useState(false);
 
   if (!isOpen) return null;
 
-  const currentUrl = typeof window !== 'undefined' ? window.location.href : '';
+  const originUrl = typeof window !== 'undefined' ? window.location.origin : '';
+  const effectiveTripId = tripId || 'tr_89f2a41d';
+  const liveTrackingUrl = `${originUrl}/?mode=track&trip=${effectiveTripId}`;
   const shareText = `🛡️ SurakshitPath Live Night Route:
 Traveling from ${origin.name} to ${destination.name} via ${activeRoute.name}.
 Safety Score: ${activeRoute.safetyScore}/100 | Illumination: ${Math.round(activeRoute.factors.lighting * 100)}%
-Live Corridor Link: ${currentUrl}`;
+Live Tracking Link: ${liveTrackingUrl}`;
 
   const handleCopyLink = () => {
     if (navigator.clipboard) {
-      navigator.clipboard.writeText(currentUrl);
+      navigator.clipboard.writeText(liveTrackingUrl);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     }
   };
 
   const handleWhatsAppShare = () => {
-    const whatsappUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(shareText)}`;
-    window.open(whatsappUrl, '_blank');
+    dispatchInstantWhatsApp(undefined, shareText);
   };
 
   return (

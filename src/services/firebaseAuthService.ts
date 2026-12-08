@@ -214,6 +214,20 @@ export const DEMO_SURAKSHA_SAHAYAK_USER: CommuterUser = {
   lastLoginAt: Date.now()
 };
 
+export const DEMO_ENTERPRISE_USER: CommuterUser = {
+  uid: 'corp_transport_5110',
+  displayName: 'Vikramaditya Rao',
+  email: 'transport.safety@techmahindra.com',
+  phoneNumber: '+91 98230 44550',
+  photoURL: null,
+  isAnonymous: false,
+  role: 'enterprise',
+  officerId: 'CORP-SEC-5110',
+  department: 'Corporate Fleet Logistics & Shift Safety Desk',
+  trustedGuardians: [],
+  lastLoginAt: Date.now()
+};
+
 export const DEMO_COMMUTER_USER: CommuterUser = {
   uid: 'commuter_dhruv_9665',
   displayName: 'Dhruv (Verified Commuter)',
@@ -244,6 +258,12 @@ export async function signInAsRole(
     user = {
       ...DEMO_SURAKSHA_SAHAYAK_USER,
       email: customEmail || DEMO_SURAKSHA_SAHAYAK_USER.email,
+      lastLoginAt: Date.now()
+    };
+  } else if (role === 'enterprise') {
+    user = {
+      ...DEMO_ENTERPRISE_USER,
+      email: customEmail || DEMO_ENTERPRISE_USER.email,
       lastLoginAt: Date.now()
     };
   } else {

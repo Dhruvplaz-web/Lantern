@@ -1,4 +1,4 @@
-export type RoadClass = 
+export type RoadClass =
   | 'trunk'
   | 'primary'
   | 'secondary'
@@ -50,7 +50,7 @@ export interface SegmentDetail {
 
 export type TravelProfile = 'pedestrian' | 'two_wheeler' | 'four_wheeler' | 'transit';
 
-export type ManeuverType = 
+export type ManeuverType =
   | 'depart'
   | 'turn'
   | 'roundabout'

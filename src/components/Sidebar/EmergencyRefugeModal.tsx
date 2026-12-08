@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { getKnownSafeHavensSync } from '../../services/liveShelterService';
 import { PUNE_SAFE_HAVENS } from '../../data/safeHavens';
 import { SafeHaven, SafeHavenType } from '../../types/routing';
 import { 
@@ -33,10 +34,18 @@ export const EmergencyRefugeModal: React.FC<Props> = ({
 
   // Calculate Euclidean distance in meters from current position and sort
   const sortedHavens = useMemo(() => {
-    return PUNE_SAFE_HAVENS.map(haven => {
-      const dLat = (haven.coordinates[0] - currentCoordinates[0]) * 111000;
-      const dLng = (haven.coordinates[1] - currentCoordinates[1]) * 105000;
-      const distanceMeters = Math.round(Math.sqrt(dLat * dLat + dLng * dLng));
+    const activeHavens = getKnownSafeHavensSync(currentCoordinates);
+    const havensPool = activeHavens.length > 0 ? activeHavens : PUNE_SAFE_HAVENS;
+
+    return havensPool.map(haven => {
+      let distanceMeters: number;
+      if (haven.coordinates) {
+        const dLat = (haven.coordinates[0] - currentCoordinates[0]) * 111000;
+        const dLng = (haven.coordinates[1] - currentCoordinates[1]) * 105000;
+        distanceMeters = Math.round(Math.sqrt(dLat * dLat + dLng * dLng));
+      } else {
+        distanceMeters = typeof haven.distanceMeters === 'number' ? haven.distanceMeters : 99999;
+      }
       const walkingMinutes = Math.max(1, Math.round((distanceMeters / 1000) / 4.5 * 60)); // ~4.5 km/h walking speed
 
       return {

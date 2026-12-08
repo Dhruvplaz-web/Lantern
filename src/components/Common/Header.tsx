@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Moon, Sun, Volume2, VolumeX, User, LogOut, ChevronDown, Shield, HeartHandshake, Building, Users, RefreshCw, Menu, X, CloudRain, SunMedium, CloudFog, ShieldAlert } from 'lucide-react';
+import { Moon, Sun, Volume2, VolumeX, User, LogOut, ChevronDown, Shield, HeartHandshake, Building, Building2, Users, RefreshCw, Menu, X, CloudRain, SunMedium, CloudFog, ShieldAlert } from 'lucide-react';
 import { UserRole, AppLanguage, SafeHaven } from '../../types/routing';
 import { getTranslation } from '../../services/localizationService';
 import { LanguageDropdown } from './LanguageDropdown';
@@ -85,7 +85,7 @@ export const Header: React.FC<Props> = ({
   }, []);
 
   return (
-    <header className="civic-header">
+    <header role="banner" className="civic-header">
       {/* Left Cluster: Brand Logo & Title (Uncluttered) */}
       <div className="header-left-cluster">
         <div
@@ -167,11 +167,12 @@ export const Header: React.FC<Props> = ({
         {/* Divider between quick actions and utilities */}
         <div className="header-divider" />
 
-        {/* Pune Nocturnal Weather Cloud Button with Weather Risk Simulator */}
+        {/* Live Nocturnal Weather Cloud Button with Weather Risk Simulator */}
         <NocturnalWeatherCard
           compact
           activeWeatherMode={activeWeatherMode}
           onWeatherModeChange={onWeatherModeChange}
+          currentCoordinates={currentCoordinates || userCoordinates}
         />
 
         {/* Language Switcher Dropdown */}
@@ -325,12 +326,17 @@ export const Header: React.FC<Props> = ({
                 {activeRole === 'admin' ? (
                   <>
                     <Building size={10} />
-                    <span>PMC Admin</span>
+                    <span>Civic Admin</span>
                   </>
                 ) : activeRole === 'volunteer' ? (
                   <>
                     <Users size={10} />
                     <span>Sahayak</span>
+                  </>
+                ) : activeRole === 'enterprise' ? (
+                  <>
+                    <Building2 size={10} />
+                    <span>B2B Fleet</span>
                   </>
                 ) : (
                   <>
@@ -403,10 +409,12 @@ export const Header: React.FC<Props> = ({
                     <Shield size={10} />
                     <span>
                       {activeRole === 'admin'
-                        ? 'Role: Civic Administrator (PMC)'
+                        ? 'Role: Civic Administrator (Municipal)'
                         : activeRole === 'volunteer'
-                          ? 'Role: Suraksha Sahayak (Damini)'
-                          : 'Role: Commuter & Guardian Host'}
+                          ? 'Role: Suraksha Sahayak (Community)'
+                          : activeRole === 'enterprise'
+                            ? 'Role: Corporate Fleet Safety Officer'
+                            : 'Role: Commuter & Guardian Host'}
                     </span>
                   </div>
                 </div>
@@ -644,7 +652,7 @@ export const Header: React.FC<Props> = ({
                           {user.displayName}
                         </div>
                         <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
-                          {activeRole === 'admin' ? 'PMC Civic Admin' : activeRole === 'volunteer' ? 'Suraksha Sahayak' : 'Commuter'}
+                          {activeRole === 'admin' ? 'Municipal Civic Admin' : activeRole === 'volunteer' ? 'Suraksha Sahayak' : activeRole === 'enterprise' ? 'Enterprise Transport Desk' : 'Commuter'}
                         </div>
                       </div>
                     </div>

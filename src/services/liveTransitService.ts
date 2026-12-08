@@ -245,7 +245,7 @@ export async function fetchLiveTransitNodes(
           const isMetro = el.tags?.railway === 'station' || el.tags?.station === 'subway';
           const isBusStation = el.tags?.amenity === 'bus_station';
           const type: LiveTransitNode['type'] = isMetro ? 'metro_station' : isBusStation ? 'bus_station' : 'bus_stop';
-          const operator: LiveTransitNode['operator'] = isMetro ? 'Maha Metro' : 'PMPML';
+          const operator = (el.tags?.operator || el.tags?.network || (isMetro ? 'Maha Metro' : 'PMPML')) as LiveTransitNode['operator'];
 
           liveFetched.push({
             id: `osm_transit_${el.id}`,
@@ -253,14 +253,20 @@ export async function fetchLiveTransitNodes(
             type,
             coordinates: [el.lat, el.lon],
             operator,
-            lineInfo: el.tags?.route_ref ? `Routes: ${el.tags.route_ref}` : isMetro ? 'Metro Transit' : 'PMPML Urban Feeder',
+            lineInfo: el.tags?.route_ref ? `Routes: ${el.tags.route_ref}` : isMetro ? 'Metro Transit' : 'Urban Bus Transit',
             isLit: el.tags?.lit === 'yes',
             hasShelter: el.tags?.shelter === 'yes'
           });
         }
 
-        // Deduplicate and merge with key backbone
-        const consolidated = [...PUNE_KEY_TRANSIT_STATIONS];
+        // Only include Pune backbone when user is within Pune metro region
+        const isNearPune = center && (
+          center[0] >= 18.2 && center[0] <= 18.9 &&
+          center[1] >= 73.5 && center[1] <= 74.2
+        );
+        const backbone = isNearPune ? PUNE_KEY_TRANSIT_STATIONS : [];
+        const consolidated = [...backbone];
+
         for (const live of liveFetched) {
           const isDup = consolidated.some(existing => 
             calculateDistanceMeters(existing.coordinates, live.coordinates) < 50
@@ -278,7 +284,11 @@ export async function fetchLiveTransitNodes(
     }
   }
 
-  return PUNE_KEY_TRANSIT_STATIONS;
+  const isNearPune = center && (
+    center[0] >= 18.2 && center[0] <= 18.9 &&
+    center[1] >= 73.5 && center[1] <= 74.2
+  );
+  return isNearPune ? PUNE_KEY_TRANSIT_STATIONS : [];
 }
 
 /**

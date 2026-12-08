@@ -108,8 +108,8 @@ void breakaway_clasp_isr(const struct device *dev, struct gpio_callback *cb, uin
 {
     hostile_decoupling_flag = 1;
     printk("[KAVACH CRITICAL] HOSTILE DECOUPLING DETECTED! Breakaway circuit opened.\n");
-    // Broadcast emergency notification immediately to paired phone
-    bt_gatt_notify(NULL, &kavach_svc.attrs[5], &hostile_decoupling_flag, sizeof(hostile_decoupling_flag));
+    // Broadcast emergency notification immediately to paired phone (attrs[8] = Decoupling Value)
+    bt_gatt_notify(NULL, &kavach_svc.attrs[8], &hostile_decoupling_flag, sizeof(hostile_decoupling_flag));
 }
 
 /* ISR 2: Silent Concealed Squeeze Panic Switch Pressed */
@@ -117,7 +117,8 @@ void squeeze_panic_isr(const struct device *dev, struct gpio_callback *cb, uint3
 {
     printk("[KAVACH PANIC] 3-second squeeze switch triggered in concealment.\n");
     uint8_t panic_code = 0xFF;
-    bt_gatt_notify(NULL, &kavach_svc.attrs[5], &panic_code, sizeof(panic_code));
+    // Broadcast emergency panic notification (attrs[8] = Decoupling / Alarm Value)
+    bt_gatt_notify(NULL, &kavach_svc.attrs[8], &panic_code, sizeof(panic_code));
 }
 
 int main(void)
@@ -162,8 +163,8 @@ int main(void)
         k_sleep(K_MSEC(1000));
         rolling_heartbeat_counter++;
 
-        // Notify rolling heartbeat over BLE GATT
-        bt_gatt_notify(NULL, &kavach_svc.attrs[1], &rolling_heartbeat_counter, sizeof(rolling_heartbeat_counter));
+        // Notify rolling heartbeat over BLE GATT (attrs[2] = Heartbeat Value)
+        bt_gatt_notify(NULL, &kavach_svc.attrs[2], &rolling_heartbeat_counter, sizeof(rolling_heartbeat_counter));
     }
 
     return 0;

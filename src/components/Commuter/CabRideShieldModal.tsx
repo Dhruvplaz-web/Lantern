@@ -22,7 +22,7 @@ import {
 } from '../../types/routing';
 import { PuneLocation } from '../../services/geocodingService';
 import { rideShieldService } from '../../services/rideShieldService';
-import { PUNE_SAFE_HAVENS } from '../../data/safeHavens';
+import { getKnownSafeHavensSync } from '../../services/liveShelterService';
 import { getTranslation } from '../../services/localizationService';
 import {
   ShieldCheck,
@@ -179,10 +179,11 @@ export const CabRideShieldModal: React.FC<Props> = ({
   // Nearest safe havens calculation
   const nearestHavens = useMemo(() => {
     const pos = telemetry?.currentPosition || currentOrigin.coordinates;
-    return PUNE_SAFE_HAVENS.slice(0, 3).map(haven => {
-      const dist = Math.sqrt(
-        Math.pow(haven.coordinates[0] - pos[0], 2) + Math.pow(haven.coordinates[1] - pos[1], 2)
-      ) * 111.32;
+    const candidateHavens = getKnownSafeHavensSync(pos).filter(h => Boolean(h.coordinates) || typeof h.distanceMeters === 'number');
+    return candidateHavens.slice(0, 3).map(haven => {
+      const dist = haven.coordinates
+        ? Math.sqrt(Math.pow(haven.coordinates[0] - pos[0], 2) + Math.pow(haven.coordinates[1] - pos[1], 2)) * 111.32
+        : (haven.distanceMeters || 0) / 1000;
       return { ...haven, distanceKm: dist.toFixed(1) };
     });
   }, [telemetry, currentOrigin.coordinates]);
@@ -905,7 +906,7 @@ Live Guardian Companion: ${tripShareUrl}`;
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 12px', backgroundColor: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: '8px', fontSize: '12px' }}>
                   <Check size={16} color="var(--safe-emerald)" />
-                  <span>Emergency & safe-haven network accessible ({PUNE_SAFE_HAVENS.length} verified shelters)</span>
+                  <span>Emergency &amp; safe-haven network accessible ({getKnownSafeHavensSync(currentOrigin.coordinates).length} verified shelters)</span>
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 12px', backgroundColor: 'rgba(245, 158, 11, 0.08)', border: '1px solid rgba(245, 158, 11, 0.25)', borderRadius: '8px', fontSize: '12px' }}>

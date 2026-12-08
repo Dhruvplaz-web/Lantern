@@ -1,10 +1,10 @@
 import { RouteOption, FactorBreakdown, DynamicEvent, TravelProfile, RouteManeuver } from '../../types/routing';
 import { calculateModeDurationMinutes } from '../graphRouter';
-import { 
-  getMinDistanceToHavens, 
+import {
+  getMinDistanceToHavens,
   evaluateCorridorFactors,
   resolveOsrmMode,
-  createSemanticSegments, 
+  createSemanticSegments,
   generateRouteManeuvers,
   fetchOsrmRoutes,
   snapToNearestRoad,
@@ -65,11 +65,11 @@ export async function solveSwiftSafeRoute(
     const f = evaluateCorridorFactors(cand.coordinates, activeEvents, cand.maneuvers);
     const cost = calculateSwiftSafeCost(cand.durationMinutes, f.incidentPenalty, f.lighting);
 
-    const isDistinctFromFastest = baselineFastestCoords 
-      ? areRouteCoordinatesDistinct(cand.coordinates, baselineFastestCoords, 30) 
+    const isDistinctFromFastest = baselineFastestCoords
+      ? areRouteCoordinatesDistinct(cand.coordinates, baselineFastestCoords, 30)
       : true;
-    const isDistinctFromSafe = baselineSafeCoords 
-      ? areRouteCoordinatesDistinct(cand.coordinates, baselineSafeCoords, 30) 
+    const isDistinctFromSafe = baselineSafeCoords
+      ? areRouteCoordinatesDistinct(cand.coordinates, baselineSafeCoords, 30)
       : true;
 
     // Prioritize candidates that actually offer an alternative path
