@@ -1,21 +1,15 @@
 /**
- * Lantern - 2-Tier Commuter Trip Feedback Modal
- * 
- * Provides an instantaneous feedback loop for night travel:
- * - Tier 1: Rapid 5-Star + Tag Sentiment (10 seconds)
- * - Tier 2: Handoff to community hazard reporting
+ * "How did this trip feel?" after a trip (shown after "I've arrived" and when navigation ends).
+ *
+ * One tap (felt safe / OK / felt uneasy), optional tags and note. Sent anonymously with the
+ * hour, travel mode and the route's predicted safety score, so Lantern can check its scores
+ * against how trips actually felt. No name, account or location is sent.
  */
-
-import React, { useState, useEffect } from 'react';
-import {
-  X,
-  Star,
-  AlertTriangle,
-  Send,
-  CheckCircle2,
-  ThumbsUp
-} from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { X, CheckCircle2, MapPin, Loader2 } from 'lucide-react';
 import { apiUrl } from '../../config/apiBase';
+import { useSafetyText } from '../../i18n/safetyText';
+import type { RouteOption, TravelProfile } from '../../types/routing';
 
 interface Props {
   isOpen: boolean;
@@ -24,370 +18,146 @@ interface Props {
   routeType?: 'safe' | 'balanced' | 'fastest' | 'transit';
   routeName?: string;
   destinationName?: string;
+  travelProfile?: TravelProfile;
+  predictedScore?: number | null;
+  engine?: RouteOption['engineSource'];
+  /** When the trip happened (defaults to now). */
+  tripTime?: Date;
 }
 
-const SENTIMENT_TAGS = [
-  { id: 'lit', label: 'Well-Lit Streets ✨', positive: true },
-  { id: 'shops', label: 'Active Frontage / Open Shops 🏬', positive: true },
-  { id: 'police', label: 'Police Patrol Seen 🚓', positive: true },
-  { id: 'dark', label: 'Dark Spot Stretches 🌑', positive: false },
-  { id: 'isolated', label: 'Isolated Corridors ⚠️', positive: false },
-  { id: 'dogs', label: 'Stray Dog Hazard 🐕', positive: false }
+const TAGS = ['lit', 'shops', 'police', 'dark', 'isolated', 'dogs'] as const;
+const CHOICES = [
+  { rating: 5, emoji: '😊', key: 'fbSafe' as const, color: '#10b981' },
+  { rating: 3, emoji: '😐', key: 'fbOk' as const, color: '#f59e0b' },
+  { rating: 1, emoji: '😟', key: 'fbUneasy' as const, color: '#ef4444' },
 ];
 
 export const TripFeedbackModal: React.FC<Props> = ({
-  isOpen,
-  onClose,
-  onOpenHazardReport,
-  routeType,
-  routeName: _routeName = 'Safe Corridor',
-  destinationName = 'Destination'
+  isOpen, onClose, onOpenHazardReport, routeType, destinationName = '', travelProfile, predictedScore, engine, tripTime,
 }) => {
-  // No preselected rating or tags: defaults would bias every answer towards "safe".
+  const t = useSafetyText();
+  // No preselected answer: a default would bias every answer towards "safe".
   const [rating, setRating] = useState(0);
-  const [selectedTags, setSelectedTags] = useState<string[]>([]);
-  const [comments, setComments] = useState('');
-  const [isSubmitted, setIsSubmitted] = useState(false);
-  const [isSending, setIsSending] = useState(false);
-  const [sendError, setSendError] = useState<string | null>(null);
+  const [tags, setTags] = useState<string[]>([]);
+  const [comment, setComment] = useState('');
+  const [status, setStatus] = useState<'idle' | 'sending' | 'sent'>('idle');
+  const [error, setError] = useState<string | null>(null);
 
-  // Close on Escape key
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    if (!isOpen) return;
+    setRating(0);
+    setTags([]);
+    setComment('');
+    setStatus('idle');
+    setError(null);
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
-  const toggleTag = (id: string) => {
-    setSelectedTags((prev) =>
-      prev.includes(id) ? prev.filter((t) => t !== id) : [...prev, id]
-    );
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (rating < 1 || isSending) return;
+  const send = async () => {
+    if (rating < 1 || status === 'sending') return;
     const url = apiUrl('/api/feedback');
     if (!url) {
-      setSendError('Feedback needs the Lantern server, which is not configured for this build. Nothing was sent.');
+      setError(t.fbErrServer);
       return;
     }
-    setIsSending(true);
-    setSendError(null);
+    setStatus('sending');
+    setError(null);
     try {
+      const when = tripTime ?? new Date();
+      const hourIst = new Date(when.getTime() + 5.5 * 3600000).getUTCHours();
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ route_type: routeType ?? null, rating, tags: selectedTags, comment: comments.trim() || null })
+        body: JSON.stringify({
+          route_type: routeType ?? null,
+          rating,
+          tags,
+          comment: comment.trim() || null,
+          hour: hourIst,
+          travel_mode: travelProfile ?? null,
+          predicted_score: typeof predictedScore === 'number' && Number.isFinite(predictedScore) ? Math.round(predictedScore) : null,
+          engine: engine ?? null,
+        }),
       });
       if (!res.ok) {
-        setSendError(res.status === 429 ? 'Too much feedback from this connection. Please try again later.' : 'The server could not save your feedback. Nothing was saved; please try again.');
+        setError(res.status === 429 ? t.fbErrRate : t.fbErrServer);
+        setStatus('idle');
         return;
       }
-      setIsSubmitted(true);
-      setTimeout(() => {
-        onClose();
-        setIsSubmitted(false);
-        setRating(0);
-        setSelectedTags([]);
-        setComments('');
-      }, 2000);
+      setStatus('sent');
+      setTimeout(onClose, 2200);
     } catch {
-      setSendError('Could not reach the Lantern server. Nothing was saved; check your connection and try again.');
-    } finally {
-      setIsSending(false);
+      setError(t.fbErrOffline);
+      setStatus('idle');
     }
   };
 
+  const toggle = (id: string) => setTags(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
+
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="feedback-modal-title"
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 9998,
-        backgroundColor: 'rgba(5, 7, 10, 0.82)',
-        backdropFilter: 'blur(8px)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '16px',
-        animation: 'fadeIn 0.2s ease-out'
-      }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        style={{
-          width: '100%',
-          maxWidth: '480px',
-          backgroundColor: 'var(--surface-elevated, #16181f)',
-          border: '1px solid rgba(255, 255, 255, 0.1)',
-          borderRadius: '16px',
-          boxShadow: '0 24px 64px rgba(0, 0, 0, 0.65)',
-          overflow: 'hidden',
-          display: 'flex',
-          flexDirection: 'column'
-        }}
-      >
-        {/* Header */}
-        <div
-          style={{
-            padding: '20px 24px',
-            borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
-            background: 'linear-gradient(180deg, rgba(16, 185, 129, 0.08) 0%, transparent 100%)',
-            display: 'flex',
-            alignItems: 'flex-start',
-            justifyContent: 'space-between'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div
-              style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: '10px',
-                backgroundColor: 'rgba(16, 185, 129, 0.15)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--safe-emerald, #10b981)'
-              }}
-            >
-              <ThumbsUp size={18} />
-            </div>
-            <div>
-              <h2
-                id="feedback-modal-title"
-                style={{
-                  fontSize: '18px',
-                  fontWeight: 800,
-                  color: 'var(--text-primary, #f8fafc)',
-                  margin: 0
-                }}
-              >
-                You Have Arrived Safely! 🎉
-              </h2>
-              <p style={{ fontSize: '11px', color: 'var(--text-muted, #94a3b8)', margin: '2px 0 0 0' }}>
-                How was your nocturnal route experience to {destinationName}?
-              </p>
-            </div>
+    <div role="dialog" aria-modal="true" aria-labelledby="feedback-title" data-testid="trip-feedback"
+      onClick={e => e.target === e.currentTarget && onClose()}
+      style={{ position: 'fixed', inset: 0, zIndex: 9998, backgroundColor: 'rgba(5,7,10,0.82)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}>
+      <div style={{ width: '100%', maxWidth: '440px', backgroundColor: 'var(--surface-elevated, #16181f)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '16px', padding: '18px', color: 'var(--text-primary)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px' }}>
+          <div>
+            <h2 id="feedback-title" style={{ margin: 0, fontSize: '18px', fontWeight: 800 }}>{t.fbTitle}</h2>
+            <p style={{ margin: '4px 0 0', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.45 }}>{t.fbSubtitle(destinationName)}</p>
           </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            style={{
-              background: 'rgba(255, 255, 255, 0.06)',
-              border: 'none',
-              borderRadius: '50%',
-              width: '32px',
-              height: '32px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: 'var(--text-muted, #94a3b8)',
-              cursor: 'pointer'
-            }}
-            title="Close"
-          >
-            <X size={16} />
-          </button>
+          <button type="button" onClick={onClose} aria-label={t.fbNotNow} className="btn-civic" style={{ padding: '6px' }}><X size={16} /></button>
         </div>
 
-        {/* Content */}
-        <div style={{ padding: '24px' }}>
-          {isSubmitted ? (
-            <div style={{ textAlign: 'center', padding: '24px 0' }}>
-              <CheckCircle2 size={42} color="var(--safe-emerald, #10b981)" style={{ margin: '0 auto 12px auto' }} />
-              <div style={{ fontSize: '16px', fontWeight: 800, color: 'var(--text-primary)' }}>
-                Thanks, your feedback was saved.
-              </div>
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                It is stored anonymously (no name, location or IP) and will be used to check how well our safety estimates match real trips.
-              </div>
-            </div>
-          ) : (
-            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              {/* Star Rating */}
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
-                <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  CORRIDOR SAFETY RATING
-                </span>
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  {[1, 2, 3, 4, 5].map((star) => (
-                    <button
-                      key={star}
-                      type="button"
-                      onClick={() => setRating(star)}
-                      style={{
-                        background: 'transparent',
-                        border: 'none',
-                        cursor: 'pointer',
-                        padding: '4px',
-                        color: star <= rating ? '#fbbf24' : 'rgba(255, 255, 255, 0.15)',
-                        transition: 'transform 0.15s ease'
-                      }}
-                      onMouseEnter={(e) => {
-                        e.currentTarget.style.transform = 'scale(1.2)';
-                      }}
-                      onMouseLeave={(e) => {
-                        e.currentTarget.style.transform = 'scale(1)';
-                      }}
-                    >
-                      <Star size={28} fill={star <= rating ? '#fbbf24' : 'transparent'} />
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Sentiment Chips */}
-              <div>
-                <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', display: 'block', marginBottom: '8px' }}>
-                  KEY OBSERVATIONS (SELECT ALL THAT APPLY)
-                </label>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                  {SENTIMENT_TAGS.map((tag) => {
-                    const isSelected = selectedTags.includes(tag.id);
-                    return (
-                      <button
-                        key={tag.id}
-                        type="button"
-                        onClick={() => toggleTag(tag.id)}
-                        style={{
-                          padding: '6px 10px',
-                          borderRadius: '8px',
-                          fontSize: '11px',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                          border: isSelected
-                            ? `1px solid ${tag.positive ? 'var(--safe-emerald, #10b981)' : 'var(--danger-crimson, #ef4444)'}`
-                            : '1px solid rgba(255, 255, 255, 0.1)',
-                          backgroundColor: isSelected
-                            ? tag.positive
-                              ? 'rgba(16, 185, 129, 0.15)'
-                              : 'rgba(239, 68, 68, 0.15)'
-                            : 'rgba(255, 255, 255, 0.03)',
-                          color: isSelected
-                            ? tag.positive
-                              ? 'var(--safe-emerald, #10b981)'
-                              : '#fca5a5'
-                            : 'var(--text-secondary)'
-                        }}
-                      >
-                        {tag.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Optional Comments */}
-              <div>
-                <input
-                  type="text"
-                  placeholder="Optional: Any specific dark stretches or notes?"
-                  value={comments}
-                  onChange={(e) => setComments(e.target.value)}
-                  style={{
-                    width: '100%',
-                    backgroundColor: 'rgba(255, 255, 255, 0.04)',
-                    border: '1px solid rgba(255, 255, 255, 0.1)',
-                    borderRadius: '8px',
-                    padding: '8px 12px',
-                    fontSize: '12px',
-                    color: '#fff',
-                    outline: 'none',
-                    boxSizing: 'border-box'
-                  }}
-                />
-              </div>
-
-              {sendError && (
-                <div role="alert" data-testid="feedback-error" style={{ fontSize: '12px', color: '#fecaca', backgroundColor: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.4)', borderRadius: '8px', padding: '8px 10px' }}>
-                  {sendError}
-                </div>
-              )}
-
-              {/* Submit Rating Button */}
-              <button
-                type="submit"
-                disabled={rating < 1 || isSending}
-                style={{
-                  opacity: rating < 1 || isSending ? 0.5 : 1,
-                  width: '100%',
-                  padding: '10px 16px',
-                  backgroundColor: 'var(--safe-emerald, #10b981)',
-                  color: '#fff',
-                  border: 'none',
-                  borderRadius: '8px',
-                  fontSize: '12px',
-                  fontWeight: 800,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '6px'
-                }}
-              >
-                <Send size={13} />
-                <span>{isSending ? 'Sending…' : rating < 1 ? 'Choose a rating first' : 'Submit Trip Rating'}</span>
-              </button>
-
-              {/* Tier 2: PMC Hazard Report Prompt */}
-              <div
-                style={{
-                  marginTop: '8px',
-                  padding: '12px 14px',
-                  backgroundColor: 'rgba(239, 68, 68, 0.06)',
-                  border: '1px solid rgba(239, 68, 68, 0.2)',
-                  borderRadius: '10px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '12px'
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <AlertTriangle size={16} color="var(--danger-crimson, #ef4444)" />
-                  <div style={{ fontSize: '11px', color: 'var(--text-primary)' }}>
-                    Encountered a dark spot or broken streetlight?
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenHazardReport();
-                  }}
-                  style={{
-                    backgroundColor: 'transparent',
-                    border: '1px solid var(--danger-crimson, #ef4444)',
-                    color: 'var(--danger-crimson, #ef4444)',
-                    borderRadius: '6px',
-                    padding: '4px 10px',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    whiteSpace: 'nowrap'
-                  }}
-                >
-                  File Civic Report →
+        {status === 'sent' ? (
+          <div role="status" style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '24px 4px', fontSize: '14px', fontWeight: 700, color: '#6ee7b7' }}>
+            <CheckCircle2 size={20} /> {t.fbThanks}
+          </div>
+        ) : (
+          <>
+            <div role="radiogroup" aria-label={t.fbTitle} style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', margin: '16px 0' }}>
+              {CHOICES.map(c => (
+                <button key={c.rating} type="button" role="radio" aria-checked={rating === c.rating} onClick={() => setRating(c.rating)}
+                  data-testid={`feedback-${c.key}`}
+                  style={{ padding: '12px 6px', borderRadius: '12px', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px',
+                    border: `2px solid ${rating === c.rating ? c.color : 'rgba(255,255,255,0.12)'}`, backgroundColor: rating === c.rating ? `${c.color}22` : 'transparent',
+                    color: 'var(--text-primary)', fontSize: '13px', fontWeight: 700 }}>
+                  <span style={{ fontSize: '26px' }} aria-hidden>{c.emoji}</span>
+                  {t[c.key]}
                 </button>
-              </div>
-            </form>
-          )}
-        </div>
+              ))}
+            </div>
+
+            <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '6px' }}>{t.fbTagsTitle}</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '10px' }}>
+              {TAGS.map(id => (
+                <button key={id} type="button" aria-pressed={tags.includes(id)} onClick={() => toggle(id)}
+                  style={{ padding: '5px 10px', borderRadius: '999px', fontSize: '12px', cursor: 'pointer',
+                    border: `1px solid ${tags.includes(id) ? 'var(--accent-amber, #f59e0b)' : 'rgba(255,255,255,0.15)'}`,
+                    backgroundColor: tags.includes(id) ? 'rgba(245,158,11,0.18)' : 'transparent', color: 'var(--text-secondary)' }}>
+                  {t.fbTags[id]}
+                </button>
+              ))}
+            </div>
+            <textarea value={comment} maxLength={500} onChange={e => setComment(e.target.value)} placeholder={t.fbComment} rows={2}
+              style={{ width: '100%', boxSizing: 'border-box', padding: '8px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.12)', backgroundColor: 'transparent', color: 'var(--text-primary)', fontSize: '12px', resize: 'vertical' }} />
+
+            {error && <div role="alert" style={{ fontSize: '12px', color: '#fecaca', marginTop: '8px' }}>{error}</div>}
+
+            <button type="button" onClick={send} disabled={rating < 1 || status === 'sending'} className="btn-civic btn-primary-amber"
+              style={{ width: '100%', marginTop: '12px', padding: '12px', justifyContent: 'center', fontWeight: 800, opacity: rating < 1 ? 0.5 : 1 }}>
+              {status === 'sending' ? <><Loader2 size={15} className="spin" /> {t.fbSending}</> : rating < 1 ? t.fbChoose : t.fbSend}
+            </button>
+            {(tags.includes('dark') || tags.includes('isolated') || rating === 1) && (
+              <button type="button" onClick={() => { onClose(); onOpenHazardReport(); }} className="btn-civic"
+                style={{ width: '100%', marginTop: '8px', padding: '10px', justifyContent: 'center', fontSize: '12px' }}>
+                <MapPin size={14} /> {t.fbReportDark}
+              </button>
+            )}
+          </>
+        )}
       </div>
     </div>
   );

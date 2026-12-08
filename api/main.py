@@ -12,7 +12,7 @@ Implements Enterprise Spatial Endpoints:
   - PMC SCADA Streetlight Feeders & Grievance Bridge (/api/scada/feeders & /api/scada/grievance)
 """
 
-from fastapi import FastAPI, Query, HTTPException, Request
+from fastapi import FastAPI, Query, HTTPException, Request, Depends
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -27,6 +27,7 @@ import re
 import httpx
 import os
 import time
+from api.accounts import current_user as _accounts_current_user
 import asyncio
 
 from api.database import (
@@ -712,6 +713,11 @@ class TripFeedbackCreate(BaseModel):
     rating: int = Field(..., ge=1, le=5)
     tags: List[Literal["lit", "shops", "police", "dark", "isolated", "dogs"]] = Field(default_factory=list, max_length=6)
     comment: Optional[str] = Field(default=None, max_length=500)
+    # Context for checking scores against experience (optional; no identity or location).
+    hour: Optional[int] = Field(default=None, ge=0, le=23)
+    travel_mode: Optional[Literal["pedestrian", "two_wheeler", "four_wheeler", "transit"]] = None
+    predicted_score: Optional[int] = Field(default=None, ge=0, le=100)
+    engine: Optional[Literal["lantern_city_graph", "mappls", "osrm", "nasa_blended", "offline_fallback"]] = None
 
 
 @app.post("/api/feedback")
@@ -721,8 +727,51 @@ async def create_trip_feedback(req: TripFeedbackCreate, request: Request):
     if not state_store.rate_limit_hit("feedback_ip", client_ip, 3600.0, 20):
         raise HTTPException(status_code=429, detail="Too much feedback from this connection. Please try again later.")
     comment = html.escape(req.comment.strip()) if req.comment and req.comment.strip() else None
-    feedback_id = insert_trip_feedback(req.route_type, req.rating, list(req.tags), comment)
+    feedback_id = insert_trip_feedback(req.route_type, req.rating, list(req.tags), comment,
+                                       req.hour, req.travel_mode, req.predicted_score, req.engine)
     return {"success": True, "id": feedback_id}
+
+
+@app.get("/api/feedback/summary")
+async def feedback_summary(days: int = 90, user=Depends(_accounts_current_user)):
+    """Platform admins: how trips felt, by predicted safety score and by night/day.
+
+    Used to check whether the safety scores match people's experience (e.g. during a pilot).
+    Rating 5 = felt safe, 3 = OK, 1 = felt uneasy. Only aggregates are returned.
+    """
+    if not user.is_platform_admin:
+        raise HTTPException(status_code=403, detail="Only platform admins can see feedback summaries.")
+    days = max(1, min(365, int(days)))
+    conn = get_db_connection()
+    try:
+        rows = conn.execute(
+            "SELECT predicted_score, hour, rating, tags FROM trip_feedback WHERE created_ts >= ? AND predicted_score IS NOT NULL",
+            (time.time() - days * 86400,),
+        ).fetchall()
+    finally:
+        conn.close()
+    buckets = {}
+    for score, hour, rating, tags in rows:
+        night = hour is not None and (hour >= 19 or hour < 6)
+        key = (min(4, int(score) // 20), "night" if night else "day")
+        b = buckets.setdefault(key, {"trips": 0, "felt_safe": 0, "felt_uneasy": 0, "rating_sum": 0, "dark_tag": 0})
+        b["trips"] += 1
+        b["rating_sum"] += rating
+        b["felt_safe"] += 1 if rating >= 4 else 0
+        b["felt_uneasy"] += 1 if rating <= 2 else 0
+        b["dark_tag"] += 1 if "dark" in (tags or "") else 0
+    out = []
+    for (bucket, when), b in sorted(buckets.items()):
+        out.append({
+            "score_range": f"{bucket * 20}-{bucket * 20 + 19 if bucket < 4 else 100}",
+            "time": when,
+            "trips": b["trips"],
+            "average_rating": round(b["rating_sum"] / b["trips"], 2),
+            "share_felt_safe": round(b["felt_safe"] / b["trips"], 2),
+            "share_felt_uneasy": round(b["felt_uneasy"] / b["trips"], 2),
+            "share_reported_dark": round(b["dark_tag"] / b["trips"], 2),
+        })
+    return {"days": days, "trips": len(rows), "by_score": out}
 
 
 @app.post("/api/safety/analyze-hazard-risk")

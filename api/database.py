@@ -109,6 +109,11 @@ def init_database(db_path: Optional[str] = None):
         comment TEXT
     );
     """)
+    # Context for checking safety scores against how trips felt (no identity or location).
+    fb_cols = {row[1] for row in cursor.execute("PRAGMA table_info(trip_feedback)").fetchall()}
+    for col, typ in (("hour", "INTEGER"), ("travel_mode", "TEXT"), ("predicted_score", "INTEGER"), ("engine", "TEXT")):
+        if col not in fb_cols:
+            cursor.execute(f"ALTER TABLE trip_feedback ADD COLUMN {col} {typ}")
 
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS app_meta (
@@ -563,15 +568,18 @@ def get_all_scada_feeders() -> List[Dict[str, Any]]:
     } for r in rows]
 
 
-def insert_trip_feedback(route_type: Optional[str], rating: int, tags: List[str], comment: Optional[str]) -> int:
+def insert_trip_feedback(route_type: Optional[str], rating: int, tags: List[str], comment: Optional[str],
+                         hour: Optional[int] = None, travel_mode: Optional[str] = None,
+                         predicted_score: Optional[int] = None, engine: Optional[str] = None) -> int:
     """Anonymous end-of-trip feedback: no user id, IP or location is stored."""
     import json as _json
     import time as _time
     conn = get_db_connection()
     cur = conn.cursor()
     cur.execute(
-        "INSERT INTO trip_feedback (created_ts, route_type, rating, tags, comment) VALUES (?, ?, ?, ?, ?)",
-        (_time.time(), route_type, int(rating), _json.dumps(sorted(set(tags))), comment),
+        "INSERT INTO trip_feedback (created_ts, route_type, rating, tags, comment, hour, travel_mode, predicted_score, engine) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (_time.time(), route_type, int(rating), _json.dumps(sorted(set(tags))), comment, hour, travel_mode, predicted_score, engine),
     )
     conn.commit()
     new_id = cur.lastrowid

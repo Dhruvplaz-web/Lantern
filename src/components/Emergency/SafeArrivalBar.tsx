@@ -12,6 +12,8 @@ import { useSafetyText } from '../../i18n/safetyText';
 
 interface Props {
   onSos: () => void;
+  /** Called after arrival is confirmed (e.g. to ask how the trip felt). */
+  onArrived?: () => void;
 }
 
 function who(name: string, fallback: string) {
@@ -22,7 +24,7 @@ function hhmm(ms: number) {
   return new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
-export const SafeArrivalBar: React.FC<Props> = ({ onSos }) => {
+export const SafeArrivalBar: React.FC<Props> = ({ onSos, onArrived }) => {
   const [s, setS] = useState<LocationShareSession>(locationShareService.getSession());
   const [busy, setBusy] = useState<'arrive' | 'extend' | null>(null);
   const [justArrived, setJustArrived] = useState(false);
@@ -38,7 +40,10 @@ export const SafeArrivalBar: React.FC<Props> = ({ onSos }) => {
     setBusy('arrive');
     const ok = await locationShareService.confirmArrived();
     setBusy(null);
-    if (ok) setJustArrived(true);
+    if (ok) {
+      setJustArrived(true);
+      onArrived?.();
+    }
   };
   const extend = async () => {
     setBusy('extend');

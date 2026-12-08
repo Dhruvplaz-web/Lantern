@@ -1792,7 +1792,11 @@ export const App: React.FC = () => {
         onOpenHazardReport={() => setIsReportModalOpen(true)}
         routeType={activeRoute.routeType}
         routeName={activeRoute.name}
-        destinationName={destination ? destination.name : 'Destination'}
+        destinationName={destination ? destination.name.replace(/^📍\s*/, '') : ''}
+        travelProfile={travelProfile}
+        predictedScore={routes && !activeRoute.isOfflineSynthetic ? activeRoute.safetyScore : null}
+        engine={routes ? activeRoute.engineSource : undefined}
+        tripTime={departureTime ?? undefined}
       />
 
       {/* Ground-Level Street Audit 360° Modal */}
@@ -1817,7 +1821,7 @@ export const App: React.FC = () => {
         suggestedReachByMinutes={destination && routes ? Math.min(480, Math.max(5, Math.ceil((activeRoute.durationMinutes + 10) / 5) * 5)) : undefined}
       />
 
-      {!isTrackingMode && <SafeArrivalBar onSos={() => setIsSosOpen(true)} />}
+      {!isTrackingMode && <SafeArrivalBar onSos={() => setIsSosOpen(true)} onArrived={() => setTimeout(() => setIsFeedbackOpen(true), 1500)} />}
 
       {/* Lantern Kavach BLE safety charm */}
       <Suspense fallback={null}>

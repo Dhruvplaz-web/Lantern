@@ -147,6 +147,18 @@ class TestLiveShareE2E(unittest.TestCase):
             c.get_by_role("button", name="I've arrived safely").click()
             c.wait_for_selector("[data-testid='arrived-toast']", timeout=15000)
 
+            # "How did this trip feel?" follows arrival: one tap and send, stored anonymously.
+            c.clock.fast_forward("00:03")
+            c.wait_for_selector("[data-testid='trip-feedback']", timeout=10000)
+            c.locator("[data-testid='feedback-fbUneasy']").click()
+            c.get_by_role("button", name="Send").click()
+            c.wait_for_selector("text=Thank you", timeout=10000)
+            db = sqlite3.connect(LOCAL_DB_PATH)
+            row = db.execute("SELECT rating, hour FROM trip_feedback ORDER BY id DESC LIMIT 1").fetchone()
+            db.close()
+            self.assertEqual(row[0], 1)
+            self.assertIsNotNone(row[1])
+
             g.wait_for_selector("[data-testid='guardian-arrived']", timeout=25000)
             self.assertIn("Asha arrived safely", g.locator("[data-testid='guardian-arrived']").inner_text())
             self.assertEqual(g.locator("[data-testid='guardian-overdue']").count(), 0)
