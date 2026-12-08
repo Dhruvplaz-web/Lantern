@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
-import { getBaseTileConfig } from '../../config/mapTiles';
+import { getStreetTileSources, getNightTileSources, shouldFailOver } from '../../config/mapTiles';
 import { escapeHtml, isSafePhotoDataUrl } from '../../services/reportService';
 import { RouteOption, SafeHaven, DynamicEvent, TelemetryState, UserRole, CitizenReport, TravelProfile, AppLanguage } from '../../types/routing';
 import { getTranslation } from '../../services/localizationService';
@@ -172,45 +172,55 @@ export const MapCockpit: React.FC<Props> = ({
     };
   }, []);
 
-  // Update base tile layer for the selected style (licensed/open sources only; see src/config/mapTiles.ts)
+  // Base tile layer for the selected style. Street and night styles have an ordered list of
+  // free sources; if the current one keeps failing, switch to the next (see shouldFailOver).
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
+    let disposed = false;
 
-    if (tileLayerRef.current) {
-      map.removeLayer(tileLayerRef.current);
-    }
+    const mount = (layer: L.TileLayer) => {
+      if (tileLayerRef.current) map.removeLayer(tileLayerRef.current);
+      layer.addTo(map);
+      tileLayerRef.current = layer;
+      setTimeout(() => map.invalidateSize(), 50);
+    };
 
-    const base = getBaseTileConfig();
-    let newLayer: L.TileLayer;
     if (mapStyle === 'nasa_night') {
       // NASA GIBS Black Marble (VIIRS) nighttime radiance: public domain, ~500 m/px, zoom-8 native
-      newLayer = L.tileLayer('https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png', {
+      mount(L.tileLayer('https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png', {
         attribution: 'NASA EOSDIS GIBS · VIIRS Black Marble',
         maxNativeZoom: 8,
         maxZoom: 19
-      });
-    } else if (mapStyle === 'osm_dark') {
-      // Same street tiles, darkened with a CSS filter for night use
-      newLayer = L.tileLayer(base.url, {
-        attribution: base.attribution,
-        maxZoom: base.maxZoom,
-        className: 'leaflet-dark-tiles'
-      });
-    } else {
-      newLayer = L.tileLayer(base.url, {
-        attribution: base.attribution,
-        maxZoom: base.maxZoom
-      });
+      }));
+      return () => { disposed = true; };
     }
 
-    newLayer.addTo(map);
-    tileLayerRef.current = newLayer;
+    const sources = mapStyle === 'osm_dark' ? getNightTileSources() : getStreetTileSources();
+    const useSource = (index: number) => {
+      if (disposed || index >= sources.length) return;
+      const src = sources[index];
+      const layer = L.tileLayer(src.url, {
+        attribution: src.attribution,
+        maxZoom: src.maxZoom,
+        ...(src.subdomains ? { subdomains: src.subdomains } : {}),
+        ...(src.id.endsWith('_darkened') ? { className: 'leaflet-dark-tiles' } : {})
+      });
+      let errors = 0;
+      let loads = 0;
+      layer.on('tileload', () => { loads++; });
+      layer.on('tileerror', () => {
+        errors++;
+        if (index + 1 < sources.length && shouldFailOver(errors, loads)) {
+          layer.off('tileerror');
+          useSource(index + 1);
+        }
+      });
+      mount(layer);
+    };
+    useSource(0);
 
-    // Immediately invalidate map size so new tiles render across the entire container
-    setTimeout(() => {
-      map.invalidateSize();
-    }, 50);
+    return () => { disposed = true; };
   }, [mapStyle]);
 
   // Render Administrative Boundaries & District / City Labels
@@ -1008,7 +1018,7 @@ export const MapCockpit: React.FC<Props> = ({
               </div>
               {[
                 { id: 'osm', label: '🗺️ Street Map', desc: 'OpenStreetMap streets, landmarks & boundaries' },
-                { id: 'osm_dark', label: '🌙 Night Street Map', desc: 'Same streets, darkened for night viewing' },
+                { id: 'osm_dark', label: '🌙 Night Street Map', desc: 'Dark street map (CARTO) for night viewing' },
                 { id: 'nasa_night', label: '🛰️ NASA Black Marble Night (~500m)', desc: 'Satellite night-time light (~500 m/px); not street-level lighting' }
               ].map(opt => (
                 <button

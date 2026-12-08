@@ -12,6 +12,10 @@
  *   VITE_TILE_ATTRIBUTION  the provider's required attribution HTML
  *   VITE_TILE_MAX_ZOOM     optional, defaults to 19
  * Browser tile keys are public by design; restrict them to your domains in the provider console.
+ *
+ * Free fallbacks (no key): if the primary street tiles keep failing, the map switches to CARTO's
+ * free raster basemaps (attribution required; free usage limits apply, see carto.com/basemaps).
+ * The night layer uses CARTO Dark Matter, a real dark basemap, instead of CSS-inverting OSM.
  */
 
 export interface BaseTileConfig {
@@ -47,4 +51,53 @@ export function getBaseTileConfig(): BaseTileConfig {
     };
   }
   return { url: OSM_STANDARD_URL, attribution: OSM_ATTRIBUTION, maxZoom: 19, isCustom: false };
+}
+
+export const CARTO_ATTRIBUTION =
+  OSM_ATTRIBUTION + ' &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener noreferrer">CARTO</a>';
+
+export interface TileSource {
+  id: string;
+  url: string;
+  attribution: string;
+  maxZoom: number;
+  subdomains?: string;
+}
+
+/** Ordered street-map sources: primary first, then free no-key fallbacks. */
+export function getStreetTileSources(): TileSource[] {
+  const primary = getBaseTileConfig();
+  return [
+    { id: primary.isCustom ? 'custom' : 'osm', url: primary.url, attribution: primary.attribution, maxZoom: primary.maxZoom },
+    {
+      id: 'carto_voyager',
+      url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+      attribution: CARTO_ATTRIBUTION,
+      maxZoom: 19,
+      subdomains: 'abcd'
+    }
+  ];
+}
+
+/** Ordered night-map sources: CARTO Dark Matter, then the CSS-darkened primary street tiles. */
+export function getNightTileSources(): TileSource[] {
+  const street = getStreetTileSources();
+  return [
+    {
+      id: 'carto_dark',
+      url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+      attribution: CARTO_ATTRIBUTION,
+      maxZoom: 19,
+      subdomains: 'abcd'
+    },
+    { ...street[0], id: `${street[0].id}_darkened` }
+  ];
+}
+
+/**
+ * Decides when a tile source has failed badly enough to switch to the next one:
+ * at least `minErrors` errors and errors outnumbering successful loads 3:1.
+ */
+export function shouldFailOver(errors: number, loads: number, minErrors = 8): boolean {
+  return errors >= minErrors && errors >= loads * 3;
 }

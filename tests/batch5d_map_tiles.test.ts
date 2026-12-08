@@ -49,3 +49,25 @@ describe('Batch 5D: licensed / open base-map tiles only', () => {
     expect(getBaseTileConfig().isCustom).toBe(false);
   });
 });
+
+import { getStreetTileSources, getNightTileSources, shouldFailOver, CARTO_ATTRIBUTION } from '../src/config/mapTiles';
+
+describe('Batch 7B: free tile fallbacks', () => {
+  it('street: primary first, then CARTO Voyager with CARTO + OSM attribution', () => {
+    const s = getStreetTileSources();
+    expect(s.map(x => x.id)).toEqual(['osm', 'carto_voyager']);
+    expect(s[1].attribution).toBe(CARTO_ATTRIBUTION);
+    expect(s[1].attribution).toContain('OpenStreetMap');
+  });
+
+  it('night: CARTO Dark Matter first, darkened street tiles as fallback', () => {
+    expect(getNightTileSources().map(x => x.id)).toEqual(['carto_dark', 'osm_darkened']);
+  });
+
+  it('fails over only after repeated errors that outnumber loads 3:1', () => {
+    expect(shouldFailOver(7, 0)).toBe(false);
+    expect(shouldFailOver(8, 0)).toBe(true);
+    expect(shouldFailOver(8, 3)).toBe(false);
+    expect(shouldFailOver(30, 10)).toBe(true);
+  });
+});
