@@ -5,8 +5,8 @@
  * variables with no hardcoded dummy fallback credentials.
  */
 
-import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, Auth } from 'firebase/auth';
+import { initializeApp, getApps, getApp, FirebaseApp } from '@firebase/app';
+import { getAuth, GoogleAuthProvider, Auth } from '@firebase/auth';
 
 const env = (import.meta as any).env || {};
 

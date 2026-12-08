@@ -14,7 +14,7 @@ import {
   onAuthStateChanged,
   User as FirebaseUser,
   signInAnonymously
-} from 'firebase/auth';
+} from '@firebase/auth';
 import { auth, googleProvider, isFirebaseConfigured } from '../config/firebase';
 import { UserRole } from '../types/routing';
 
