@@ -7,7 +7,7 @@ let warnedMissingNativeBase = false;
  * 1. Explicit VITE_API_BASE_URL (trimmed, trailing slashes removed).
  * 2. DEV mode: '' because vite.config.ts proxies /api to http://127.0.0.1:8000.
  * 3. Native Capacitor build without VITE_API_BASE_URL: null (cannot use relative /api).
- * 4. Production web (e.g. Vercel): '' (same-origin /api).
+ * 4. Same-origin production web: '' (same-origin /api).
  */
 export function getApiBase(): string | null {
   const metaEnv = (import.meta as any).env || {};
