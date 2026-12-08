@@ -9,7 +9,6 @@
  * 5. Explainable Reasoning Engine for Civic & Commuter Transparency
  */
 
-import { apiUrl } from '../config/apiBase';
 
 export interface AIRiskAssessment {
   urgency: 'high' | 'medium' | 'low';
@@ -200,49 +199,8 @@ export class AIRiskService {
    * Optional backend API analysis hook (with fallback to client-side evaluation)
    */
   public async evaluateRiskWithBackend(input: AIRiskInput): Promise<AIRiskAssessment> {
-    const endpoint = apiUrl('/api/safety/analyze-hazard-risk');
-    if (!endpoint) {
-      return this.evaluateRisk(input);
-    }
-
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 1200); // 1.2s rapid failover
-
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: input.title,
-          description: input.description,
-          category: input.category,
-          custom_category: input.customCategory || null,
-          has_photo: input.hasPhoto,
-          coordinates: input.coordinates || [18.5204, 73.8567],
-          time_hour: input.timeHour ?? new Date().getHours()
-        }),
-        signal: controller.signal
-      });
-
-      clearTimeout(timeoutId);
-
-      if (res.ok) {
-        const data = await res.json();
-        return {
-          urgency: data.urgency,
-          riskScore: data.risk_score,
-          confidence: data.confidence,
-          riskLevelLabel: data.risk_level_label,
-          factors: data.factors,
-          rationale: data.rationale,
-          isImminentDanger: data.is_imminent_danger,
-          detectedKeywords: data.detected_keywords || []
-        };
-      }
-    } catch {
-      // Fallback silently to client-side evaluation
-    }
-
+    // No server-side risk model exists (backend returns 501), and the previous call sent
+    // Pune coordinates by default and trusted any response shape. Use the local evaluator.
     return this.evaluateRisk(input);
   }
 }

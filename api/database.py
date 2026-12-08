@@ -26,14 +26,14 @@ def haversine_distance_meters(lat1: float, lon1: float, lat2: float, lon2: float
     c = 2.0 * math.atan2(math.sqrt(a), math.sqrt(1.0 - a))
     return R * c
 
-def get_db_connection():
-    conn = sqlite3.connect(LOCAL_DB_PATH)
+def get_db_connection(db_path: Optional[str] = None):
+    conn = sqlite3.connect(db_path or LOCAL_DB_PATH)
     conn.row_factory = sqlite3.Row
     return conn
 
-def init_database():
-    """Initializes schema and seeds initial data if missing."""
-    conn = get_db_connection()
+def init_database(db_path: Optional[str] = None):
+    """Initializes schema and seeds initial data if missing (at db_path, default LOCAL_DB_PATH)."""
+    conn = get_db_connection(db_path)
     cursor = conn.cursor()
 
     cursor.execute("""

@@ -27,7 +27,6 @@ import time
 import asyncio
 
 from api.database import (
-    IS_POSTGRES,
     init_database,
     get_all_safe_havens,
     query_spatial_havens,
@@ -177,7 +176,7 @@ async def health_check():
         "status": "online",
         "system": "SurakshitPath Routing Engine",
         "version": "1.3.0",
-        "database": "PostgreSQL/PostGIS" if IS_POSTGRES else "SQLite (api/surakshit_local.db)",
+        "database": "SQLite (api/lantern_local.db)",  # Postgres is not implemented; DATABASE_URL is ignored
         "anti_redlining": True,
         "un_sdgs": ["SDG-5 Gender Equality", "SDG-11 Sustainable Cities"]
     }
@@ -289,19 +288,13 @@ async def list_scada_feeders():
 @app.post("/api/scada/grievance")
 async def create_scada_grievance(req: GrievanceRequest):
     """
-    Simulates automated grievance registration with PMC CivicWorks ERP
-    when a streetlight outage or unlit stretch is detected.
+    There is no live integration with PMC CivicWorks. This endpoint does NOT file anything with
+    the municipality; it returns HTTP 501 so no client can show a fake "dispatched" ticket.
     """
-    ticket_id = f"PMC-SCADA-{int(math.floor(math.fabs(req.coordinates[0] * 10000)))}-{int(math.floor(math.fabs(req.coordinates[1] * 10000)))}"
-    return {
-        "success": True,
-        "ticket_id": ticket_id,
-        "department": "PMC Electrical & Public Lighting Department",
-        "sla_resolution_target_hours": 24,
-        "assigned_substation": req.feeder_id or "Baner-Wakad Central Feeder",
-        "status": "DISPATCHED_TO_FIELD_CREW",
-        "coordinates": req.coordinates
-    }
+    raise HTTPException(
+        status_code=501,
+        detail="Not submitted: no municipal grievance integration exists. Report streetlight faults via the PMC CARE app or helpline."
+    )
 
 # ------------------------------------------------------------------------------
 # Transparent Safety Scoring API
@@ -414,7 +407,10 @@ async def calculate_routes(req: RouteRequest):
         min_d = float("inf")
         for pt in sample:
             for h in verified_havens:
-                d = math.hypot((pt[0] - h["lat"]) * 111320.0, (pt[1] - h["lon"]) * 105000.0)
+                hc = h.get("coordinates")
+                if not hc or len(hc) != 2 or hc[0] is None or hc[1] is None:
+                    continue
+                d = math.hypot((pt[0] - hc[0]) * 111320.0, (pt[1] - hc[1]) * 105000.0)
                 if d < min_d:
                     min_d = d
         if min_d > 5000.0:
@@ -531,7 +527,8 @@ async def check_telemetry(req: TelemetryCheckRequest):
 @app.get("/api/weather/pune")
 async def get_pune_weather():
     """
-    Integrates live night weather and ambient visibility for Pune using Open-Meteo (Zero API Key required)
+    Live night weather and visibility for Pune from Open-Meteo (no API key).
+    On upstream failure returns HTTP 503 instead of invented "Clear & Optimal" values.
     """
     try:
         async with httpx.AsyncClient(timeout=4.0) as client:
@@ -539,70 +536,93 @@ async def get_pune_weather():
                 "https://api.open-meteo.com/v1/forecast?latitude=18.5204&longitude=73.8567&current=temperature_2m,relative_humidity_2m,precipitation,visibility,cloud_cover"
             )
             if res.status_code == 200:
-                data = res.json()
-                current = data.get("current", {})
+                current = res.json().get("current", {}) or {}
+                visibility = current.get("visibility")
+                if visibility is None:
+                    status = "Unknown"
+                elif visibility > 5000:
+                    status = "Clear"
+                else:
+                    status = "Reduced Visibility / Caution"
                 return {
                     "city": "Pune",
-                    "temperature_c": current.get("temperature_2m", 24.5),
-                    "visibility_meters": current.get("visibility", 10000),
-                    "precipitation_mm": current.get("precipitation", 0.0),
-                    "night_visibility_status": "Clear & Optimal" if current.get("visibility", 10000) > 5000 else "Reduced Visibility / Caution"
+                    "data_available": True,
+                    "source": "Open-Meteo",
+                    "temperature_c": current.get("temperature_2m"),
+                    "visibility_meters": visibility,
+                    "precipitation_mm": current.get("precipitation"),
+                    "night_visibility_status": status
                 }
     except Exception:
         pass
 
-    return {
+    return JSONResponse(status_code=503, content={
         "city": "Pune",
-        "temperature_c": 24.5,
-        "visibility_meters": 10000,
-        "precipitation_mm": 0.0,
-        "night_visibility_status": "Clear & Optimal"
-    }
+        "data_available": False,
+        "detail": "Weather provider unreachable; no weather data available."
+    })
 
 
-# In-memory session tracking for zero-cost high-concurrency state
-ACTIVE_RIDE_SESSIONS = {}
-ACTIVE_LOCATION_SHARES = {}
+# In-memory session tracking (RAM only: resets on restart, not shared across workers).
+# Bounded with TTL pruning so the dicts cannot grow without limit.
+ACTIVE_RIDE_SESSIONS: Dict[str, Dict[str, Any]] = {}
+ACTIVE_LOCATION_SHARES: Dict[str, Dict[str, Any]] = {}
+_SESSION_TTL_SEC = 12 * 3600.0
+_LOCATION_SHARE_TTL_SEC = 2 * 3600.0
+_MAX_TRACKED_SESSIONS = 5000
+
+def _prune_sessions(store: Dict[str, Dict[str, Any]], ttl_sec: float, time_key: str) -> None:
+    now = time.time()
+    for key in [k for k, v in store.items() if now - (v.get(time_key) or 0.0) > ttl_sec]:
+        store.pop(key, None)
+    if len(store) > _MAX_TRACKED_SESSIONS:
+        oldest = sorted(store.items(), key=lambda kv: kv[1].get(time_key) or 0.0)
+        for key, _ in oldest[: len(store) - _MAX_TRACKED_SESSIONS]:
+            store.pop(key, None)
+
+_SessionId = Field(..., min_length=4, max_length=80, pattern=r"^[A-Za-z0-9_\-]+$")
 
 class LocationUpdateRequest(BaseModel):
-    session_id: str
-    commuter_name: Optional[str] = "Citizen Commuter"
-    latitude: float
-    longitude: float
-    battery_level: Optional[int] = 100
-    active_route_name: Optional[str] = "Safe Corridor"
+    session_id: str = _SessionId
+    commuter_name: Optional[str] = Field(default=None, max_length=80)
+    latitude: float = Field(..., ge=6.0, le=38.0, allow_inf_nan=False)
+    longitude: float = Field(..., ge=68.0, le=98.0, allow_inf_nan=False)
+    battery_level: Optional[int] = Field(default=None, ge=0, le=100)
+    active_route_name: Optional[str] = Field(default=None, max_length=150)
 
 class LocationStopRequest(BaseModel):
-    session_id: str
+    session_id: str = _SessionId
 
 class RideSessionModel(BaseModel):
-    ride_id: str
-    user_id: Optional[str] = "guest_commuter"
-    route_id: Optional[str] = "route_safe"
-    route_name: Optional[str] = "Safe Corridor"
-    provider: Optional[str] = "uber"
-    pickup_lat: float
-    pickup_lng: float
-    destination_lat: float
-    destination_lng: float
-    pickup_name: Optional[str] = "Current Location"
-    destination_name: Optional[str] = "Destination"
-    started_at: Optional[float] = None
-    monitoring_enabled: Optional[bool] = False
-    status: Optional[str] = "initiated"
-    safety_score: Optional[int] = 85
+    ride_id: str = Field(..., min_length=4, max_length=80, pattern=r"^[A-Za-z0-9_\-]+$")
+    user_id: Optional[str] = Field(default=None, max_length=80)
+    route_id: Optional[str] = Field(default=None, max_length=80)
+    route_name: Optional[str] = Field(default=None, max_length=150)
+    provider: Literal["uber", "ola", "rapido", "generic"] = "generic"
+    pickup_lat: float = Field(..., ge=6.0, le=38.0, allow_inf_nan=False)
+    pickup_lng: float = Field(..., ge=68.0, le=98.0, allow_inf_nan=False)
+    destination_lat: float = Field(..., ge=6.0, le=38.0, allow_inf_nan=False)
+    destination_lng: float = Field(..., ge=68.0, le=98.0, allow_inf_nan=False)
+    pickup_name: Optional[str] = Field(default=None, max_length=200)
+    destination_name: Optional[str] = Field(default=None, max_length=200)
+    started_at: Optional[float] = Field(default=None, ge=0.0, allow_inf_nan=False)
+    provider_redirected_at: Optional[float] = Field(default=None, ge=0.0, allow_inf_nan=False)
+    monitoring_enabled: bool = False
+    monitoring_started_at: Optional[float] = Field(default=None, ge=0.0, allow_inf_nan=False)
+    status: Literal["initiated", "provider_redirected", "monitoring_started", "completed", "cancelled"] = "initiated"
+    vehicle_number: Optional[str] = Field(default=None, max_length=20)
+    driver_name: Optional[str] = Field(default=None, max_length=80)
+    notes: Optional[str] = Field(default=None, max_length=500)
+    # No default score: a missing score stays missing (never a fabricated 85).
+    safety_score: Optional[float] = Field(default=None, ge=0.0, le=100.0, allow_inf_nan=False)
 
 class RideMonitoringRequest(BaseModel):
     monitoring_enabled: bool
-    status: Optional[str] = "monitoring_started"
-
-class HazardRiskRequest(BaseModel):
-    coordinates: List[float]
-    lighting_score: Optional[float] = 0.85
-    amenity_density: Optional[float] = 0.80
+    status: Literal["initiated", "provider_redirected", "monitoring_started", "completed", "cancelled"] = "monitoring_started"
 
 @app.post("/api/location-share/update")
 async def update_location_share(req: LocationUpdateRequest):
+    _prune_sessions(ACTIVE_LOCATION_SHARES, _LOCATION_SHARE_TTL_SEC, "updated_at")
     ACTIVE_LOCATION_SHARES[req.session_id] = {
         "session_id": req.session_id,
         "commuter_name": req.commuter_name,
@@ -612,7 +632,7 @@ async def update_location_share(req: LocationUpdateRequest):
         "active_route_name": req.active_route_name,
         "updated_at": time.time()
     }
-    return {"status": "ok", "session_id": req.session_id, "active_trackers": len(ACTIVE_LOCATION_SHARES)}
+    return {"status": "ok", "session_id": req.session_id}
 
 @app.post("/api/location-share/stop")
 async def stop_location_share(req: LocationStopRequest):
@@ -621,28 +641,30 @@ async def stop_location_share(req: LocationStopRequest):
 
 @app.post("/api/ride/session")
 async def create_or_update_ride_session(session: RideSessionModel):
-    ACTIVE_RIDE_SESSIONS[session.ride_id] = session.model_dump() if hasattr(session, 'model_dump') else session.dict()
-    return {"status": "ok", "session": ACTIVE_RIDE_SESSIONS[session.ride_id]}
+    _prune_sessions(ACTIVE_RIDE_SESSIONS, _SESSION_TTL_SEC, "_received_at")
+    record = session.model_dump()
+    record["_received_at"] = time.time()
+    ACTIVE_RIDE_SESSIONS[session.ride_id] = record
+    return {"status": "ok", "ride_id": session.ride_id}
 
 @app.post("/api/ride/{ride_id}/monitoring")
 async def update_ride_monitoring(ride_id: str, req: RideMonitoringRequest):
-    if ride_id in ACTIVE_RIDE_SESSIONS:
-        ACTIVE_RIDE_SESSIONS[ride_id]["monitoring_enabled"] = req.monitoring_enabled
-        ACTIVE_RIDE_SESSIONS[ride_id]["status"] = req.status
+    rec = ACTIVE_RIDE_SESSIONS.get(ride_id)
+    if rec is None:
+        raise HTTPException(status_code=404, detail="Unknown ride session")
+    rec["monitoring_enabled"] = req.monitoring_enabled
+    rec["status"] = req.status
+    rec["_received_at"] = time.time()
     return {"status": "ok", "ride_id": ride_id, "monitoring": req.monitoring_enabled}
 
 @app.post("/api/safety/analyze-hazard-risk")
-async def analyze_hazard_risk(req: HazardRiskRequest):
-    lat = req.coordinates[0] if len(req.coordinates) > 0 else 18.5204
-    lon = req.coordinates[1] if len(req.coordinates) > 1 else 73.8567
-    risk_score = round(max(5.0, 100.0 - (req.lighting_score * 50.0 + req.amenity_density * 40.0)), 1)
-    return {
-        "status": "success",
-        "coordinates": [lat, lon],
-        "risk_level": "low" if risk_score < 30 else "moderate" if risk_score < 60 else "elevated",
-        "risk_score": risk_score,
-        "recommendation": "Maintain arterial road alignment. Continuous street lighting verified."
-    }
+async def analyze_hazard_risk():
+    """
+    No server-side hazard risk model exists yet. Previously this endpoint invented a score from
+    default "lighting" inputs and claimed "Continuous street lighting verified". It now refuses
+    honestly so clients use their local, keyword-based assessment instead.
+    """
+    raise HTTPException(status_code=501, detail="Server-side hazard risk analysis is not available.")
 
 @app.get("/api/footfall/live")
 async def get_live_footfall(

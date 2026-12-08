@@ -1,7 +1,7 @@
 """
 Ingests verified safety POIs (police, hospital, pharmacy, women_shelter, 24/7 fuel)
 from a Geofabrik India OSM extract (.osm.pbf via pyosmium OR .osm XML) into the
-SQLite spatial_pois table (api/surakshit_local.db) with honest hours_confidence.
+SQLite spatial_pois table (api/lantern_local.db) with honest hours_confidence.
 
 Usage:
   python scripts/ingest_geofabrik_india.py path/to/india-latest.osm.pbf
@@ -51,7 +51,7 @@ def classify_tags(tags: dict):
     return poi_type, name, address, timing, confidence, contact
 
 def ingest_osm_xml(xml_path: str, db_path: str = LOCAL_DB_PATH) -> int:
-    init_database()
+    init_database(db_path)
     conn = sqlite3.connect(db_path)
     cur = conn.cursor()
     batch = []
@@ -89,7 +89,7 @@ def ingest_pbf(pbf_path: str, db_path: str = LOCAL_DB_PATH) -> int:
     except ImportError as exc:
         raise RuntimeError("Install pyosmium (`pip install osmium`) to ingest .osm.pbf extracts.") from exc
 
-    init_database()
+    init_database(db_path)
     conn = sqlite3.connect(db_path)
     cur = conn.cursor()
     batch = []

@@ -9,6 +9,7 @@
  * - Does NOT fabricate driver ratings or claim safety guarantees.
  */
 
+import { apiUrl } from '../config/apiBase';
 import {
   RideProviderId,
   RideProviderInfo,
@@ -391,8 +392,10 @@ class RideShieldServiceManager {
   }
 
   private async syncSessionWithBackend(session: RideSession): Promise<void> {
+    const endpoint = apiUrl('/api/ride/session');
+    if (!endpoint) return;
     try {
-      await fetch('/api/ride/session', {
+      await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(session)
@@ -403,8 +406,10 @@ class RideShieldServiceManager {
   }
 
   private async updateBackendSession(session: RideSession): Promise<void> {
+    const endpoint = apiUrl(`/api/ride/${encodeURIComponent(session.ride_id)}/monitoring`);
+    if (!endpoint) return;
     try {
-      await fetch(`/api/ride/${session.ride_id}/monitoring`, {
+      await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

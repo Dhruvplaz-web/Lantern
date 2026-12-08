@@ -4,10 +4,11 @@ sys.path.insert(0, REPO)
 
 from fastapi.testclient import TestClient
 from api.main import app
+from api.database import LOCAL_DB_PATH
 
 class TestF14SpatialStoreAndCoverage(unittest.TestCase):
     def setUp(self):
-        self.db_path = os.path.join(REPO, "api", "surakshit_local.db")
+        self.db_path = LOCAL_DB_PATH
         self.db_bak = self.db_path + ".f14bak"
         self.had_db = os.path.exists(self.db_path)
         if self.had_db:
