@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import fs from 'node:fs';
@@ -20,6 +21,11 @@ export default defineConfig(({ command }) => ({
         changeOrigin: true
       }
     }
+  },
+  // Vitest: only the TypeScript suites. The *.test.mjs files use node:test (see "test:node").
+  test: {
+    include: ['tests/**/*.test.ts'],
+    exclude: ['node_modules/**', 'dist/**', 'tests/smoke/**']
   },
   build: {
     // Disable production source maps to protect intellectual property and reduce bundle overhead

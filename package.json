@@ -7,9 +7,12 @@
     "dev": "vite",
     "build": "tsc && vite build && node scripts/check_dist_secrets.mjs",
     "preview": "vite preview",
-    "test": "vitest run tests/behavioral.test.ts",
+    "test": "vitest run",
     "test:api": "python -m unittest discover -s tests -p \"test_*.py\"",
-    "test:smoke": "node --test tests/smoke/live_network_smoke.test.mjs"
+    "test:smoke": "node --test tests/smoke/live_network_smoke.test.mjs",
+    "test:node": "node --test tests/f01_safe_havens_honesty.test.mjs tests/f02_f15_offline_synthetic.test.mjs tests/f03_no_false_mappls_claims.test.mjs tests/f04_no_secret_leaks.test.mjs tests/f06_india_bounds_geocoding.test.mjs tests/f07_geometry_scoring.test.mjs tests/f08_nasa_footfall_honesty.test.mjs tests/f09_f13_layers_and_modal.test.mjs tests/f11_request_storm_control.test.mjs",
+    "test:all": "pnpm typecheck && pnpm test && pnpm test:node && pnpm test:api",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.3",
