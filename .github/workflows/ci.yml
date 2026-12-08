@@ -33,7 +33,7 @@ jobs:
       - name: Install dependencies
         run: |
           pnpm install --frozen-lockfile
-          pip install -r api/requirements.txt playwright
+          pip install -r api/requirements.txt -r scripts/requirements-ingest.txt playwright
           python -m playwright install --with-deps chromium
 
       - name: Typecheck

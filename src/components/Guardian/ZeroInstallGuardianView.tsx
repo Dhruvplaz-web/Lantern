@@ -1,184 +1,237 @@
-import React, { useState } from 'react';
-import { RouteOption, TelemetryState } from '../../types/routing';
+import React, { useEffect, useRef, useState } from 'react';
+import type * as LeafletNS from 'leaflet';
+import { ArrowLeft, PhoneCall, AlertTriangle, MapPin, Clock, BatteryMedium, Wifi, WifiOff } from 'lucide-react';
+import { apiUrl } from '../../config/apiBase';
+import { parseTrackingHash } from '../../services/locationShareService';
+import { getStreetTileSources } from '../../config/mapTiles';
 import { initiateDirectCall } from '../../services/directActionService';
-import {
-  Phone,
-  PhoneCall,
-  ArrowLeft,
-  WifiOff,
-  AlertTriangle
-} from 'lucide-react';
+
+/**
+ * Guardian live tracking page (no install, no account): opened from a link like
+ *   /?mode=track#<shareId>.<viewKey>
+ * Polls the server every 10 s. Always shows how old the last position is, and never shows a
+ * position for a share that was stopped or has expired.
+ */
 
 interface Props {
-  tripId: string;
-  activeRoute: RouteOption;
-  telemetry: TelemetryState;
-  commuterName?: string;
-  commuterPhone?: string;
   onExitTracking?: () => void;
+  /** Optional override for tests; defaults to window.location.hash. */
+  hash?: string;
 }
 
-export const ZeroInstallGuardianView: React.FC<Props> = ({
-  tripId,
-  commuterName,
-  commuterPhone,
-  onExitTracking
-}) => {
-  const [callInitiated, setCallInitiated] = useState(false);
-  const [policeInitiated, setPoliceInitiated] = useState(false);
+interface ShareView {
+  status: 'active' | 'stopped' | 'expired';
+  display_name: string;
+  started_at: number;
+  expires_at: number;
+  server_time: number;
+  sos?: boolean;
+  route_name?: string | null;
+  battery?: number | null;
+  last?: { lat: number; lon: number; accuracy_m: number | null; at: number } | null;
+  trail?: [number, number, number][];
+}
 
-  const hasValidCommuterPhone = Boolean(commuterPhone && commuterPhone.trim().length > 0);
+const POLL_MS = 10_000;
 
-  const handleCallCommuter = () => {
-    if (!hasValidCommuterPhone || !commuterPhone) return;
-    setCallInitiated(true);
-    initiateDirectCall(commuterPhone, `${commuterName || 'Commuter'} Mobile`);
-    setTimeout(() => setCallInitiated(false), 3000);
-  };
+export function describeAge(seconds: number): string {
+  if (seconds < 15) return 'just now';
+  if (seconds < 90) return `${Math.round(seconds)} seconds ago`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min ago`;
+  return `${Math.floor(seconds / 3600)} h ${Math.round((seconds % 3600) / 60)} min ago`;
+}
 
-  const handleTriggerPolice112 = () => {
-    setPoliceInitiated(true);
-    initiateDirectCall('112', 'National Emergency Police (112)');
-    setTimeout(() => setPoliceInitiated(false), 3000);
-  };
+export const ZeroInstallGuardianView: React.FC<Props> = ({ onExitTracking, hash }) => {
+  const link = parseTrackingHash(hash ?? (typeof window !== 'undefined' ? window.location.hash : ''));
+  const [view, setView] = useState<ShareView | null>(null);
+  const [fetchedAt, setFetchedAt] = useState(0);
+  const [loadError, setLoadError] = useState<string | null>(link ? null : 'This tracking link is incomplete. Ask the person to send the link again.');
+  const [connection, setConnection] = useState<'ok' | 'retrying'>('ok');
+  const [now, setNow] = useState(Date.now());
+  const mapEl = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<LeafletNS.Map | null>(null);
+  const layersRef = useRef<LeafletNS.LayerGroup | null>(null);
+  const leafletRef = useRef<typeof LeafletNS | null>(null);
+  const [mapReady, setMapReady] = useState(0);
+  const centeredOnce = useRef(false);
+
+  // Poll the share
+  useEffect(() => {
+    if (!link) return;
+    const url = apiUrl(`/api/live-share/${encodeURIComponent(link.shareId)}`);
+    if (!url) {
+      setLoadError('Live tracking needs the Lantern server, which is not configured for this site.');
+      return;
+    }
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const poll = async () => {
+      try {
+        const res = await fetch(url, { headers: { 'X-View-Key': link.viewKey, Accept: 'application/json' }, cache: 'no-store' });
+        if (res.status === 404) {
+          setLoadError('This tracking link is not valid, or the share was deleted.');
+          return; // stop polling
+        }
+        if (!res.ok) throw new Error(String(res.status));
+        const data = (await res.json()) as ShareView;
+        if (stopped) return;
+        setView(data);
+        setFetchedAt(Date.now());
+        setLoadError(null);
+        setConnection('ok');
+        if (data.status !== 'active') return; // ended: stop polling
+      } catch {
+        if (!stopped) setConnection('retrying');
+      }
+      if (!stopped) timer = setTimeout(poll, POLL_MS);
+    };
+    poll();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [link?.shareId, link?.viewKey]);
+
+  // Clock for "x min ago"
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 5000);
+    return () => clearInterval(t);
+  }, []);
+
+  // Map (created only while the share is active, so it never initialises in a hidden box)
+  const isActive = view?.status === 'active';
+  useEffect(() => {
+    if (!isActive || !mapEl.current || mapRef.current) return;
+    let cancelled = false;
+    let created: LeafletNS.Map | null = null;
+    import('leaflet').then(mod => {
+      const L = (mod as any).default ?? mod;
+      if (cancelled || !mapEl.current) return;
+      leafletRef.current = L;
+      const map = L.map(mapEl.current, { zoomControl: true, attributionControl: true }).setView([22.5, 79], 5);
+      const src = getStreetTileSources()[0];
+      L.tileLayer(src.url, { attribution: src.attribution, maxZoom: src.maxZoom }).addTo(map);
+      layersRef.current = L.layerGroup().addTo(map);
+      mapRef.current = map;
+      created = map;
+      setTimeout(() => map.invalidateSize(), 50);
+      setMapReady(n => n + 1);
+    });
+    return () => {
+      cancelled = true;
+      created?.remove();
+      mapRef.current = null;
+      layersRef.current = null;
+      centeredOnce.current = false;
+    };
+  }, [isActive]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const group = layersRef.current;
+    const L = leafletRef.current;
+    if (!map || !group || !L) return;
+    group.clearLayers();
+    if (!view || view.status !== 'active' || !view.last) return;
+    const pos: [number, number] = [view.last.lat, view.last.lon];
+    if (view.trail && view.trail.length > 1) {
+      L.polyline(view.trail.map(p => [p[0], p[1]] as [number, number]), { color: '#60a5fa', weight: 3, opacity: 0.7 }).addTo(group);
+    }
+    if (view.last.accuracy_m) {
+      L.circle(pos, { radius: view.last.accuracy_m, color: '#3b82f6', weight: 1, fillOpacity: 0.12 }).addTo(group);
+    }
+    L.circleMarker(pos, { radius: 9, color: '#fff', weight: 2, fillColor: view.sos ? '#ef4444' : '#2563eb', fillOpacity: 1 }).addTo(group);
+    if (!centeredOnce.current) {
+      map.setView(pos, 16);
+      centeredOnce.current = true;
+    }
+  }, [view, isActive, mapReady]);
+
+  // Age from the server's own clock (immune to a wrong clock on either phone)
+  const ageSec = view?.last ? Math.max(0, (view.server_time - view.last.at) + (now - fetchedAt) / 1000) : null;
+  const stale = ageSec !== null && ageSec > 120;
+  const mapsLink = view?.last ? `https://www.google.com/maps?q=${view.last.lat.toFixed(6)},${view.last.lon.toFixed(6)}` : null;
 
   return (
-    <div style={{
-      position: 'fixed',
-      inset: 0,
-      zIndex: 9999,
-      backgroundColor: 'rgba(9, 13, 20, 0.96)',
-      backdropFilter: 'blur(12px)',
-      display: 'flex',
-      flexDirection: 'column',
-      overflowY: 'auto',
-      padding: '16px',
-      color: 'var(--text-primary)',
-      fontFamily: 'inherit'
-    }}>
-      {/* Top Banner Navigation */}
-      <div style={{
-        maxWidth: '720px',
-        width: '100%',
-        margin: '0 auto',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingBottom: '14px',
-        borderBottom: '1px solid var(--border-subtle)'
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+    <div style={{ position: 'fixed', inset: 0, zIndex: 9999, backgroundColor: 'rgba(9, 13, 20, 0.98)', display: 'flex', flexDirection: 'column', overflowY: 'auto', padding: '16px', color: 'var(--text-primary)' }}>
+      <div style={{ maxWidth: '760px', width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', paddingBottom: '10px', borderBottom: '1px solid var(--border-subtle)' }}>
           {onExitTracking && (
-            <button
-              type="button"
-              onClick={onExitTracking}
-              className="btn-civic"
-              style={{ padding: '6px 10px', display: 'flex', alignItems: 'center', gap: '6px' }}
-              title="Return to standard route planner"
-            >
-              <ArrowLeft size={14} />
-              <span>Back</span>
+            <button type="button" onClick={onExitTracking} className="btn-civic" style={{ padding: '6px 10px' }}>
+              <ArrowLeft size={14} /> <span>Back</span>
             </button>
           )}
-          <div>
+          <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: '15px', fontWeight: 800 }}>
-              Lantern Guardian Portal
+              {view ? `${view.display_name}'s trip` : 'Lantern live tracking'}
             </div>
             <div style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span>Session: <strong className="mono-num">{tripId || 'unavailable'}</strong></span>
-              <span>•</span>
-              <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--accent-amber)' }}>
-                <WifiOff size={11} />
-                <strong>Unavailable</strong>
+              {connection === 'ok' ? <Wifi size={11} /> : <WifiOff size={11} color="var(--accent-amber)" />}
+              <span>{connection === 'ok' ? 'Updates every 10 seconds' : 'Connection problem, retrying…'}</span>
+            </div>
+          </div>
+        </div>
+
+        {loadError && (
+          <div role="alert" data-testid="guardian-error" style={{ padding: '16px', borderRadius: '12px', border: '1px solid var(--accent-amber)', backgroundColor: 'rgba(245, 158, 11, 0.12)', fontSize: '13px' }}>
+            {loadError}
+          </div>
+        )}
+
+        {view?.status === 'active' && view.sos && (
+          <div role="alert" data-testid="guardian-sos" style={{ padding: '14px 16px', borderRadius: '12px', backgroundColor: 'rgba(239, 68, 68, 0.2)', border: '2px solid #ef4444', fontSize: '14px', fontWeight: 800, display: 'flex', gap: '10px', alignItems: 'center' }}>
+            <AlertTriangle size={20} color="#ef4444" />
+            <span>{view.display_name} triggered SOS. Call them now; if you cannot reach them, call 112 and share the location below.</span>
+          </div>
+        )}
+
+        {view && view.status !== 'active' && (
+          <div data-testid="guardian-ended" style={{ padding: '16px', borderRadius: '12px', border: '1px solid var(--border-subtle)', backgroundColor: 'var(--surface-card)', fontSize: '13px' }}>
+            {view.status === 'stopped' ? `${view.display_name} stopped sharing their location.` : 'This share has expired.'} Their location is no longer available.
+          </div>
+        )}
+
+        {view?.status === 'active' && (
+          <>
+            <div data-testid="guardian-status" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', fontSize: '12px' }}>
+              <span className="btn-civic" style={{ padding: '6px 10px', cursor: 'default', borderColor: stale ? 'var(--accent-amber)' : undefined }}>
+                <Clock size={12} /> {view.last && ageSec !== null ? `Last position ${describeAge(ageSec)}` : 'Waiting for first position…'}
+              </span>
+              {view.last?.accuracy_m ? (
+                <span className="btn-civic" style={{ padding: '6px 10px', cursor: 'default' }}><MapPin size={12} /> ±{Math.round(view.last.accuracy_m)} m</span>
+              ) : null}
+              {typeof view.battery === 'number' && (
+                <span className="btn-civic" style={{ padding: '6px 10px', cursor: 'default' }}><BatteryMedium size={12} /> {view.battery}%</span>
+              )}
+              <span className="btn-civic" style={{ padding: '6px 10px', cursor: 'default' }}>
+                Sharing until {new Date(view.expires_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </span>
             </div>
-          </div>
-        </div>
-      </div>
+            {stale && (
+              <div data-testid="guardian-stale" style={{ fontSize: '12px', color: '#fde68a' }}>
+                No new position for a while. Their phone may be locked, offline or out of battery. Consider calling them.
+              </div>
+            )}
+          </>
+        )}
 
-      {/* Unavailable Notice */}
-      <div style={{
-        maxWidth: '720px',
-        width: '100%',
-        margin: '24px auto',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '16px'
-      }}>
-        <div
-          role="alert"
-          style={{
-            backgroundColor: 'rgba(245, 158, 11, 0.14)',
-            border: '1.5px solid var(--accent-amber)',
-            borderRadius: 'var(--radius-lg)',
-            padding: '20px',
-            display: 'flex',
-            alignItems: 'flex-start',
-            gap: '14px'
-          }}
-        >
-          <AlertTriangle size={24} color="var(--accent-amber)" style={{ flexShrink: 0, marginTop: '2px' }} />
-          <div>
-            <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '6px' }}>
-              Live tracking is not available yet
-            </div>
-            <div style={{ fontSize: '12px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-              Real-time guardian telemetry streaming is currently disabled. No cached or simulated commuter coordinates are displayed here. Ask the commuter to share a one-time map link directly or call them below.
-            </div>
-          </div>
+        <div ref={mapEl} data-testid="guardian-map" style={{ height: view?.status === 'active' ? '55vh' : 0, minHeight: view?.status === 'active' ? '280px' : 0, borderRadius: '12px', overflow: 'hidden', border: view?.status === 'active' ? '1px solid var(--border-subtle)' : 'none' }} />
+
+        <div style={{ display: 'grid', gridTemplateColumns: mapsLink ? '1fr 1fr' : '1fr', gap: '10px' }}>
+          {mapsLink && (
+            <a href={mapsLink} target="_blank" rel="noopener noreferrer" className="btn-civic btn-primary-amber" style={{ padding: '12px', justifyContent: 'center', textDecoration: 'none', fontWeight: 800 }}>
+              <MapPin size={15} /> Open in Maps
+            </a>
+          )}
+          <button type="button" onClick={() => initiateDirectCall('112', 'National Emergency (112)')} className="btn-civic btn-danger-crimson" style={{ padding: '12px', justifyContent: 'center', fontWeight: 800 }}>
+            <PhoneCall size={15} /> Call 112
+          </button>
         </div>
 
-        {/* One-Tap Emergency Actions */}
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: '1fr 1fr',
-          gap: '12px'
-        }}>
-          <button
-            type="button"
-            onClick={handleCallCommuter}
-            disabled={!hasValidCommuterPhone}
-            className="btn-civic btn-primary-amber"
-            style={{
-              padding: '14px 18px',
-              fontSize: '13px',
-              fontWeight: 800,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '8px',
-              opacity: hasValidCommuterPhone ? 1 : 0.45,
-              cursor: hasValidCommuterPhone ? 'pointer' : 'not-allowed'
-            }}
-            title={hasValidCommuterPhone ? `Call ${commuterPhone}` : 'No commuter phone number provided'}
-          >
-            <Phone size={16} />
-            <span>
-              {!hasValidCommuterPhone
-                ? 'No Commuter Phone'
-                : callInitiated
-                  ? 'Calling Commuter...'
-                  : 'Call Commuter'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleTriggerPolice112}
-            className="btn-civic btn-danger-crimson"
-            style={{
-              padding: '14px 18px',
-              fontSize: '13px',
-              fontWeight: 800,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '8px'
-            }}
-          >
-            <PhoneCall size={16} />
-            <span>{policeInitiated ? 'Calling Police 112...' : 'Call Police 112'}</span>
-          </button>
+        <div style={{ fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+          Lantern shows the position the phone last reported. Phones can pause location updates when locked or in poor
+          signal; always check the time shown above. Lantern does not alert police or anyone else automatically.
         </div>
       </div>
     </div>

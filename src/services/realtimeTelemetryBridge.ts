@@ -1,14 +1,9 @@
 /**
- * Lantern - Universal Real-Time Cross-Device Telemetry Bridge
- * 
- * Provides true cross-device live streaming between Commuters and Guardians:
- * - Primary Layer: Global Cloud Pub/Sub via Server-Sent Events & WebSockets (Zero API key required)
- * - Secondary Layer: Local Multi-Window BroadcastChannel (same-machine instant sync)
- * - Tertiary Layer: FastAPI REST & WebSocket Relay (/api/location-share)
- * 
- * Enables seamless live tracking between two separate phones, tablets, or laptops
- * across cellular 4G/5G and WiFi networks worldwide.
+ * Lantern - telemetry bridge.
+ * - SOS packets are delivered to guardians via the active live share (api/live_share.py).
+ * - BroadcastChannel syncs other Lantern tabs on the same device only.
  */
+import { locationShareService } from './locationShareService';
 
 export interface LiveTelemetryPacket {
   tripId: string;
@@ -59,14 +54,24 @@ class RealtimeTelemetryBridge {
   }
 
   /**
-   * Temporary shutdown: ntfy.sh public plaintext broadcast removed.
-   * Reports { delivered: false, reason: 'not delivered' } until an authenticated backend relay is implemented.
+   * Delivers an SOS to guardians through the active live share (if the commuter is sharing).
+   * Routine telemetry is sent by locationShareService itself. Nothing is broadcast publicly;
+   * without an active share this honestly reports "not delivered".
    */
   public async publishTelemetry(
-    _packet: LiveTelemetryPacket,
+    packet: LiveTelemetryPacket,
     _force: boolean = false
-  ): Promise<{ delivered: false; reason: string }> {
-    return { delivered: false, reason: 'not delivered' };
+  ): Promise<{ delivered: boolean; reason: string }> {
+    if (packet.type !== 'EMERGENCY_SOS') {
+      return { delivered: false, reason: 'routine updates are sent by live sharing' };
+    }
+    if (!locationShareService.getSession().isActive) {
+      return { delivered: false, reason: 'no active live share' };
+    }
+    const ok = await locationShareService.setSos(true);
+    return ok
+      ? { delivered: true, reason: 'SOS shown on your guardian\'s live tracking page' }
+      : { delivered: false, reason: 'could not reach the server' };
   }
 
   /**

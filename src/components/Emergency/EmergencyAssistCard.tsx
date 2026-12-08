@@ -168,7 +168,7 @@ export const EmergencyAssistCard: React.FC<Props> = ({
               {session.isActive ? 'Stop Sharing' : 'Share Location'}
             </div>
             <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
-              {session.isActive ? 'Turn off GPS link' : 'Send to contact'}
+              {session.isActive ? 'Stop live sharing' : 'Live link for a guardian'}
             </div>
           </div>
         </button>

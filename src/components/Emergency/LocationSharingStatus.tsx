@@ -84,7 +84,7 @@ export const LocationSharingStatus: React.FC<Props> = ({ onViewOnMap }) => {
             <span style={{ position: 'absolute', width: '20px', height: '20px', borderRadius: '50%', backgroundColor: 'rgba(52, 211, 153, 0.4)', animation: 'pulse 1.5s infinite' }} />
           </div>
           <span style={{ fontSize: '12px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em', color: '#fde68a' }}>
-            One-Time Map Link (not live)
+            Sharing live location
           </span>
         </div>
 
@@ -123,7 +123,11 @@ export const LocationSharingStatus: React.FC<Props> = ({ onViewOnMap }) => {
         </span>
         <span>•</span>
         <span>
-          Fixed at: <strong>{session.lastUpdatedAt ? new Date(session.lastUpdatedAt).toLocaleTimeString() : 'Unknown'}</strong> ({secondsAgo}s ago · not live)
+          {session.lastSentAt
+            ? <>Guardian last updated <strong>{Math.max(0, Math.round((Date.now() - session.lastSentAt) / 1000))}s</strong> ago{session.sendStatus === 'retrying' ? ' · connection problem, retrying' : ''}</>
+            : <>Sending first position…</>}
+          {session.expiresAt ? <> · until {new Date(session.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</> : null}
+          <span style={{ display: 'none' }}>{secondsAgo}</span>
         </span>
       </div>
 
@@ -142,7 +146,7 @@ export const LocationSharingStatus: React.FC<Props> = ({ onViewOnMap }) => {
           gap: '6px'
         }}>
           <AlertTriangle size={12} style={{ flexShrink: 0 }} />
-          <span>GPS signal is fluctuating (urban canyon). Tracking continues with best available fix.</span>
+          <span>Low GPS accuracy (about {session.accuracyMeters} m). Your guardian sees the accuracy circle.</span>
         </div>
       )}
 
@@ -193,10 +197,10 @@ export const LocationSharingStatus: React.FC<Props> = ({ onViewOnMap }) => {
             gap: '5px',
             cursor: 'pointer'
           }}
-          title="Copy one-time map link (not live)"
+          title="Copy the live tracking link"
         >
           {isCopied ? <Check size={13} /> : <Copy size={13} />}
-          <span>{isCopied ? 'Map Link Copied!' : 'Copy One-Time Map Link'}</span>
+          <span>{isCopied ? 'Link copied' : 'Copy tracking link'}</span>
         </button>
       </div>
     </div>

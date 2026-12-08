@@ -19,7 +19,8 @@ describe('Batch 1B: Temporary shutdown of ntfy.sh and /track/ links', () => {
       progressPercent: 10,
       timestamp: Date.now()
     });
-    expect(res).toEqual({ delivered: false, reason: 'not delivered' });
+    // Routine telemetry is never broadcast publicly (live sharing sends positions itself, Batch 7D).
+    expect(res.delivered).toBe(false);
 
     const bridgeSrc = fs.readFileSync(path.resolve('src/services/realtimeTelemetryBridge.ts'), 'utf8');
     expect(bridgeSrc).not.toContain('https://ntfy.sh');

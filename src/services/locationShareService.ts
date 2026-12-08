@@ -1,13 +1,15 @@
 /**
- * Lantern - Consent-Based GPS Location Sharing Service
- * 
- * Strictly follows Privacy-by-Design principles:
- * - 100% Opt-In: NEVER starts without explicit user confirmation
- * - Transparent status indicators and instant [Stop Sharing] control
- * - Minimum necessary telemetry (coordinates, accuracy, timestamp)
- * - Temporary in-memory session (no permanent tracking or historical retention)
- * - Automatically shuts down when stopped, trip ends, or component unmounts
+ * Lantern - guardian live location sharing (commuter side).
+ *
+ * - Opt-in only: starts after the user confirms, stops instantly on "Stop sharing", and ends by
+ *   itself at the chosen expiry. The server wipes the position when sharing ends.
+ * - The share link is  <origin>/?mode=track#<shareId>.<viewKey>  . The view key sits in the URL
+ *   fragment, so it is never sent to servers in Referer headers or request logs.
+ * - Positions are sent at most every 10 s (sooner after moving 25 m). Browsers may pause location
+ *   while the screen is locked or the tab is in the background; the guardian page then shows how
+ *   old the last position is rather than pretending it is live.
  */
+import { apiUrl } from '../config/apiBase';
 
 export interface LocationShareSession {
   sessionId: string;
@@ -18,28 +20,98 @@ export interface LocationShareSession {
   accuracyMeters: number | null;
   startedAt: number;
   lastUpdatedAt: number;
+  /** Link for the guardian (live tracking page). */
   shareUrl: string;
+  expiresAt: number;
+  /** Time the server last confirmed a position (0 = none yet). */
+  lastSentAt: number;
+  sendStatus: 'idle' | 'ok' | 'retrying';
+  sos: boolean;
   error: string | null;
+}
+
+interface StoredShare {
+  shareId: string;
+  ownerToken: string;
+  viewKey: string;
+  expiresAt: number;
+  startedAt: number;
+  contactName: string;
+  contactPhone: string;
 }
 
 type LocationListener = (session: LocationShareSession) => void;
 
+const STORAGE_KEY = 'lantern_live_share_v1';
+const SEND_INTERVAL_MS = 10_000;
+const SEND_DISTANCE_M = 25;
+
+const EMPTY: LocationShareSession = {
+  sessionId: '',
+  isActive: false,
+  trustedContactName: '',
+  trustedContactPhone: '',
+  coordinates: null,
+  accuracyMeters: null,
+  startedAt: 0,
+  lastUpdatedAt: 0,
+  shareUrl: '',
+  expiresAt: 0,
+  lastSentAt: 0,
+  sendStatus: 'idle',
+  sos: false,
+  error: null
+};
+
+export function buildTrackingUrl(shareId: string, viewKey: string, origin?: string): string {
+  const base = origin ?? (typeof window !== 'undefined' ? window.location.origin : '');
+  return `${base}/?mode=track#${encodeURIComponent(shareId)}.${encodeURIComponent(viewKey)}`;
+}
+
+/** Parses "#<shareId>.<viewKey>" from a tracking URL fragment. */
+export function parseTrackingHash(hash: string): { shareId: string; viewKey: string } | null {
+  const raw = decodeURIComponent((hash || '').replace(/^#/, ''));
+  const dot = raw.lastIndexOf('.');
+  if (dot <= 0 || dot === raw.length - 1) return null;
+  const shareId = raw.slice(0, dot);
+  const viewKey = raw.slice(dot + 1);
+  return /^[A-Za-z0-9_-]{8,64}$/.test(shareId) && /^[A-Za-z0-9_-]{8,64}$/.test(viewKey) ? { shareId, viewKey } : null;
+}
+
+function metersBetween(a: [number, number], b: [number, number]): number {
+  const dLat = (b[0] - a[0]) * 111320;
+  const dLon = (b[1] - a[1]) * 111320 * Math.cos((a[0] * Math.PI) / 180);
+  return Math.sqrt(dLat * dLat + dLon * dLon);
+}
+
+function readStored(): StoredShare | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const s = JSON.parse(raw) as StoredShare;
+    return s && s.shareId && s.ownerToken && s.expiresAt * 1000 > Date.now() ? s : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStored(s: StoredShare | null) {
+  try {
+    if (s) localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
+    else localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // storage unavailable: sharing still works for this page session
+  }
+}
+
 class LocationShareService {
   private watchId: number | null = null;
+  private expiryTimer: ReturnType<typeof setTimeout> | null = null;
   private listeners: Set<LocationListener> = new Set();
-
-  private session: LocationShareSession = {
-    sessionId: '',
-    isActive: false,
-    trustedContactName: 'Mom',
-    trustedContactPhone: '+91 98220 12345',
-    coordinates: null,
-    accuracyMeters: null,
-    startedAt: 0,
-    lastUpdatedAt: 0,
-    shareUrl: '',
-    error: null
-  };
+  private share: StoredShare | null = null;
+  private lastSentCoords: [number, number] | null = null;
+  private sending = false;
+  private session: LocationShareSession = { ...EMPTY };
 
   public getSession(): LocationShareSession {
     return { ...this.session };
@@ -58,78 +130,191 @@ class LocationShareService {
     this.listeners.forEach(fn => fn(current));
   }
 
-  /**
-   * Acquires a single fresh GPS fix (maximumAge: 0) and builds a one-time static map link (not live).
-   * Live tracking is not available yet.
-   */
-  public async startSharing(contactName = 'Guardian', contactPhone = ''): Promise<LocationShareSession> {
-    if (!navigator.geolocation) {
-      this.session.error = 'Geolocation is not supported by your browser.';
-      this.notify();
-      throw new Error(this.session.error);
-    }
+  private set(patch: Partial<LocationShareSession>) {
+    this.session = { ...this.session, ...patch };
+    this.notify();
+  }
 
-    return new Promise((resolve, reject) => {
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          const lat = position.coords.latitude;
-          const lng = position.coords.longitude;
-          const accuracy = Math.round(position.coords.accuracy);
-          const now = Date.now();
-          const mapsUrl = `https://www.google.com/maps?q=${lat.toFixed(5)},${lng.toFixed(5)}`;
-
-          this.session = {
-            sessionId: `once_${now}`,
-            isActive: true,
-            trustedContactName: contactName,
-            trustedContactPhone: contactPhone,
-            coordinates: [lat, lng],
-            accuracyMeters: accuracy,
-            startedAt: now,
-            lastUpdatedAt: now,
-            shareUrl: mapsUrl,
-            error: null
-          };
-          this.notify();
-          resolve(this.getSession());
-        },
-        (error) => {
-          let msg = 'Unable to determine your GPS location.';
-          if (error.code === error.PERMISSION_DENIED) {
-            msg = 'Location permission was denied. Please allow location access.';
-          } else if (error.code === error.POSITION_UNAVAILABLE) {
-            msg = 'GPS signal unavailable. Please ensure location services are enabled.';
-          } else if (error.code === error.TIMEOUT) {
-            msg = 'Location acquisition timed out.';
-          }
-          this.session.error = msg;
-          this.notify();
-          reject(new Error(msg));
-        },
-        {
-          enableHighAccuracy: true,
-          timeout: 10000,
-          maximumAge: 0
-        }
-      );
-    });
+  /** Resumes a share that was active before a page reload (if it has not expired). */
+  public resumeIfActive(): boolean {
+    if (this.session.isActive) return true;
+    const stored = readStored();
+    if (!stored || typeof navigator === 'undefined' || !navigator.geolocation) return false;
+    this.activate(stored);
+    return true;
   }
 
   /**
-   * Clears the one-time shared location snapshot
+   * Starts live sharing: checks location permission with a fresh fix, creates the share on the
+   * server, then streams positions until stopped or expired.
    */
-  public stopSharing() {
-    if (this.watchId !== null) {
-      navigator.geolocation.clearWatch(this.watchId);
-      this.watchId = null;
+  public async startSharing(
+    contactName = 'Guardian',
+    contactPhone = '',
+    opts: { durationMinutes?: number; displayName?: string } = {}
+  ): Promise<LocationShareSession> {
+    if (this.session.isActive) return this.getSession();
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      return this.fail('Location is not supported by this browser.');
+    }
+    const startUrl = apiUrl('/api/live-share/start');
+    if (!startUrl) return this.fail('Live sharing needs the Lantern server, which is not configured for this build.');
+
+    const first = await new Promise<GeolocationPosition>((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 });
+    }).catch((error: GeolocationPositionError) => {
+      const msg =
+        error?.code === 1 ? 'Location permission was denied. Allow location access to share your trip.'
+        : error?.code === 2 ? 'GPS signal unavailable. Make sure location services are on.'
+        : 'Getting your location took too long. Try again.';
+      return this.fail(msg);
+    });
+
+    let created: { share_id: string; owner_token: string; view_key: string; expires_at: number };
+    try {
+      const res = await fetch(startUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          display_name: (opts.displayName || 'Lantern user').slice(0, 40),
+          expires_in_minutes: Math.min(480, Math.max(15, Math.round(opts.durationMinutes ?? 120)))
+        })
+      });
+      if (!res.ok) {
+        return this.fail(res.status === 429 ? 'Too many shares started recently. Try again later.' : 'The server could not start sharing. Nothing was shared.');
+      }
+      created = await res.json();
+    } catch {
+      return this.fail('Could not reach the Lantern server. Nothing was shared; check your connection.');
     }
 
+    const stored: StoredShare = {
+      shareId: created.share_id,
+      ownerToken: created.owner_token,
+      viewKey: created.view_key,
+      expiresAt: created.expires_at,
+      startedAt: Date.now(),
+      contactName,
+      contactPhone
+    };
+    writeStored(stored);
+    this.activate(stored);
+    await this.handlePosition(first as GeolocationPosition, true);
+    return this.getSession();
+  }
+
+  private fail(message: string): never {
+    this.set({ error: message });
+    throw new Error(message);
+  }
+
+  private activate(stored: StoredShare) {
+    this.share = stored;
+    this.lastSentCoords = null;
     this.session = {
-      ...this.session,
-      isActive: false,
-      error: null
+      ...EMPTY,
+      sessionId: stored.shareId,
+      isActive: true,
+      trustedContactName: stored.contactName,
+      trustedContactPhone: stored.contactPhone,
+      startedAt: stored.startedAt,
+      shareUrl: buildTrackingUrl(stored.shareId, stored.viewKey),
+      expiresAt: stored.expiresAt * 1000
     };
     this.notify();
+
+    this.watchId = navigator.geolocation.watchPosition(
+      pos => { void this.handlePosition(pos, false); },
+      err => {
+        if (err.code === 1) this.set({ error: 'Location permission was turned off, so your guardian is not getting updates.' });
+      },
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 }
+    );
+
+    if (this.expiryTimer) clearTimeout(this.expiryTimer);
+    this.expiryTimer = setTimeout(() => this.endLocally('Sharing ended at the time you chose.'), Math.max(0, stored.expiresAt * 1000 - Date.now()));
+  }
+
+  private async handlePosition(pos: GeolocationPosition, force: boolean, sos?: boolean) {
+    if (!this.share) return;
+    const coords: [number, number] = [pos.coords.latitude, pos.coords.longitude];
+    this.set({ coordinates: coords, accuracyMeters: Math.round(pos.coords.accuracy), lastUpdatedAt: Date.now() });
+
+    const due =
+      force || sos !== undefined ||
+      !this.lastSentCoords ||
+      Date.now() - this.session.lastSentAt >= SEND_INTERVAL_MS ||
+      metersBetween(this.lastSentCoords, coords) >= SEND_DISTANCE_M;
+    if (!due || (this.sending && sos === undefined)) return;
+    await this.send(coords, pos.coords.accuracy, sos);
+  }
+
+  private async send(coords: [number, number], accuracy: number, sos?: boolean) {
+    if (!this.share) return;
+    const url = apiUrl(`/api/live-share/${encodeURIComponent(this.share.shareId)}/update`);
+    if (!url) return;
+    this.sending = true;
+    let battery: number | undefined;
+    try {
+      const b = await (navigator as any).getBattery?.();
+      if (b && typeof b.level === 'number') battery = Math.round(b.level * 100);
+    } catch {
+      // battery API unavailable
+    }
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.share.ownerToken}` },
+        body: JSON.stringify({ lat: coords[0], lon: coords[1], accuracy_m: Math.round(accuracy), battery, ...(sos !== undefined ? { sos } : {}) })
+      });
+      if (res.status === 410 || res.status === 404) {
+        this.endLocally('This share has ended.');
+        return;
+      }
+      if (res.ok) {
+        this.lastSentCoords = coords;
+        this.set({ lastSentAt: Date.now(), sendStatus: 'ok', error: null, ...(sos !== undefined ? { sos } : {}) });
+      } else if (res.status !== 429) {
+        this.set({ sendStatus: 'retrying' });
+      }
+    } catch {
+      this.set({ sendStatus: 'retrying' });
+    } finally {
+      this.sending = false;
+    }
+  }
+
+  /** Flags (or clears) SOS on an active share so the guardian page shows it immediately. */
+  public async setSos(active: boolean): Promise<boolean> {
+    if (!this.share || !this.session.coordinates) return false;
+    await this.send(this.session.coordinates, this.session.accuracyMeters ?? 0, active);
+    return this.session.sos === active && this.session.sendStatus === 'ok';
+  }
+
+  private endLocally(message: string | null) {
+    if (this.watchId !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
+      navigator.geolocation.clearWatch(this.watchId);
+    }
+    this.watchId = null;
+    if (this.expiryTimer) clearTimeout(this.expiryTimer);
+    this.expiryTimer = null;
+    this.share = null;
+    writeStored(null);
+    this.session = { ...this.session, isActive: false, sendStatus: 'idle', sos: false, error: message };
+    this.notify();
+  }
+
+  /** Stops sharing now; the server deletes the shared position. */
+  public stopSharing() {
+    const share = this.share;
+    this.endLocally(null);
+    if (!share) return;
+    const url = apiUrl(`/api/live-share/${encodeURIComponent(share.shareId)}/stop`);
+    if (url) {
+      fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${share.ownerToken}` }, keepalive: true }).catch(() => {
+        // If this fails the share still expires on the server at its end time.
+      });
+    }
   }
 }
 

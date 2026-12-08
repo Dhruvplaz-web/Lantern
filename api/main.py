@@ -637,12 +637,10 @@ async def get_pune_weather():
     })
 
 
-# In-memory session tracking (RAM only: resets on restart, not shared across workers).
+# Ride sessions (RAM only: resets on restart). Guardian location sharing lives in api/live_share.py.
 # Bounded with TTL pruning so the dicts cannot grow without limit.
 ACTIVE_RIDE_SESSIONS: Dict[str, Dict[str, Any]] = {}
-ACTIVE_LOCATION_SHARES: Dict[str, Dict[str, Any]] = {}
 _SESSION_TTL_SEC = 12 * 3600.0
-_LOCATION_SHARE_TTL_SEC = 2 * 3600.0
 _MAX_TRACKED_SESSIONS = 5000
 
 def _prune_sessions(store: Dict[str, Dict[str, Any]], ttl_sec: float, time_key: str) -> None:
@@ -655,17 +653,6 @@ def _prune_sessions(store: Dict[str, Dict[str, Any]], ttl_sec: float, time_key: 
             store.pop(key, None)
 
 _SessionId = Field(..., min_length=4, max_length=80, pattern=r"^[A-Za-z0-9_\-]+$")
-
-class LocationUpdateRequest(BaseModel):
-    session_id: str = _SessionId
-    commuter_name: Optional[str] = Field(default=None, max_length=80)
-    latitude: float = Field(..., ge=6.0, le=38.0, allow_inf_nan=False)
-    longitude: float = Field(..., ge=68.0, le=98.0, allow_inf_nan=False)
-    battery_level: Optional[int] = Field(default=None, ge=0, le=100)
-    active_route_name: Optional[str] = Field(default=None, max_length=150)
-
-class LocationStopRequest(BaseModel):
-    session_id: str = _SessionId
 
 class RideSessionModel(BaseModel):
     ride_id: str = Field(..., min_length=4, max_length=80, pattern=r"^[A-Za-z0-9_\-]+$")
@@ -693,25 +680,6 @@ class RideSessionModel(BaseModel):
 class RideMonitoringRequest(BaseModel):
     monitoring_enabled: bool
     status: Literal["initiated", "provider_redirected", "monitoring_started", "completed", "cancelled"] = "monitoring_started"
-
-@app.post("/api/location-share/update")
-async def update_location_share(req: LocationUpdateRequest):
-    _prune_sessions(ACTIVE_LOCATION_SHARES, _LOCATION_SHARE_TTL_SEC, "updated_at")
-    ACTIVE_LOCATION_SHARES[req.session_id] = {
-        "session_id": req.session_id,
-        "commuter_name": req.commuter_name,
-        "latitude": req.latitude,
-        "longitude": req.longitude,
-        "battery_level": req.battery_level,
-        "active_route_name": req.active_route_name,
-        "updated_at": time.time()
-    }
-    return {"status": "ok", "session_id": req.session_id}
-
-@app.post("/api/location-share/stop")
-async def stop_location_share(req: LocationStopRequest):
-    ACTIVE_LOCATION_SHARES.pop(req.session_id, None)
-    return {"status": "stopped", "session_id": req.session_id}
 
 @app.post("/api/ride/session")
 async def create_or_update_ride_session(session: RideSessionModel):
@@ -781,8 +749,10 @@ async def get_live_footfall(
     }
 
 from api.mappls import router as mappls_router
+from api.live_share import router as live_share_router
 from api import state_store
 app.include_router(mappls_router)
+app.include_router(live_share_router)
 
 if __name__ == "__main__":
     import uvicorn

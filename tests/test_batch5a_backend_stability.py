@@ -89,15 +89,6 @@ class TestBatch5ABackendStability(unittest.TestCase):
         r3 = self.client.post("/api/ride/unknown_ride/monitoring", json={"monitoring_enabled": True})
         self.assertEqual(r3.status_code, 404)
 
-    def test_location_share_validates_coordinates(self):
-        for lat, lon in ((float("nan"), 73.8), (99999, -99999), (51.5, -0.1)):
-            payload = {"session_id": "share_abc", "latitude": lat, "longitude": lon}
-            r = self.client.post("/api/location-share/update", content=__import__("json").dumps(payload, allow_nan=True), headers={"Content-Type": "application/json"})
-            self.assertEqual(r.status_code, 422, f"{lat},{lon} -> {r.status_code}")
-        ok = self.client.post("/api/location-share/update", json={"session_id": "share_abc", "latitude": 18.52, "longitude": 73.85})
-        self.assertEqual(ok.status_code, 200)
-        self.assertNotIn("active_trackers", ok.json())
-
     def test_hazard_risk_refuses_instead_of_inventing_score(self):
         for payload in ({"coordinates": [28.6, 77.2], "lighting_score": None, "amenity_density": None}, {"coordinates": []}, {}):
             r = self.client.post("/api/safety/analyze-hazard-risk", json=payload)

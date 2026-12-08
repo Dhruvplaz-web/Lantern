@@ -23,6 +23,7 @@ import { DynamicEvent, TelemetryState, AnomalyCheckState, RouteOption, SafeHaven
 import { createDynamicEventFromReport } from './services/hazardService';
 import { getOverpassStatus, subscribeOverpassStatus } from './services/overpassClient';
 import { submitCitizenReport, fetchNearbyReports, ReportSubmitOutcome } from './services/reportService';
+import { locationShareService } from './services/locationShareService';
 import { realtimeTelemetry, LiveTelemetryPacket } from './services/realtimeTelemetryBridge';
 import { PUNE_LANDMARKS, PAN_INDIA_LANDMARKS, PuneLocation, getUserCurrentLocation, reverseGeocode, watchUserLiveLocation } from './services/geocodingService';
 import { readCachedGps, computeDwellSeconds } from './services/gpsCache';
@@ -194,7 +195,7 @@ export const App: React.FC = () => {
     const destLoc = destParam ? resolveLocation(destParam, defaultDest) : null;
 
     const isTrackingParam = window.location.pathname.startsWith('/track') || params.get('mode') === 'track';
-    const tripIdParam = params.get('trip') || (window.location.pathname.startsWith('/track/') ? window.location.pathname.replace('/track/', '') : 'tr_89f2a41d');
+    const tripIdParam = params.get('trip') || (window.location.pathname.startsWith('/track/') ? window.location.pathname.replace('/track/', '') : '');
 
     return {
       beta: betaParam,
@@ -206,6 +207,7 @@ export const App: React.FC = () => {
       lang: langParam,
       theme: themeParam,
       isTracking: isTrackingParam,
+      trackingHash: window.location.hash,
       tripId: tripIdParam
     };
   }, []);
@@ -242,6 +244,11 @@ export const App: React.FC = () => {
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
   const [isStreetViewOpen, setIsStreetViewOpen] = useState(false);
   const [streetViewData, setStreetViewData] = useState<StreetViewData | null>(null);
+  // Resume a live location share that was active before the page reloaded (not on the guardian page)
+  useEffect(() => {
+    if (!initialParams.isTracking) locationShareService.resumeIfActive();
+  }, [initialParams.isTracking]);
+
   // Real reports from the server only (previously seeded with hardcoded Pune sample reports shown as real).
   const [citizenReports, setCitizenReports] = useState<CitizenReport[]>([]);
   const [isSheltersModalOpen, setIsSheltersModalOpen] = useState(false);
@@ -474,7 +481,8 @@ export const App: React.FC = () => {
       params.delete('origin');
     }
     if (destination) { params.set('dest', destination.id); } else { params.delete('dest'); }
-    window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}`);
+    // Keep the #fragment: guardian tracking links carry their secret key there.
+    window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}${window.location.hash}`);
   }, [userRole, currentLanguage, beta, activeRouteId, origin, destination, travelProfile]);
 
   const [routes, setRoutes] = useState<{ fastest: RouteOption; safe: RouteOption; balanced: RouteOption; transit?: RouteOption } | null>(null);
@@ -1643,16 +1651,13 @@ export const App: React.FC = () => {
       {isTrackingMode && (
         <Suspense fallback={<div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>Loading Guardian Interface...</div>}>
           <ZeroInstallGuardianView
-            tripId={trackingTripId}
-            activeRoute={activeRoute}
-            telemetry={telemetry}
-            commuterName={user?.displayName}
-            commuterPhone={user?.phoneNumber || undefined}
+            hash={initialParams.trackingHash}
             onExitTracking={() => {
               setIsTrackingMode(false);
               const url = new URL(window.location.href);
               url.searchParams.delete('mode');
               url.searchParams.delete('trip');
+              url.hash = '';
               window.history.pushState({}, '', url.pathname.startsWith('/track') ? '/' : url.toString());
             }}
           />
