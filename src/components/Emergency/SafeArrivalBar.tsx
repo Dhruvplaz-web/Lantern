@@ -8,13 +8,14 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle, Clock, BatteryLow, AlertTriangle, Loader2 } from 'lucide-react';
 import { locationShareService, LocationShareSession } from '../../services/locationShareService';
+import { useSafetyText } from '../../i18n/safetyText';
 
 interface Props {
   onSos: () => void;
 }
 
-function who(name: string) {
-  return !name || /^(my )?guardian$/i.test(name.trim()) ? 'Your guardian' : name;
+function who(name: string, fallback: string) {
+  return !name || /^(my )?guardian$/i.test(name.trim()) ? fallback : name;
 }
 
 function hhmm(ms: number) {
@@ -25,6 +26,7 @@ export const SafeArrivalBar: React.FC<Props> = ({ onSos }) => {
   const [s, setS] = useState<LocationShareSession>(locationShareService.getSession());
   const [busy, setBusy] = useState<'arrive' | 'extend' | null>(null);
   const [justArrived, setJustArrived] = useState(false);
+  const t = useSafetyText();
   useEffect(() => locationShareService.subscribe(setS), []);
   useEffect(() => {
     if (!justArrived) return;
@@ -47,7 +49,7 @@ export const SafeArrivalBar: React.FC<Props> = ({ onSos }) => {
   if (justArrived) {
     return (
       <div role="status" data-testid="arrived-toast" style={bar('rgba(16,185,129,0.95)')}>
-        <CheckCircle size={16} /> Your guardian has been told you arrived. Sharing stopped.
+        <CheckCircle size={16} /> {t.arrivedToast}
       </div>
     );
   }
@@ -60,21 +62,21 @@ export const SafeArrivalBar: React.FC<Props> = ({ onSos }) => {
         <div style={{ maxWidth: '420px', width: '100%', backgroundColor: 'var(--surface-card)', border: '2px solid var(--accent-amber, #f59e0b)', borderRadius: '20px', padding: '22px', color: 'var(--text-primary)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px' }}>
             <AlertTriangle size={26} color="#f59e0b" />
-            <h2 id="checkin-title" style={{ margin: 0, fontSize: '20px', fontWeight: 800 }}>Are you safe?</h2>
+            <h2 id="checkin-title" style={{ margin: 0, fontSize: '20px', fontWeight: 800 }}>{t.areYouSafe}</h2>
           </div>
           <p style={{ fontSize: '13px', lineHeight: 1.5, color: 'var(--text-secondary)', margin: '0 0 16px' }}>
-            You planned to arrive by <strong>{hhmm(s.expectedBy)}</strong>. {who(s.trustedContactName)} now sees your trip as late on their tracking page.
+            {t.plannedBy(hhmm(s.expectedBy), who(s.trustedContactName, t.yourGuardian))}
           </p>
           {s.error && <div role="alert" style={{ fontSize: '12px', color: '#fecaca', marginBottom: '10px' }}>{s.error}</div>}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <button type="button" onClick={arrive} disabled={busy !== null} className="btn-civic" style={{ ...big, backgroundColor: 'var(--safe-emerald, #10b981)', color: '#04120c' }}>
-              {busy === 'arrive' ? <Loader2 size={16} className="spin" /> : <CheckCircle size={16} />} I&apos;ve arrived safely
+              {busy === 'arrive' ? <Loader2 size={16} className="spin" /> : <CheckCircle size={16} />} {t.arrivedSafely}
             </button>
             <button type="button" onClick={extend} disabled={busy !== null} className="btn-civic" style={big}>
-              {busy === 'extend' ? <Loader2 size={16} className="spin" /> : <Clock size={16} />} I&apos;m OK, 15 more minutes
+              {busy === 'extend' ? <Loader2 size={16} className="spin" /> : <Clock size={16} />} {t.more15}
             </button>
             <button type="button" onClick={onSos} className="btn-civic btn-danger-crimson" style={big}>
-              <AlertTriangle size={16} /> I need help (SOS)
+              <AlertTriangle size={16} /> {t.needHelp}
             </button>
           </div>
         </div>
@@ -88,20 +90,20 @@ export const SafeArrivalBar: React.FC<Props> = ({ onSos }) => {
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
         <span aria-hidden style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#10b981', flexShrink: 0 }} />
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {s.expectedBy ? `Live · by ${hhmm(s.expectedBy)}` : 'Sharing live'}{late ? ' (late)' : ''}
+          {s.expectedBy ? t.liveBy(hhmm(s.expectedBy)) : t.sharingLive}{late ? t.late : ''}
         </span>
         {s.lowBattery && (
-          <span title="Battery low: updates every 30 seconds to save power" style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', color: '#fde68a' }}>
+          <span title={t.batteryLowTitle} style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', color: '#fde68a' }}>
             <BatteryLow size={14} /> {s.batteryLevel}%
           </span>
         )}
       </span>
       <span style={{ display: 'inline-flex', gap: '6px', flexShrink: 0 }}>
         {s.expectedBy > 0 && (
-          <button type="button" onClick={extend} disabled={busy !== null} className="btn-civic" style={small}>+15 min</button>
+          <button type="button" onClick={extend} disabled={busy !== null} className="btn-civic" style={small}>{t.plus15}</button>
         )}
         <button type="button" onClick={arrive} disabled={busy !== null} className="btn-civic" style={{ ...small, backgroundColor: 'rgba(16,185,129,0.2)', color: '#6ee7b7' }}>
-          {busy === 'arrive' ? <Loader2 size={13} className="spin" /> : <CheckCircle size={13} />} I&apos;ve arrived
+          {busy === 'arrive' ? <Loader2 size={13} className="spin" /> : <CheckCircle size={13} />} {t.arrivedShort}
         </button>
       </span>
     </div>

@@ -365,14 +365,15 @@ export async function planOnCityGraph(
   dest: [number, number],
   profile: TravelProfile,
   events: DynamicEvent[],
-  departure: Date = new Date()
+  departure: Date = new Date(),
+  language: 'en' | 'hi' | 'mr' = 'en'
 ): Promise<CityRoutingResult | null> {
   const index = await getMapIndex();
   const selection = selectMapFiles(index, origin, dest);
   if (!selection) return null;
   const keys = selection.files.map(f => f.key);
   const plainEvents = events.map(e => ({ ...e, affectedEdgeIds: [] as string[] }));
-  const options = { origin, dest, profile, departure: departure.getTime(), events: plainEvents, keys };
+  const options = { origin, dest, profile, departure: departure.getTime(), events: plainEvents, keys, language };
 
   const w = getWorker();
   try {
@@ -394,7 +395,7 @@ export async function planOnCityGraph(
     return null; // files unavailable: use online routing
   }
   const g = localStore.graphFor(keys);
-  return { routes: planCityRoutes(g, origin, dest, profile, { departure, events: plainEvents }), selection };
+  return { routes: planCityRoutes(g, origin, dest, profile, { departure, events: plainEvents, language }), selection };
 }
 
 /** For tests. */

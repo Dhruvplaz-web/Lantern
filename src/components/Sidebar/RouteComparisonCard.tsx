@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { safetyText } from '../../i18n/safetyText';
 import { keyActivate } from '../../utils/a11y';
 import { RouteOption, AppLanguage } from '../../types/routing';
 import { getTranslation } from '../../services/localizationService';
@@ -213,7 +214,7 @@ export const RouteComparisonCard: React.FC<Props> = ({
             color: 'var(--text-secondary)'
           }}
         >
-          <span>🌙 Lantern night map: every street checked for the hour you travel. Works offline in this city.</span>
+          <span>{safetyText().cityMapNote}</span>
           <span style={{ fontSize: '9px', color: 'var(--safe-emerald)', fontWeight: 800, whiteSpace: 'nowrap' }}>© OpenStreetMap</span>
         </div>
       ) : showProviderUnavailableNote ? (

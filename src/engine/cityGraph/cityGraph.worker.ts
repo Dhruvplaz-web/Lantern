@@ -25,6 +25,7 @@ self.onmessage = (ev: MessageEvent) => {
       const routes = planCityRoutes(g, msg.origin, msg.dest, msg.profile, {
         departure: new Date(msg.departure),
         events: msg.events,
+        language: msg.language,
       });
       reply({ type: 'result', routes });
     }

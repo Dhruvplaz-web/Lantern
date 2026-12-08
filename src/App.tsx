@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback, Suspense, useLayoutEffect } from 'react';
 import { useAuth } from './context/AuthContext';
 import { Header } from './components/Common/Header';
 import { ErrorBoundary } from './components/Common/ErrorBoundary';
@@ -79,6 +79,7 @@ import { FakeCallModal } from './components/Emergency/FakeCallModal';
 import { LocationShareModal } from './components/Emergency/LocationShareModal';
 import { SafeArrivalBar } from './components/Emergency/SafeArrivalBar';
 import { OfflineBanner } from './components/Common/OfflineBanner';
+import { safetyText, setSafetyLanguage } from './i18n/safetyText';
 import { TripFeedbackModal } from './components/Commuter/TripFeedbackModal';
 import { StreetViewData } from './components/Map/StreetViewModal';
 import { getStreetViewDataForSegment } from './data/streetViewData';
@@ -258,7 +259,13 @@ export const App: React.FC = () => {
   }, []);
   const [isTrackingMode, setIsTrackingMode] = useState<boolean>(initialParams.isTracking);
   const [trackingTripId] = useState<string>(initialParams.tripId);
-  const [currentLanguage, setCurrentLanguage] = useState<AppLanguage>(initialParams.lang);
+  const [currentLanguage, setCurrentLanguage] = useState<AppLanguage>(() => {
+    setSafetyLanguage(initialParams.lang);
+    return initialParams.lang;
+  });
+  useLayoutEffect(() => {
+    setSafetyLanguage(currentLanguage);
+  }, [currentLanguage]);
   const [origin, setOrigin] = useState<PuneLocation>(initialParams.origin);
   const [destination, setDestination] = useState<PuneLocation | null>(initialParams.destination);
   const [beta, setBeta] = useState<number>(initialParams.beta);
@@ -544,7 +551,7 @@ export const App: React.FC = () => {
 
     // Debounce live route orchestration (250ms) to prevent overlapping request storms on rapid state transitions
     const debounceTimer = setTimeout(() => {
-      getRoadAlignedRoutes(origin.coordinates, destination.coordinates, beta, dynamicEvents, travelProfile, departureTime ?? new Date())
+      getRoadAlignedRoutes(origin.coordinates, destination.coordinates, beta, dynamicEvents, travelProfile, departureTime ?? new Date(), currentLanguage)
         .then(liveRoutes => {
           if (!isCancelled && liveRoutes) {
             const adjustedRoutes = applyWeatherAdjustment(liveRoutes, weatherProfile);
@@ -566,7 +573,7 @@ export const App: React.FC = () => {
       isCancelled = true;
       clearTimeout(debounceTimer);
     };
-  }, [beta, dynamicEvents, origin.coordinates, destination?.coordinates, travelProfile, weatherProfile, departureTime, departureTime === null ? clockHour : -1]);
+  }, [beta, dynamicEvents, origin.coordinates, destination?.coordinates, travelProfile, weatherProfile, departureTime, departureTime === null ? clockHour : -1, currentLanguage]);
 
   const emptyRoute: RouteOption = useMemo(() => ({
     id: 'route_radar',
@@ -1540,7 +1547,7 @@ export const App: React.FC = () => {
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <Cpu size={14} color="var(--haven-blue)" />
-                    <span style={{ fontWeight: 600, fontSize: '12px' }}>Why these routes? (details)</span>
+                    <span style={{ fontWeight: 600, fontSize: '12px' }}>{safetyText(currentLanguage).whyRoutes}</span>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <span className="brand-badge" style={{ fontSize: '10px' }}>ML Radar</span>

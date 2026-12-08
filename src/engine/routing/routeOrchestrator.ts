@@ -112,7 +112,8 @@ export async function getOrchestratedRoutes(
   dest: [number, number],
   profile: TravelProfile = 'pedestrian',
   activeEvents: DynamicEvent[] = [],
-  departure: Date = new Date()
+  departure: Date = new Date(),
+  language: 'en' | 'hi' | 'mr' = 'en'
 ): Promise<RouteCollection> {
   if (!isWithinIndia(origin) || !isWithinIndia(dest)) {
     throw new Error('Route rejected: origin and destination must both be within India bounds (lat 6.5–37.5, lon 68.0–97.5).');
@@ -124,7 +125,7 @@ export async function getOrchestratedRoutes(
   const directMeters = Math.max(50, Math.round(directKm * 1000));
 
   // Safety depends on the hour of travel, so cached routes are per hour.
-  const cacheKey = `${buildOrchestratorCacheKey(origin, dest, profile, activeEvents)}@${hourOfWeekIST(departure)}`;
+  const cacheKey = `${buildOrchestratorCacheKey(origin, dest, profile, activeEvents)}@${hourOfWeekIST(departure)}:${language}`;
   const cachedEntry = ORCHESTRATOR_CACHE.get(cacheKey);
   if (cachedEntry) {
     if (Date.now() - cachedEntry.ts < ORCHESTRATOR_CACHE_TTL_MS) {
@@ -136,7 +137,7 @@ export async function getOrchestratedRoutes(
   // Phase 0: a Lantern city road file covers the trip -> real safety-aware search on every road,
   // works offline once the city is stored on the device.
   try {
-    const city = await planOnCityGraph(origin, dest, profile, activeEvents, departure);
+    const city = await planOnCityGraph(origin, dest, profile, activeEvents, departure, language);
     if (city) {
       cacheRouteCollection(cacheKey, city.routes);
       return cloneRouteCollection(city.routes);

@@ -22,6 +22,7 @@ import { PUNE_CATEGORIZED_POIS, PunePoi } from '../../data/punePois';
 import { locationShareService } from '../../services/locationShareService';
 import { buildSmsHref, sosMessage } from '../../utils/sms';
 import { useOnline } from '../../services/offline';
+import { useSafetyText, getSafetyLanguage } from '../../i18n/safetyText';
 import {
   X,
   PhoneCall,
@@ -73,6 +74,7 @@ export const EmergencySosModal: React.FC<Props> = ({
   const [sosCallBanner, setSosCallBanner] = useState<string | null>(null);
   const [dispatchResult, setDispatchResult] = useState<'delivered' | 'not_delivered' | null>(null);
   const online = useOnline();
+  const tx = useSafetyText();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -343,6 +345,7 @@ export const EmergencySosModal: React.FC<Props> = ({
     isLastKnown: !freshGps,
     battery,
     trackingUrl: shareSession.isActive ? shareSession.shareUrl : null,
+    lang: getSafetyLanguage(),
   });
   const guardianNumbers = guardians.map(g => sanitizePhoneNumber(g.phone)).filter(Boolean);
   const smsAllHref = buildSmsHref(guardianNumbers, smsText);
@@ -481,22 +484,18 @@ export const EmergencySosModal: React.FC<Props> = ({
             {/* Works with no internet: SMS from the phone's own app, and a normal call to 112. */}
             <div data-testid="sos-quick-actions" style={{ display: 'grid', gridTemplateColumns: guardianNumbers.length ? '1fr 1fr' : '1fr', gap: '10px' }}>
               <a href="tel:112" className="btn-civic btn-danger-crimson" style={{ padding: '14px', justifyContent: 'center', fontSize: '15px', fontWeight: 800, textDecoration: 'none' }}>
-                <PhoneCall size={16} /> Call 112
+                <PhoneCall size={16} /> {tx.call112}
               </a>
               {guardianNumbers.length > 0 && (
                 <a href={smsAllHref} data-testid="sos-sms-all" className="btn-civic" style={{ padding: '14px', justifyContent: 'center', fontSize: '15px', fontWeight: 800, textDecoration: 'none', backgroundColor: 'rgba(59,130,246,0.2)', color: '#bfdbfe' }}>
-                  <MessageSquare size={16} /> Text {guardianNumbers.length === 1 ? 'my guardian' : `all ${guardianNumbers.length} guardians`}
+                  <MessageSquare size={16} /> {tx.textGuardians(guardianNumbers.length)}
                 </a>
               )}
             </div>
             <div data-testid="sos-connection" style={{ fontSize: '11px', color: online ? 'var(--text-muted)' : '#fde68a', lineHeight: 1.45 }}>
-              {online
-                ? 'The text opens your messaging app with your location filled in: tap Send. It works even without internet.'
-                : guardianNumbers.length > 0
-                  ? 'No internet: use "Call 112" or the text message. SMS works with mobile signal alone.'
-                  : 'No internet: use "Call 112". Calls work with mobile signal alone.'}
-              {!smsPosition && ' Your location is not available yet, so the text says so.'}
-              {guardianNumbers.length === 0 && ' Add guardians in your profile so you can text them in one tap.'}
+              {online ? tx.smsOnlineHelp : guardianNumbers.length > 0 ? tx.smsOfflineHelp : tx.callOfflineHelp}
+              {!smsPosition && tx.noLocationYet}
+              {guardianNumbers.length === 0 && tx.addGuardians}
             </div>
             {/* Honest Manual-Action Banner */}
             <div role="alert" style={{

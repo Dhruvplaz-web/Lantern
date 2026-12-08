@@ -15,6 +15,7 @@
  *   last; guardians see the battery level.
  */
 import { apiUrl } from '../config/apiBase';
+import { getSafetyLanguage } from '../i18n/safetyText';
 
 export interface LocationShareSession {
   sessionId: string;
@@ -84,9 +85,10 @@ const EMPTY: LocationShareSession = {
   arrivedAt: 0
 };
 
-export function buildTrackingUrl(shareId: string, viewKey: string, origin?: string): string {
+export function buildTrackingUrl(shareId: string, viewKey: string, origin?: string, lang?: string): string {
   const base = origin ?? (typeof window !== 'undefined' ? window.location.origin : '');
-  return `${base}/?mode=track#${encodeURIComponent(shareId)}.${encodeURIComponent(viewKey)}`;
+  const l = lang && lang !== 'en' ? `&lang=${encodeURIComponent(lang)}` : '';
+  return `${base}/?mode=track${l}#${encodeURIComponent(shareId)}.${encodeURIComponent(viewKey)}`;
 }
 
 /** Parses "#<shareId>.<viewKey>" from a tracking URL fragment. */
@@ -242,7 +244,7 @@ class LocationShareService {
       trustedContactName: stored.contactName,
       trustedContactPhone: stored.contactPhone,
       startedAt: stored.startedAt,
-      shareUrl: buildTrackingUrl(stored.shareId, stored.viewKey),
+      shareUrl: buildTrackingUrl(stored.shareId, stored.viewKey, undefined, getSafetyLanguage()),
       expiresAt: stored.expiresAt * 1000,
       expectedBy: stored.expectedBy ? stored.expectedBy * 1000 : 0
     };

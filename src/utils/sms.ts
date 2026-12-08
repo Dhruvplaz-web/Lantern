@@ -13,6 +13,8 @@ export function buildSmsHref(numbers: string[], body: string, userAgent = typeof
   return `sms:${clean.join(',')}?body=${text}`;
 }
 
+import { safetyText, Lang } from '../i18n/safetyText';
+
 export function sosMessage(opts: {
   name?: string | null;
   position?: [number, number] | null;
@@ -21,18 +23,20 @@ export function sosMessage(opts: {
   isLastKnown?: boolean;
   battery?: number | null;
   trackingUrl?: string | null;
+  lang?: Lang;
 }): string {
-  const lines = [`SOS from ${opts.name?.trim() || 'me'} (sent with Lantern): I need help now.`];
+  const t = safetyText(opts.lang).sms;
+  const lines = [opts.name?.trim() ? t.from(opts.name.trim()) : t.fromAnon];
   if (opts.position) {
     const [lat, lon] = opts.position;
     const when = opts.positionTime ? new Date(opts.positionTime).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
-    lines.push(`${opts.isLastKnown ? 'Last known location' : 'My location'}${when ? ` (${when})` : ''}${opts.accuracyM ? `, ±${Math.round(opts.accuracyM)} m` : ''}:`);
+    lines.push(`${opts.isLastKnown ? t.lastKnown : t.myLocation}${when ? ` (${when})` : ''}${opts.accuracyM ? `, ±${Math.round(opts.accuracyM)} m` : ''}:`);
     lines.push(`https://maps.google.com/?q=${lat.toFixed(5)},${lon.toFixed(5)}`);
   } else {
-    lines.push('My location is not available.');
+    lines.push(t.noLocation);
   }
-  if (opts.trackingUrl) lines.push(`Live: ${opts.trackingUrl}`);
-  if (typeof opts.battery === 'number') lines.push(`Battery ${opts.battery}%.`);
-  lines.push('If you cannot reach me, call 112.');
+  if (opts.trackingUrl) lines.push(`${t.live}: ${opts.trackingUrl}`);
+  if (typeof opts.battery === 'number') lines.push(t.battery(opts.battery));
+  lines.push(t.call112);
   return lines.join('\n');
 }

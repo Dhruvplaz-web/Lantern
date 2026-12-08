@@ -14,6 +14,11 @@ import type {
 import { CityGraph, FLAG, NO_FACILITY, edgeClassName } from './format';
 import { DARK_BELOW, EdgeScores, scoreEdges } from './scoring';
 import { GraphPath, PathStep, Snap, edgeSlice, findPath, snapToRoad } from './router';
+import { plannerText, PlannerText, Lang } from './i18n';
+
+// Language of the texts for the plan being built (planning is synchronous, so a module-level
+// setting is safe; it is set at the start of every planCityRoutes call).
+let T: PlannerText = plannerText('en');
 
 const SAFEST_BETAS = [3, 2, 1.2, 0.7, 0.4];
 const BALANCED_BETAS = [1.0, 0.6, 0.35, 0.2];
@@ -125,14 +130,11 @@ function round2(v: number) {
 }
 
 function km(m: number) {
-  return m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 10) * 10} m`;
+  return T.km(m);
 }
 
 export function formatHour(hourOfWeek: number) {
-  const h = hourOfWeek % 24;
-  const suffix = h < 12 ? 'am' : 'pm';
-  const h12 = h % 12 === 0 ? 12 : h % 12;
-  return `${h12} ${suffix}`;
+  return T.hour(hourOfWeek % 24);
 }
 
 // --------------------------------------------------------------------------- geometry & instructions
@@ -160,11 +162,11 @@ function roadLabel(g: CityGraph, e: number) {
   const name = g.header.names[g.edgeName[e]];
   if (name) return name;
   const cls = edgeClassName(g, e);
-  if (cls === 'footway' || cls === 'pedestrian') return 'footpath';
-  if (cls === 'path' || cls === 'track') return 'unpaved path';
-  if (cls === 'steps') return 'steps';
-  if (cls === 'service') return 'service lane';
-  return 'unnamed road';
+  if (cls === 'footway' || cls === 'pedestrian') return T.road.footpath;
+  if (cls === 'path' || cls === 'track') return T.road.unpaved;
+  if (cls === 'steps') return T.road.steps;
+  if (cls === 'service') return T.road.service;
+  return T.road.unnamed;
 }
 
 function legacyRoadClass(cls: string): RoadClass {
@@ -181,8 +183,8 @@ function legacyRoadClass(cls: string): RoadClass {
 
 function lightingWords(s: EdgeScores, e: number) {
   const L = s.lighting[e];
-  if (s.lightingMapped[e]) return L >= 0.7 ? 'mapped as lit' : 'mapped as unlit';
-  return L >= 0.55 ? 'probably lit (estimate)' : L >= DARK_BELOW ? 'lighting unknown' : 'probably dark (estimate)';
+  if (s.lightingMapped[e]) return L >= 0.7 ? T.light.lit : T.light.unlit;
+  return L >= 0.55 ? T.light.probablyLit : L >= DARK_BELOW ? T.light.unknown : T.light.probablyDark;
 }
 
 function buildSegments(g: CityGraph, s: EdgeScores, path: GraphPath): SegmentDetail[] {
@@ -193,11 +195,11 @@ function buildSegments(g: CityGraph, s: EdgeScores, path: GraphPath): SegmentDet
     const fake: GraphPath = { steps: cur.edges, seconds: 0, meters: 0, cost: 0 };
     const st = statsFor(g, s, fake);
     const e0 = cur.edges[0].edge;
-    const notes = [`Lighting: ${lightingWords(s, e0)}`];
-    if (st.openPlaces > 0) notes.push(`${st.openPlaces} place${st.openPlaces === 1 ? '' : 's'} likely open at ${formatHour(s.hourOfWeek)}`);
-    if (st.tunnels) notes.push('Underpass or covered passage');
-    if (st.steps) notes.push('Steps');
-    if (st.incidentMeters > 0) notes.push('Recent citizen report nearby');
+    const notes = [T.noteLighting(lightingWords(s, e0))];
+    if (st.openPlaces > 0) notes.push(T.noteOpen(st.openPlaces, formatHour(s.hourOfWeek)));
+    if (st.tunnels) notes.push(T.noteUnderpass);
+    if (st.steps) notes.push(T.noteSteps);
+    if (st.incidentMeters > 0) notes.push(T.noteReport);
     segs.push({
       edgeId: `e${e0}`,
       name: roadLabel(g, e0),
@@ -230,7 +232,7 @@ function buildManeuvers(g: CityGraph, s: EdgeScores, path: GraphPath, coords: [n
   let pending = { meters: 0, seconds: 0 };
   let current = legStart(0);
   out.push({
-    id: 'm0', type: 'depart', instruction: `Head off on ${roadLabel(g, steps[0].edge)}`, roadName: roadLabel(g, steps[0].edge),
+    id: 'm0', type: 'depart', instruction: T.headOff(roadLabel(g, steps[0].edge)), roadName: roadLabel(g, steps[0].edge),
     coordinates: current[0], distanceMeters: 0, durationSeconds: 0, safetyScore: Math.round(s.safety[steps[0].edge] * 100),
     lightingLux: 0, isRecommended: true, bearing: Math.round(bearing(current[0], current[Math.min(1, current.length - 1)])),
   });
@@ -256,10 +258,10 @@ function buildManeuvers(g: CityGraph, s: EdgeScores, path: GraphPath, coords: [n
       out[out.length - 1].durationSeconds = Math.round(pending.seconds);
       out.push({
         id: `m${out.length}`, type: modifier === 'uturn' ? 'uturn' : 'turn', modifier,
-        instruction: modifier === 'uturn' ? `Turn around onto ${name}` : `Turn ${modifier} onto ${name}`,
+        instruction: modifier === 'uturn' ? T.turnAround(name) : T.turn(modifier as Parameters<PlannerText['turn']>[0], name),
         roadName: name, coordinates: next[0], distanceMeters: 0, durationSeconds: 0,
         safetyScore: Math.round(s.safety[e] * 100), lightingLux: 0, isRecommended: true, bearing: Math.round(outB),
-        warningAlert: s.darkness > 0.4 && s.lighting[e] < DARK_BELOW ? 'Next stretch is likely dark' : undefined,
+        warningAlert: s.darkness > 0.4 && s.lighting[e] < DARK_BELOW ? T.nextDark : undefined,
       });
       pending = { meters: 0, seconds: 0 };
     }
@@ -269,7 +271,7 @@ function buildManeuvers(g: CityGraph, s: EdgeScores, path: GraphPath, coords: [n
   out[out.length - 1].durationSeconds = Math.round(pending.seconds);
   const end = coords[coords.length - 1];
   out.push({
-    id: `m${out.length}`, type: 'arrive', instruction: 'Arrive at your destination', roadName: roadLabel(g, steps[steps.length - 1].edge),
+    id: `m${out.length}`, type: 'arrive', instruction: T.arrive, roadName: roadLabel(g, steps[steps.length - 1].edge),
     coordinates: end, distanceMeters: 0, durationSeconds: 0, safetyScore: Math.round(s.safety[steps[steps.length - 1].edge] * 100),
     lightingLux: 0, isRecommended: true,
   });
@@ -287,36 +289,36 @@ function explain(s: EdgeScores, st: PathStats, kind: 'fastest' | 'safe' | 'balan
     const extraMin = Math.round((st.seconds - fastest.seconds) / 60);
     const darkSaved = fastest.darkMeters - st.darkMeters;
     if (st.seconds - fastest.seconds < 30 && Math.abs(st.meters - fastest.meters) < 50) {
-      reasons.push('Same as the fastest route: no safer option nearby that stays within the time limit.');
+      reasons.push(T.sameAsFastest);
     } else {
       const bits: string[] = [];
-      if (night && darkSaved > 50) bits.push(`avoids ${km(darkSaved)} of likely-dark road`);
-      if (st.openPlaces > fastest.openPlaces) bits.push(`passes ${st.openPlaces - fastest.openPlaces} more open places`);
-      if (fastest.tunnels > st.tunnels) bits.push('skips an underpass');
-      if (fastest.incidentMeters > st.incidentMeters + 20) bits.push('stays away from recent citizen reports');
-      const time = extraMin <= 0 ? 'no extra time' : `about ${extraMin} min longer`;
-      reasons.push(bits.length ? `Compared with the fastest route: ${bits.join(', ')} (${time}).` : `Scores higher for safety than the fastest route (${time}).`);
+      if (night && darkSaved > 50) bits.push(T.avoidsDark(km(darkSaved)));
+      if (st.openPlaces > fastest.openPlaces) bits.push(T.moreOpen(st.openPlaces - fastest.openPlaces));
+      if (fastest.tunnels > st.tunnels) bits.push(T.skipsUnderpass);
+      if (fastest.incidentMeters > st.incidentMeters + 20) bits.push(T.avoidsReports);
+      const time = extraMin <= 0 ? T.noExtraTime : T.minLonger(extraMin);
+      reasons.push(bits.length ? T.compared(bits, time) : T.comparedScoreOnly(time));
     }
-    if (capped && kind === 'safe') reasons.push('A safer path may exist, but it would take much longer, so this one is kept within 1.6× the fastest time.');
+    if (capped && kind === 'safe') reasons.push(T.cappedSafe);
   }
 
-  if (st.litMappedMeters > 0) reasons.push(`${km(st.litMappedMeters)} of ${km(st.meters)} is on roads mapped as lit.`);
-  if (night && st.darkMeters > 50) reasons.push(`${km(st.darkMeters)} is on roads that are unlit or probably dark.`);
-  if (st.openPlaces > 0) reasons.push(`Passes about ${st.openPlaces} place${st.openPlaces === 1 ? '' : 's'} likely open at ${at} (shops, eateries, fuel, pharmacies).`);
-  else if (night) reasons.push(`No places along this route are known to be open at ${at}.`);
-  if (Number.isFinite(st.minPoliceM) && st.minPoliceM < 1500) reasons.push(`Comes within ${km(st.minPoliceM)} of a police station.`);
-  if (st.tunnels) reasons.push('Includes an underpass or covered passage.');
-  if (st.steps) reasons.push('Includes steps.');
-  if (st.unpavedMeters > 50) reasons.push(`${km(st.unpavedMeters)} is unpaved.`);
-  if (st.noSidewalkBusyMeters > 100) reasons.push(`${km(st.noSidewalkBusyMeters)} is along a busy road with no footpath mapped.`);
-  if (st.incidentMeters > 0) reasons.push('Passes near a recent citizen report.');
-  if (night && st.satelliteDarkMeters > 200) reasons.push(`${km(st.satelliteDarkMeters)} shows no light in NASA satellite images at night.`);
-  if (night && st.openCountryMeters > 500) reasons.push(`${km(st.openCountryMeters)} runs through open country with no buildings nearby.`);
-  if (st.unknownLightMeters > st.meters * 0.5) reasons.push('Lighting is not mapped for most of this route, so it is estimated from the road type and open places.');
+  if (st.litMappedMeters > 0) reasons.push(T.litMapped(km(st.litMappedMeters), km(st.meters)));
+  if (night && st.darkMeters > 50) reasons.push(T.darkStretch(km(st.darkMeters)));
+  if (st.openPlaces > 0) reasons.push(T.openPlaces(st.openPlaces, at));
+  else if (night) reasons.push(T.noOpenPlaces(at));
+  if (Number.isFinite(st.minPoliceM) && st.minPoliceM < 1500) reasons.push(T.nearPolice(km(st.minPoliceM)));
+  if (st.tunnels) reasons.push(T.underpass);
+  if (st.steps) reasons.push(T.steps);
+  if (st.unpavedMeters > 50) reasons.push(T.unpaved(km(st.unpavedMeters)));
+  if (st.noSidewalkBusyMeters > 100) reasons.push(T.noFootpath(km(st.noSidewalkBusyMeters)));
+  if (st.incidentMeters > 0) reasons.push(T.nearReport);
+  if (night && st.satelliteDarkMeters > 200) reasons.push(T.satelliteDark(km(st.satelliteDarkMeters)));
+  if (night && st.openCountryMeters > 500) reasons.push(T.openCountry(km(st.openCountryMeters)));
+  if (st.unknownLightMeters > st.meters * 0.5) reasons.push(T.lightingEstimated);
 
   let warning: string | undefined;
-  if (night && st.darkMeters > 150) warning = `Includes ${km(st.darkMeters)} of road that is unlit or probably dark at ${at}.`;
-  else if (st.tunnels && night) warning = 'Includes an underpass at night.';
+  if (night && st.darkMeters > 150) warning = T.warnDark(km(st.darkMeters), at);
+  else if (st.tunnels && night) warning = T.warnUnderpass;
   return { reasons, warning };
 }
 
@@ -325,13 +327,10 @@ function explain(s: EdgeScores, st: PathStats, kind: 'fastest' | 'safe' | 'balan
 export interface CityRouteOptions {
   departure?: Date;
   events?: DynamicEvent[];
+  language?: Lang;
 }
 
-const NAMES: Record<'fastest' | 'safe' | 'balanced', { id: string; name: string; tagline: string }> = {
-  fastest: { id: 'route_fastest', name: 'Fastest', tagline: 'Least travel time; not chosen for safety' },
-  safe: { id: 'route_safe', name: 'Safest', tagline: 'Prefers lit, busy roads with places open at this hour' },
-  balanced: { id: 'route_swift_safe', name: 'Balanced', tagline: 'A little longer for a better safety score' },
-};
+const IDS: Record<'fastest' | 'safe' | 'balanced', string> = { fastest: 'route_fastest', safe: 'route_safe', balanced: 'route_swift_safe' };
 
 export function planCityRoutes(
   g: CityGraph,
@@ -340,6 +339,7 @@ export function planCityRoutes(
   profile: TravelProfile,
   options: CityRouteOptions = {}
 ): RouteCollection {
+  T = plannerText(options.language);
   const when = options.departure ?? new Date();
   const s = scoreEdges(g, profile, when, options.events ?? []);
   const a = snapToRoad(g, origin, s);
@@ -353,11 +353,11 @@ export function planCityRoutes(
   const balV = pickVariant(g, s, a, b, fastestPath, BALANCED_BETAS, 1.25, 8 * 60);
 
   const fastestStats = statsFor(g, s, fastestPath);
-  const sources = ['OpenStreetMap'];
-  if (g.edgeNight && g.edgeNight.some(v => v !== 255)) sources.push('NASA night-light satellite data');
-  if (g.edgeBuilt && g.edgeBuilt.some(v => v !== 255)) sources.push('EU built-up area maps');
-  if (/Mapillary/.test(g.header.attribution)) sources.push('streetlights seen in Mapillary photos');
-  const dataNote = `Safety estimate for ${formatHour(s.hourOfWeek)} from ${sources.join(', ')}${g.header.osmDataAt ? ` (map data ${g.header.osmDataAt.slice(0, 10)})` : ''}. It is a guide, not a guarantee.`;
+  const sources = [T.sources.osm];
+  if (g.edgeNight && g.edgeNight.some(v => v !== 255)) sources.push(T.sources.nasa);
+  if (g.edgeBuilt && g.edgeBuilt.some(v => v !== 255)) sources.push(T.sources.ghsl);
+  if (/Mapillary/.test(g.header.attribution)) sources.push(T.sources.mapillary);
+  const dataNote = T.dataNote(formatHour(s.hourOfWeek), sources, g.header.osmDataAt ? g.header.osmDataAt.slice(0, 10) : null);
 
   const make = (kind: 'fastest' | 'safe' | 'balanced', v: Variant): RouteOption => {
     const st = kind === 'fastest' ? fastestStats : statsFor(g, s, v.path);
@@ -365,9 +365,9 @@ export function planCityRoutes(
     const { reasons, warning } = explain(s, st, kind, fastestStats, v.capped);
     reasons.push(dataNote);
     return {
-      id: NAMES[kind].id,
-      name: NAMES[kind].name,
-      tagline: NAMES[kind].tagline,
+      id: IDS[kind],
+      name: T.routeName[kind],
+      tagline: T.tagline[kind],
       routeType: kind,
       travelProfile: profile,
       distanceMeters: Math.round(st.meters + a.distanceM + b.distanceM),
@@ -395,12 +395,12 @@ export function planCityRoutes(
   if (sameSafe) {
     safe.sameCorridorAsFastest = true;
     safe.isIdenticalToOtherRoutes = true;
-    safe.sameRouteReason = 'No safer path within the time limit; the fastest route is also the best-scoring one.';
+    safe.sameRouteReason = T.sameRouteSafe;
   }
   if (sameBal) {
     balanced.sameCorridorAsFastest = true;
     balanced.isIdenticalToOtherRoutes = true;
-    balanced.sameRouteReason = 'No safer path within the time limit for a balanced route.';
+    balanced.sameRouteReason = T.sameRouteBalanced;
   }
   const distinct = 1 + (sameSafe ? 0 : 1) + (sameBal || (Math.abs(balanced.distanceMeters - safe.distanceMeters) < 5 && balanced.coordinates.length === safe.coordinates.length) ? 0 : 1);
   for (const r of [fastest, safe, balanced]) r.alternativesFound = distinct;
@@ -408,10 +408,10 @@ export function planCityRoutes(
   const transit: RouteOption = {
     ...balanced,
     id: 'route_transit',
-    name: 'Road route',
+    name: T.routeName.transit,
     routeType: 'transit',
-    tagline: 'Road route; no live bus or train times',
-    reasons: ['Live bus and train times are not available yet; this is the balanced road route.', ...balanced.reasons],
+    tagline: T.tagline.transit,
+    reasons: [T.transitNote, ...balanced.reasons],
   };
 
   return { safe, swiftSafe: balanced, fastest, transit, balanced };

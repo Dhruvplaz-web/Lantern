@@ -6,6 +6,7 @@ import { parseTrackingHash } from '../../services/locationShareService';
 import { getStreetTileSources } from '../../config/mapTiles';
 import { initiateDirectCall } from '../../services/directActionService';
 import { enableGuardianAlerts, AlertMode } from '../../services/guardianPush';
+import { useSafetyText, getSafetyLanguage } from '../../i18n/safetyText';
 
 /**
  * Guardian live tracking page (no install, no account): opened from a link like
@@ -40,11 +41,24 @@ interface ShareView {
 
 const POLL_MS = 10_000;
 
-export function describeAge(seconds: number): string {
+export function describeAge(seconds: number, lang: 'en' | 'hi' | 'mr' = 'en'): string {
+  const s = Math.round(seconds), m = Math.round(seconds / 60), h = Math.floor(seconds / 3600), hm = Math.round((seconds % 3600) / 60);
+  if (lang === 'hi') {
+    if (seconds < 15) return 'अभी';
+    if (seconds < 90) return `${s} सेकंड पहले`;
+    if (seconds < 3600) return `${m} मिनट पहले`;
+    return `${h} घंटे ${hm} मिनट पहले`;
+  }
+  if (lang === 'mr') {
+    if (seconds < 15) return 'आत्ताच';
+    if (seconds < 90) return `${s} सेकंदांपूर्वी`;
+    if (seconds < 3600) return `${m} मिनिटांपूर्वी`;
+    return `${h} तास ${hm} मिनिटांपूर्वी`;
+  }
   if (seconds < 15) return 'just now';
-  if (seconds < 90) return `${Math.round(seconds)} seconds ago`;
-  if (seconds < 3600) return `${Math.round(seconds / 60)} min ago`;
-  return `${Math.floor(seconds / 3600)} h ${Math.round((seconds % 3600) / 60)} min ago`;
+  if (seconds < 90) return `${s} seconds ago`;
+  if (seconds < 3600) return `${m} min ago`;
+  return `${h} h ${hm} min ago`;
 }
 
 export const ZeroInstallGuardianView: React.FC<Props> = ({ onExitTracking, hash }) => {
@@ -61,6 +75,7 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({ onExitTracking, hash 
   const [mapReady, setMapReady] = useState(0);
   const centeredOnce = useRef(false);
   const [alertMode, setAlertMode] = useState<AlertMode | null>(null);
+  const t = useSafetyText();
   const alertsOn = alertMode === 'push' || alertMode === 'page_open';
   const alerted = useRef<{ overdue: boolean; sos: boolean }>({ overdue: false, sos: false });
 
@@ -208,16 +223,16 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({ onExitTracking, hash 
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', paddingBottom: '10px', borderBottom: '1px solid var(--border-subtle)' }}>
           {onExitTracking && (
             <button type="button" onClick={onExitTracking} className="btn-civic" style={{ padding: '6px 10px' }}>
-              <ArrowLeft size={14} /> <span>Back</span>
+              <ArrowLeft size={14} /> <span>{t.back}</span>
             </button>
           )}
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: '15px', fontWeight: 800 }}>
-              {view ? `${view.display_name}'s trip` : 'Lantern live tracking'}
+              {view ? t.trip(view.display_name) : 'Lantern'}
             </div>
             <div style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
               {connection === 'ok' ? <Wifi size={11} /> : <WifiOff size={11} color="var(--accent-amber)" />}
-              <span>{connection === 'ok' ? 'Updates every 10 seconds' : 'Connection problem, retrying…'}</span>
+              <span>{connection === 'ok' ? t.updatesEvery : t.retrying}</span>
             </div>
           </div>
         </div>
@@ -231,7 +246,7 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({ onExitTracking, hash 
         {view?.status === 'active' && view.sos && (
           <div role="alert" data-testid="guardian-sos" style={{ padding: '14px 16px', borderRadius: '12px', backgroundColor: 'rgba(239, 68, 68, 0.2)', border: '2px solid #ef4444', fontSize: '14px', fontWeight: 800, display: 'flex', gap: '10px', alignItems: 'center' }}>
             <AlertTriangle size={20} color="#ef4444" />
-            <span>{view.display_name} triggered SOS. Call them now; if you cannot reach them, call 112 and share the location below.</span>
+            <span>{t.sosBanner(view.display_name)}</span>
           </div>
         )}
 
@@ -239,11 +254,9 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({ onExitTracking, hash 
           <div role="alert" data-testid="guardian-overdue" style={{ padding: '14px 16px', borderRadius: '12px', backgroundColor: 'rgba(245, 158, 11, 0.18)', border: '2px solid #f59e0b', fontSize: '14px', fontWeight: 800, display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
             <AlertTriangle size={20} color="#f59e0b" style={{ flexShrink: 0 }} />
             <span>
-              {view.display_name} has not confirmed arriving. They planned to arrive by {view.expected_by ? time(view.expected_by) : 'now'} ({lateMin} min ago).
-              {view.status === 'missed'
-                ? ' Sharing has ended without confirmation; below is the last position their phone sent.'
-                : ''}{' '}
-              Call them. If you cannot reach them, call 112 and share the location below.
+              {t.notConfirmed(view.display_name, view.expected_by ? time(view.expected_by) : '', lateMin)}
+              {view.status === 'missed' ? t.endedWithoutConfirm : ''}
+              {t.callThem}
             </span>
           </div>
         )}
@@ -251,28 +264,24 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({ onExitTracking, hash 
         {view?.status === 'arrived' && (
           <div role="status" data-testid="guardian-arrived" style={{ padding: '16px', borderRadius: '12px', border: '1px solid #10b981', backgroundColor: 'rgba(16,185,129,0.14)', fontSize: '14px', fontWeight: 700, display: 'flex', gap: '10px', alignItems: 'center' }}>
             <CheckCircle size={20} color="#10b981" />
-            <span>{view.display_name} arrived safely{view.arrived_at ? ` at ${time(view.arrived_at)}` : ''}. Sharing has stopped and their location was deleted.</span>
+            <span>{t.arrivedAt(view.display_name, view.arrived_at ? time(view.arrived_at) : null)}</span>
           </div>
         )}
 
         {view && (view.status === 'stopped' || view.status === 'expired') && (
           <div data-testid="guardian-ended" style={{ padding: '16px', borderRadius: '12px', border: '1px solid var(--border-subtle)', backgroundColor: 'var(--surface-card)', fontSize: '13px' }}>
-            {view.status === 'stopped' ? `${view.display_name} stopped sharing their location.` : 'This share has expired.'} Their location is no longer available.
+            {view.status === 'stopped' ? t.stopped(view.display_name) : t.expired}{t.noLongerAvailable}
           </div>
         )}
 
         {view?.status === 'active' && typeof Notification !== 'undefined' && alertMode === null && (
           <button type="button" onClick={enableAlerts} className="btn-civic" data-testid="guardian-enable-alerts" style={{ padding: '10px', justifyContent: 'center', fontWeight: 700 }}>
-            <Bell size={14} /> Alert me on this phone if {view.display_name} {view.expected_by ? 'is late or ' : ''}presses SOS
+            <Bell size={14} /> {t.alertMe(view.display_name, Boolean(view.expected_by))}
           </button>
         )}
         {alertMode && (
           <div data-testid="guardian-alert-mode" style={{ fontSize: '12px', color: alertMode === 'unavailable' ? '#fde68a' : 'var(--text-secondary)' }}>
-            {alertMode === 'push'
-              ? '🔔 Alerts on: this phone will be notified even if you close this page.'
-              : alertMode === 'page_open'
-                ? '🔔 Alerts on while this page stays open. (On iPhone, add Lantern to the Home Screen for alerts when closed.)'
-                : 'Notifications are blocked for this site. Allow them in your browser settings, or keep this page open and check it.'}
+            {alertMode === 'push' ? t.alertsPush : alertMode === 'page_open' ? t.alertsOpen : t.alertsBlocked}
           </div>
         )}
 
@@ -280,28 +289,28 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({ onExitTracking, hash 
           <>
             <div data-testid="guardian-status" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', fontSize: '12px' }}>
               <span className="btn-civic" style={{ padding: '6px 10px', cursor: 'default', borderColor: stale ? 'var(--accent-amber)' : undefined }}>
-                <Clock size={12} /> {view.last && ageSec !== null ? `Last position ${describeAge(ageSec)}` : 'Waiting for first position…'}
+                <Clock size={12} /> {view.last && ageSec !== null ? t.lastPosition(describeAge(ageSec, getSafetyLanguage())) : t.waitingFirst}
               </span>
               {view.last?.accuracy_m ? (
                 <span className="btn-civic" style={{ padding: '6px 10px', cursor: 'default' }}><MapPin size={12} /> ±{Math.round(view.last.accuracy_m)} m</span>
               ) : null}
               {typeof view.battery === 'number' && (
                 <span className="btn-civic" data-testid="guardian-battery" style={{ padding: '6px 10px', cursor: 'default', borderColor: view.battery <= 15 ? 'var(--accent-amber)' : undefined, color: view.battery <= 15 ? '#fde68a' : undefined }}>
-                  {view.battery <= 15 ? <BatteryLow size={12} /> : <BatteryMedium size={12} />} {view.battery}%{view.battery <= 15 ? ' (low)' : ''}
+                  {view.battery <= 15 ? <BatteryLow size={12} /> : <BatteryMedium size={12} />} {view.battery}%{view.battery <= 15 ? t.batteryLow : ''}
                 </span>
               )}
               {view.expected_by && view.status === 'active' && (
-                <span className="btn-civic" style={{ padding: '6px 10px', cursor: 'default' }}>Reach by {time(view.expected_by)}</span>
+                <span className="btn-civic" style={{ padding: '6px 10px', cursor: 'default' }}>{t.reachBy(time(view.expected_by))}</span>
               )}
               {view.status === 'active' && (
                 <span className="btn-civic" style={{ padding: '6px 10px', cursor: 'default' }}>
-                  Sharing until {new Date(view.expires_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  {t.sharingUntil(new Date(view.expires_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}
                 </span>
               )}
             </div>
             {stale && (
               <div data-testid="guardian-stale" style={{ fontSize: '12px', color: '#fde68a' }}>
-                No new position for a while. Their phone may be locked, offline or out of battery. Consider calling them.
+                {t.stale}
               </div>
             )}
           </>
@@ -312,17 +321,16 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({ onExitTracking, hash 
         <div style={{ display: 'grid', gridTemplateColumns: mapsLink ? '1fr 1fr' : '1fr', gap: '10px' }}>
           {mapsLink && (
             <a href={mapsLink} target="_blank" rel="noopener noreferrer" className="btn-civic btn-primary-amber" style={{ padding: '12px', justifyContent: 'center', textDecoration: 'none', fontWeight: 800 }}>
-              <MapPin size={15} /> Open in Maps
+              <MapPin size={15} /> {t.openInMaps}
             </a>
           )}
           <button type="button" onClick={() => initiateDirectCall('112', 'National Emergency (112)')} className="btn-civic btn-danger-crimson" style={{ padding: '12px', justifyContent: 'center', fontWeight: 800 }}>
-            <PhoneCall size={15} /> Call 112
+            <PhoneCall size={15} /> {t.call112}
           </button>
         </div>
 
         <div style={{ fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-          Lantern shows the position the phone last reported. Phones can pause location updates when locked or in poor
-          signal; always check the time shown above. Lantern does not alert police or anyone else automatically.
+          {t.guardianFooter}
         </div>
       </div>
     </div>
