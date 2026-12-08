@@ -31,6 +31,40 @@ export const SafetyCheckModal: React.FC<Props> = ({
   const [pin, setPin] = useState('');
   const [pinError, setPinError] = useState(false);
   const [isDuressAcknowledged, setIsDuressAcknowledged] = useState(false);
+  const [freshGps, setFreshGps] = useState<{ coords: [number, number]; accuracyMeters: number; timestamp: number } | null>(null);
+  const [gpsStatus, setGpsStatus] = useState<'checking' | 'ready' | 'unavailable'>('checking');
+
+  // Request a fresh GPS fix (maximumAge: 0) when check-in opens; never use localStorage or IP fallback
+  useEffect(() => {
+    if (!anomalyState.isOpen) return;
+    let active = true;
+    setFreshGps(null);
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGpsStatus('unavailable');
+      return;
+    }
+    setGpsStatus('checking');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        if (!active) return;
+        setFreshGps({
+          coords: [pos.coords.latitude, pos.coords.longitude],
+          accuracyMeters: Math.round(pos.coords.accuracy),
+          timestamp: pos.timestamp || Date.now()
+        });
+        setGpsStatus('ready');
+      },
+      () => {
+        if (!active) return;
+        setFreshGps(null);
+        setGpsStatus('unavailable');
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 8000 }
+    );
+    return () => {
+      active = false;
+    };
+  }, [anomalyState.isOpen]);
 
   // Play gentle web audio beep alert on modal open
   useEffect(() => {
@@ -85,13 +119,13 @@ export const SafetyCheckModal: React.FC<Props> = ({
     if (pin === userSafePin) {
       onDismiss();
     } else if (pin === userDuressPin) {
-      // Silent Duress Triggered: deceive predator with a fake "Safe" confirmation while dispatching cloud emergency
+      // Neutral dismissal on screen without revealing duress
       setIsDuressAcknowledged(true);
       realtimeTelemetry.publishTelemetry({
         tripId: tripId || 'safe_commute_live',
         type: 'EMERGENCY_SOS',
         commuterName: user?.displayName || 'Citizen Commuter',
-        coordinates: telemetry.currentPosition,
+        coordinates: freshGps ? freshGps.coords : [0, 0],
         speedKmh: telemetry.speedKmh,
         batteryPercent: 88,
         crossTrackMeters: telemetry.crossTrackDistanceMeters,
@@ -100,7 +134,7 @@ export const SafetyCheckModal: React.FC<Props> = ({
         activeRouteName: activeRoute.name,
         progressPercent: telemetry.progressPercent,
         isSilentDuress: true,
-        emergencyReason: 'CRITICAL COERCION: Silent Duress PIN entered during corridor anomaly check-in',
+        emergencyReason: 'Coercion PIN entered during corridor anomaly check-in',
         timestamp: Date.now()
       });
       setTimeout(() => {
@@ -118,25 +152,12 @@ export const SafetyCheckModal: React.FC<Props> = ({
     const result = await dispatchEmergencyAlert(anomalyState, telemetry, activeRoute, user?.displayName || 'Citizen Commuter');
     setDispatchDetails(result.message);
 
-    // Direct Action 1: Instant direct phone call to National Emergency 112
-    initiateDirectCall('112', 'National Emergency Police (112)');
-
-    // Direct Action 2: Instant WhatsApp distress dispatch to primary guardian if present
-    const [lat, lng] = telemetry.currentPosition;
-    const mapsLink = `https://maps.google.com/?q=${lat.toFixed(5)},${lng.toFixed(5)}`;
-    const reasonText = anomalyState.reason === 'deviation' ? 'Corridor Deviation Anomaly (>85m)' : 'Prolonged Stationary Dwell Anomaly';
-    const whatsappMsg = `🚨 *EMERGENCY SOS: SurakshitPath*\nUser: ${user?.displayName || 'Commuter'}\nStatus: ${reasonText}\nLive GPS: ${mapsLink}\nImmediate response requested.`;
-
-    if (guardians.length > 0 && guardians[0].phone) {
-      dispatchInstantWhatsApp(guardians[0].phone, whatsappMsg);
-    }
-
-    // Direct Action 3: Realtime cryptographic cloud relay packet
+    // No back-to-back window.location navigations; user chooses Call 112 or Message Guardian separately
     realtimeTelemetry.publishTelemetry({
       tripId: tripId || 'safe_commute_live',
       type: 'EMERGENCY_SOS',
       commuterName: user?.displayName || 'Citizen Commuter',
-      coordinates: telemetry.currentPosition,
+      coordinates: freshGps ? freshGps.coords : [0, 0],
       speedKmh: telemetry.speedKmh,
       batteryPercent: 88,
       crossTrackMeters: telemetry.crossTrackDistanceMeters,
@@ -150,6 +171,15 @@ export const SafetyCheckModal: React.FC<Props> = ({
     });
 
     onSosDispatched();
+  };
+
+  const handleMessagePrimaryGuardian = () => {
+    const locationPart = freshGps
+      ? `https://maps.google.com/?q=${freshGps.coords[0].toFixed(5)},${freshGps.coords[1].toFixed(5)} (±${freshGps.accuracyMeters}m at ${new Date(freshGps.timestamp).toLocaleTimeString()})`
+      : 'location unavailable';
+    const reasonText = anomalyState.reason === 'deviation' ? 'Corridor Deviation Anomaly (>85m)' : 'Prolonged Stationary Dwell Anomaly';
+    const whatsappMsg = `🚨 *EMERGENCY SOS: SurakshitPath*\nUser: ${user?.displayName || 'Commuter'}\nStatus: ${reasonText}\nLive GPS: ${locationPart}\nImmediate response requested.`;
+    dispatchInstantWhatsApp(guardians[0]?.phone, whatsappMsg);
   };
 
   if (!anomalyState.isOpen) return null;
@@ -187,7 +217,7 @@ export const SafetyCheckModal: React.FC<Props> = ({
                 {countdown}s
               </div>
               <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
-                If not acknowledged with PIN, automated cloud SOS will dispatch your live GPS to Police (112) and Guardians.
+                Automatic alerts are not available. If not dismissed, you will be prompted to call 112 or message a guardian.
               </div>
             </div>
 
@@ -269,12 +299,12 @@ export const SafetyCheckModal: React.FC<Props> = ({
               <ShieldCheck size={36} />
             </div>
 
-            <h2 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--safe-emerald)', marginBottom: '8px' }}>
-              Emergency SOS Dispatched
+            <h2 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--danger-crimson, #ef4444)', marginBottom: '8px' }}>
+              Alert NOT sent automatically. Call 112
             </h2>
 
             <p style={{ fontSize: '12px', color: 'var(--text-secondary)', lineHeight: 1.5, marginBottom: '16px' }}>
-              {dispatchDetails || 'Your live GPS coordinates have been broadcast to your Trusted Contacts via WhatsApp & SMS, and forwarded to the nearest Pune Police Control unit.'}
+              {dispatchDetails || 'Automatic alerts are not available. Please call 112 or message your guardian directly.'}
             </p>
 
             <div style={{
@@ -288,38 +318,52 @@ export const SafetyCheckModal: React.FC<Props> = ({
               color: 'var(--text-secondary)',
               display: 'flex',
               flexDirection: 'column',
-              gap: '6px'
+              gap: '8px'
             }}>
-              {guardians.length > 0 ? (
-                guardians.map((g, idx) => (
-                  <div key={g.id || idx}>
-                    <strong>Guardian {idx + 1}:</strong> {g.name} ({g.phone}) · WhatsApp Dispatched
-                  </div>
-                ))
-              ) : (
-                <div><strong>Emergency Contacts:</strong> Broadcast to Pre-registered Family</div>
-              )}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '4px' }}>
-                <div><strong>Police Dispatch:</strong> 112 National ERSS Control Center</div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div><strong>Police Emergency:</strong> Dial 112 directly</div>
+                <a
+                  href="tel:112"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    initiateDirectCall('112', 'National Emergency 112');
+                  }}
+                  style={{
+                    backgroundColor: '#ef4444',
+                    color: '#ffffff',
+                    borderRadius: '4px',
+                    padding: '4px 10px',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    textDecoration: 'none'
+                  }}
+                >
+                  Call 112
+                </a>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div>
+                  <strong>Guardian:</strong> {guardians.length > 0 ? `${guardians[0].name} (${guardians[0].phone})` : 'Manual WhatsApp'}
+                </div>
                 <button
                   type="button"
-                  onClick={() => initiateDirectCall('112', 'National Emergency 112')}
+                  onClick={handleMessagePrimaryGuardian}
                   style={{
-                    backgroundColor: 'rgba(239, 68, 68, 0.2)',
-                    color: '#ef4444',
-                    border: '1px solid rgba(239, 68, 68, 0.4)',
+                    backgroundColor: 'rgba(37, 211, 102, 0.2)',
+                    color: '#25d366',
+                    border: '1px solid #25d366',
                     borderRadius: '4px',
-                    padding: '2px 8px',
-                    fontSize: '10px',
+                    padding: '4px 10px',
+                    fontSize: '11px',
                     fontWeight: 700,
                     cursor: 'pointer'
                   }}
                 >
-                  Dial 112
+                  Message Guardian (tap Send)
                 </button>
               </div>
               <div style={{ marginTop: '4px', color: 'var(--haven-blue)', fontFamily: 'monospace' }}>
-                GPS: {telemetry.currentPosition[0].toFixed(5)}, {telemetry.currentPosition[1].toFixed(5)}
+                GPS: {freshGps ? `${freshGps.coords[0].toFixed(5)}, ${freshGps.coords[1].toFixed(5)} (±${freshGps.accuracyMeters}m · ${new Date(freshGps.timestamp).toLocaleTimeString()})` : gpsStatus === 'checking' ? 'Checking fresh GPS...' : 'location unavailable'}
               </div>
             </div>
 

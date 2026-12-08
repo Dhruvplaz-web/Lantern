@@ -46,39 +46,19 @@ export function evaluateTelemetryAnomaly(
 }
 
 /**
- * Simulates dispatching an emergency webhook (n8n workflow / WhatsApp / Telegram)
+ * Reports whether automated backend SOS dispatch is available.
+ * Currently automatic alerts are not available; callers must prompt the user
+ * to dial 112 or message a guardian manually.
  */
 export async function dispatchEmergencyAlert(
-  anomalyState: AnomalyCheckState,
-  telemetry: TelemetryState,
-  route: RouteOption,
-  commuterName: string = 'Citizen Commuter (SurakshitPath)'
+  _anomalyState: AnomalyCheckState,
+  _telemetry: TelemetryState,
+  _route: RouteOption,
+  _commuterName: string = 'Citizen Commuter (SurakshitPath)'
 ): Promise<{ success: boolean; dispatchId: string; message: string }> {
-  const [lat, lng] = telemetry.currentPosition;
-  const mapsLink = `https://www.google.com/maps?q=${lat},${lng}`;
-  const now = new Date().toLocaleTimeString();
-
-  const payload = {
-    event: 'EMERGENCY_SOS_TRIGGERED',
-    timestamp: now,
-    studentName: commuterName,
-    reason: anomalyState.reason === 'deviation' ? 'Critical Route Deviation (>85m off safe corridor)' : 'Prolonged Unexpected Stall (>4 min)',
-    coordinates: { lat, lng },
-    mapsLink,
-    activeRoute: route.name,
-    crossTrackMeters: telemetry.crossTrackDistanceMeters,
-    recipients: ['Emergency Contact 1 (Guardian)', 'Emergency Contact 2 (Family Circle)'],
-    policeNotification: 'Alert sent to National Emergency ERSS (112) with real-time GPS telemetry trace'
-  };
-
-  console.log('[SurakshitPath] Emergency Webhook Fired (n8n Payload):', payload);
-
-  // Artificial network round-trip delay
-  await new Promise(resolve => setTimeout(resolve, 400));
-
   return {
-    success: true,
-    dispatchId: `SOS-${Date.now().toString().slice(-6)}`,
-    message: `Emergency SOS dispatched to Trusted Contacts & National Emergency (112) with live GPS: ${lat.toFixed(4)}, ${lng.toFixed(4)}`
+    success: false,
+    dispatchId: '',
+    message: 'Automatic alerts not available. Please call 112 or message your guardian directly.'
   };
 }

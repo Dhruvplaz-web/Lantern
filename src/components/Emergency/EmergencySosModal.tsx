@@ -59,6 +59,8 @@ export const EmergencySosModal: React.FC<Props> = ({
   const [sosDispatched, setSosDispatched] = useState(false);
   const [duressPin, setDuressPin] = useState('');
   const [duressState, setDuressState] = useState<'idle' | 'triggered'>('idle');
+  const [freshGps, setFreshGps] = useState<{ coords: [number, number]; accuracyMeters: number; timestamp: number } | null>(null);
+  const [gpsStatus, setGpsStatus] = useState<'checking' | 'ready' | 'unavailable'>('checking');
 
   // Subscribe to strobe 8Hz pulses for real-time visual feedback
   useEffect(() => {
@@ -70,6 +72,38 @@ export const EmergencySosModal: React.FC<Props> = ({
       unsubscribe();
     };
   }, []);
+
+  // Request a fresh GPS fix (maximumAge: 0) when SOS modal opens — never use localStorage or IP fallback
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    setFreshGps(null);
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGpsStatus('unavailable');
+      return;
+    }
+    setGpsStatus('checking');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        if (!active) return;
+        setFreshGps({
+          coords: [pos.coords.latitude, pos.coords.longitude],
+          accuracyMeters: Math.round(pos.coords.accuracy),
+          timestamp: pos.timestamp || Date.now()
+        });
+        setGpsStatus('ready');
+      },
+      () => {
+        if (!active) return;
+        setFreshGps(null);
+        setGpsStatus('unavailable');
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 8000 }
+    );
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
 
   // Stop siren and hardware strobe when modal closes
   useEffect(() => {
@@ -147,12 +181,13 @@ export const EmergencySosModal: React.FC<Props> = ({
 
   const handleDispatchSos = (isDuress: boolean = false) => {
     setSosDispatched(true);
-    // Broadcast message via universal cloud pub/sub to Guardian devices worldwide
+    const effectiveTripId = tripId || 'safe_commute_live';
+    const sosCoords: [number, number] = freshGps ? freshGps.coords : [0, 0];
     realtimeTelemetry.publishTelemetry({
-      tripId: 'safe_commute_live',
+      tripId: effectiveTripId,
       type: 'EMERGENCY_SOS',
       commuterName: user?.displayName || 'Citizen Commuter',
-      coordinates: currentPosition,
+      coordinates: sosCoords,
       speedKmh: 0,
       batteryPercent: 82,
       crossTrackMeters: crossTrackDistanceMeters,
@@ -161,17 +196,18 @@ export const EmergencySosModal: React.FC<Props> = ({
       activeRouteName: activeRouteName,
       progressPercent: 0,
       isSilentDuress: isDuress,
-      emergencyReason: isDuress ? 'COERCION ALERT: Duress PIN 9999 entered by victim' : 'Emergency 112 SOS button pressed in Cockpit',
+      emergencyReason: isDuress ? 'Coercion PIN entered' : 'Emergency 112 SOS button pressed in Cockpit',
       timestamp: Date.now()
     });
   };
 
   const handleDuressSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (duressPin === '9999') {
+    const configuredDuressPin = localStorage.getItem('surakshit_duress_pin') || '9999';
+    if (duressPin === configuredDuressPin) {
       setDuressState('triggered');
       handleDispatchSos(true);
-      // Under duress, silently stop local deterrents so predator believes alarm was dismissed
+      // Stop local deterrents and close neutrally without revealing duress
       sirenService.stopSiren();
       strobeService.stopStrobe();
       setIsSirenActive(false);
@@ -179,7 +215,7 @@ export const EmergencySosModal: React.FC<Props> = ({
       setIsFullscreenStrobe(false);
       setTimeout(() => {
         onClose();
-      }, 1500);
+      }, 800);
     } else {
       setDuressPin('');
     }
@@ -259,14 +295,16 @@ export const EmergencySosModal: React.FC<Props> = ({
     setTimeout(() => setSosCallBanner(null), 3500);
   };
 
+  const sosLocationLine = freshGps
+    ? `GPS Coordinates: ${freshGps.coords[0].toFixed(5)}, ${freshGps.coords[1].toFixed(5)} (±${freshGps.accuracyMeters}m at ${new Date(freshGps.timestamp).toLocaleTimeString()})\nGoogle Maps: https://www.google.com/maps?q=${freshGps.coords[0].toFixed(5)},${freshGps.coords[1].toFixed(5)}`
+    : `GPS Coordinates: location unavailable`;
+
   const sosDistressText =
-    `🚨 *SURAKSHITPATH CRITICAL SOS ALERT*\n` +
+    `🚨 *SURAKSHITPATH SOS ALERT*\n` +
     `Commuter: ${user?.displayName || 'Citizen Commuter'}\n` +
     `Route: ${activeRouteName}\n` +
-    `GPS Coordinates: ${currentPosition[0].toFixed(5)}, ${currentPosition[1].toFixed(5)}\n` +
-    `Google Maps: https://www.google.com/maps?q=${currentPosition[0]},${currentPosition[1]}\n` +
-    `Zero-Install Live Tracking: ${typeof window !== 'undefined' ? window.location.origin : ''}/?mode=track&trip=${tripId}\n` +
-    `Immediate assistance needed! Tap to initiate voice call.`;
+    `${sosLocationLine}\n` +
+    `Immediate assistance needed!`;
 
   const handleWhatsAppSos = (phone?: string) => {
     dispatchInstantWhatsApp(phone, sosDistressText);
@@ -364,11 +402,11 @@ export const EmergencySosModal: React.FC<Props> = ({
                       borderRadius: '9999px'
                     }}
                   >
-                    LIVE DISPATCH
+                    MANUAL CALL / MSG
                   </span>
                 </h2>
                 <p style={{ fontSize: '11px', color: '#fca5a5', margin: '2px 0 0 0' }}>
-                  Instant police line & guardian telemetry broadcast active.
+                  Alert NOT sent automatically. Call 112 or send a message below.
                 </p>
               </div>
             </div>
@@ -399,6 +437,38 @@ export const EmergencySosModal: React.FC<Props> = ({
 
           {/* Scrollable Body */}
           <div style={{ padding: '20px 24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            {/* Honest Manual-Action Banner */}
+            <div role="alert" style={{
+              backgroundColor: 'rgba(239, 68, 68, 0.16)',
+              border: '1px solid rgba(239, 68, 68, 0.5)',
+              color: '#fecaca',
+              padding: '10px 12px',
+              borderRadius: '8px',
+              fontSize: '11px',
+              fontWeight: 700,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px'
+            }}>
+              <span>Alert NOT sent automatically. Call 112</span>
+              <a
+                href="tel:112"
+                style={{
+                  backgroundColor: '#ef4444',
+                  color: '#fff',
+                  padding: '4px 10px',
+                  borderRadius: '6px',
+                  textDecoration: 'none',
+                  fontWeight: 800,
+                  fontSize: '11px',
+                  flexShrink: 0
+                }}
+              >
+                Call 112
+              </a>
+            </div>
+
             {/* Direct Dialing Toast Feedback */}
             {sosCallBanner && (
               <div style={{
@@ -471,7 +541,7 @@ export const EmergencySosModal: React.FC<Props> = ({
                 title="Open WhatsApp Distress Channel Instantly (No Intermediate Web Redirect)"
               >
                 <MessageSquare size={16} color="#25d366" />
-                <span>WhatsApp SOS</span>
+                <span>WhatsApp (tap Send)</span>
               </button>
             </div>
 
@@ -698,10 +768,14 @@ export const EmergencySosModal: React.FC<Props> = ({
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
                   <MapPin size={12} color="var(--accent-amber, #f59e0b)" />
-                  <span>CURRENT TELEMETRY BEACON</span>
+                  <span>CURRENT GPS FIX</span>
                 </div>
-                <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--safe-emerald, #10b981)' }}>
-                  GPS ±4m Accuracy
+                <span style={{ fontSize: '11px', fontWeight: 700, color: freshGps ? 'var(--safe-emerald, #10b981)' : 'var(--accent-amber, #f59e0b)' }}>
+                  {freshGps
+                    ? `±${freshGps.accuracyMeters}m · ${new Date(freshGps.timestamp).toLocaleTimeString()}`
+                    : gpsStatus === 'checking'
+                      ? 'Checking fresh GPS...'
+                      : 'location unavailable'}
                 </span>
               </div>
 
@@ -711,7 +785,7 @@ export const EmergencySosModal: React.FC<Props> = ({
 
               <div style={{ display: 'flex', gap: '16px', fontSize: '11px', color: 'var(--text-muted)' }}>
                 <span>
-                  Coordinates: <strong style={{ color: '#fff' }}>{currentPosition[0].toFixed(5)}, {currentPosition[1].toFixed(5)}</strong>
+                  Coordinates: <strong style={{ color: '#fff' }}>{freshGps ? `${freshGps.coords[0].toFixed(5)}, ${freshGps.coords[1].toFixed(5)}` : 'location unavailable'}</strong>
                 </span>
                 <span>
                   Corridor Adherence: <strong style={{ color: crossTrackDistanceMeters > 50 ? 'var(--danger-crimson)' : 'var(--safe-emerald)' }}>{crossTrackDistanceMeters}m</strong>
@@ -733,12 +807,12 @@ export const EmergencySosModal: React.FC<Props> = ({
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <div style={{ fontSize: '12px', fontWeight: 800, color: 'var(--safe-emerald, #10b981)' }}>
-                  TRUSTED GUARDIANS BROADCAST ({guardians.length})
+                  TRUSTED GUARDIANS ({guardians.length})
                 </div>
                 {sosDispatched && (
-                  <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--safe-emerald, #10b981)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                  <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--accent-amber, #f59e0b)', display: 'flex', alignItems: 'center', gap: '4px' }}>
                     <CheckCircle2 size={13} />
-                    <span>SMS & GPS Dispatched</span>
+                    <span>Automatic SMS not available — use Call/WhatsApp</span>
                   </span>
                 )}
               </div>
@@ -855,12 +929,12 @@ export const EmergencySosModal: React.FC<Props> = ({
                 {sosDispatched ? (
                   <>
                     <CheckCircle2 size={14} />
-                    <span>Alert Dispatched ✓</span>
+                    <span>Alert NOT sent automatically — Call 112 or tap WhatsApp above</span>
                   </>
                 ) : (
                   <>
                     <Send size={14} />
-                    <span>Dispatch to Circle</span>
+                    <span>Attempt Guardian Alert</span>
                   </>
                 )}
               </button>
@@ -940,23 +1014,20 @@ export const EmergencySosModal: React.FC<Props> = ({
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                  Under Coercion? Silent Duress PIN:
-                </span>
-                <span className="mono-num" style={{ fontSize: '10px', color: 'var(--danger-crimson)', fontWeight: 800 }}>
-                  PIN: 9999
+                  Enter 4-digit PIN to dismiss:
                 </span>
               </div>
 
               {duressState === 'triggered' ? (
                 <div style={{ fontSize: '11px', color: 'var(--safe-emerald)', padding: '6px 10px', backgroundColor: 'rgba(16, 185, 129, 0.1)', borderRadius: '6px' }}>
-                  Deceptive dismissal active. Silent priority telemetry dispatch sent to Police Control.
+                  Alarm dismissed.
                 </div>
               ) : (
                 <form onSubmit={handleDuressSubmit} style={{ display: 'flex', gap: '8px' }}>
                   <input
                     type="password"
                     maxLength={4}
-                    placeholder="Enter Duress PIN (9999)"
+                    placeholder="Enter 4-digit PIN"
                     value={duressPin}
                     onChange={(e) => setDuressPin(e.target.value)}
                     style={{
@@ -985,7 +1056,7 @@ export const EmergencySosModal: React.FC<Props> = ({
                       cursor: 'pointer'
                     }}
                   >
-                    Silent Dismiss
+                    Dismiss
                   </button>
                 </form>
               )}

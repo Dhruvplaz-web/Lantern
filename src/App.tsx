@@ -607,7 +607,7 @@ export const App: React.FC = () => {
   const simulationTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const anomalySnoozeUntilRef = useRef<number>(0);
 
-  // Anomaly Evaluator with Proactive Audio Cue (15s Check-in Countdown) & Cloud Guardian Broadcast
+  // Anomaly Evaluator with Proactive Audio Cue (Check-in Countdown; publishes NO SOS on open)
   const triggerAnomalyCheck = useCallback((reason: 'deviation' | 'stationary') => {
     if (Date.now() < anomalySnoozeUntilRef.current) return;
     setIsSimulating(false);
@@ -621,30 +621,11 @@ export const App: React.FC = () => {
 
     audioGuidance.speakSafetyCue(
       reason === 'deviation'
-        ? 'Warning: Cross-track corridor deviation detected over 50 meters. Initiating 15-second safety check-in.'
+        ? 'Warning: Cross-track corridor deviation detected over 85 meters. Initiating 15-second safety check-in.'
         : 'Alert: Prolonged stationary dwell detected. Are you safe? Initiating 15-second safety check-in.',
       true
     );
-
-    // Broadcast emergency packet immediately across cloud pub/sub to Guardian devices
-    realtimeTelemetry.publishTelemetry({
-      tripId: trackingTripId || 'safe_commute_live',
-      type: 'EMERGENCY_SOS',
-      commuterName: user?.displayName || 'Citizen Commuter',
-      coordinates: telemetry.currentPosition,
-      speedKmh: telemetry.speedKmh,
-      batteryPercent: 88,
-      crossTrackMeters: telemetry.crossTrackDistanceMeters,
-      isDeviated: reason === 'deviation',
-      isStationary: reason === 'stationary',
-      activeRouteName: activeRoute.name,
-      activeRouteCoordinates: activeRoute.coordinates,
-      progressPercent: telemetry.progressPercent,
-      isSilentDuress: false,
-      emergencyReason: reason === 'deviation' ? 'Critical off-route corridor deviation (>85m)' : 'Prolonged stationary dwell anomaly',
-      timestamp: Date.now()
-    });
-  }, [trackingTripId, user?.displayName, telemetry, activeRoute]);
+  }, []);
 
   // Real-Time Live GPS Safety Radar & Corridor Watchdog
   useEffect(() => {
