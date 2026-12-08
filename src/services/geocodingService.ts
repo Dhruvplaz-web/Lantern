@@ -1,4 +1,5 @@
 import { fetchMapplsAutosuggest } from './mapplsRoutingService';
+import { readCachedGps, writeCachedGps } from './gpsCache';
 
 export const INDIA_BBOX = {
   minLng: 68.0,
@@ -1180,18 +1181,14 @@ export function getUserCurrentLocation(forceFresh: boolean = false): Promise<Pun
 
     let hasResolved = false;
 
-    const commitAndResolve = async (lat: number, lng: number, isRealGps: boolean = true) => {
+    const commitAndResolve = async (lat: number, lng: number, isRealGps: boolean = true, accuracy?: number) => {
       if (hasResolved) return;
       hasResolved = true;
 
       const coords: [number, number] = [Number(lat.toFixed(5)), Number(lng.toFixed(5))];
 
       if (isRealGps) {
-        try {
-          localStorage.setItem('surakshit_last_gps', JSON.stringify(coords));
-        } catch {
-          // ignore
-        }
+        writeCachedGps(coords, accuracy);
       }
 
       try {
@@ -1211,26 +1208,26 @@ export function getUserCurrentLocation(forceFresh: boolean = false): Promise<Pun
       }
     };
 
-    // If NOT forceFresh, check if we have a recent GPS fix in localStorage
-    if (!forceFresh) {
-      try {
-        const cached = localStorage.getItem('surakshit_last_gps');
-        if (cached) {
-          const parsed = JSON.parse(cached);
-          if (Array.isArray(parsed) && parsed.length === 2 && !isNaN(parsed[0]) && !isNaN(parsed[1])) {
-            commitAndResolve(parsed[0], parsed[1], true);
-            return;
-          }
-        }
-      } catch {
-        // ignore
-      }
+    // Only a FRESH cache entry (<= 2 min) may resolve immediately, and a real geolocation read still runs
+    const cached = readCachedGps();
+    if (!forceFresh && cached.entry && cached.isFresh) {
+      commitAndResolve(cached.entry.coords[0], cached.entry.coords[1], false, cached.entry.accuracy);
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          writeCachedGps([pos.coords.latitude, pos.coords.longitude], pos.coords.accuracy);
+        },
+        () => {
+          // ignore background refresh error
+        },
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 4500 }
+      );
+      return;
     }
 
     // Stage 1: High-Accuracy GPS (GNSS Satellites + Real Wi-Fi Precision Triangulation)
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        commitAndResolve(pos.coords.latitude, pos.coords.longitude, true);
+        commitAndResolve(pos.coords.latitude, pos.coords.longitude, true, pos.coords.accuracy);
       },
       (err1) => {
         console.warn('[Geolocation] High-accuracy fix unavailable or timed out:', err1.message);
@@ -1252,7 +1249,7 @@ export function getUserCurrentLocation(forceFresh: boolean = false): Promise<Pun
         // Stage 2: Coarse Network Triangulation Fallback
         navigator.geolocation.getCurrentPosition(
           (pos) => {
-            commitAndResolve(pos.coords.latitude, pos.coords.longitude, true);
+            commitAndResolve(pos.coords.latitude, pos.coords.longitude, true, pos.coords.accuracy);
           },
           (err2) => {
             console.warn('[Geolocation] Coarse geolocation failed:', err2.message);
@@ -1292,16 +1289,11 @@ export function watchUserLiveLocation(
   let activeWatchId: number | null = null;
   let useHighAccuracy = true;
 
-  // Immediately emit cached GPS coordinates if available to eliminate startup freeze
-  try {
-    const cached = localStorage.getItem('surakshit_last_gps');
-    if (cached) {
-      const parsed: [number, number] = JSON.parse(cached);
-      if (Array.isArray(parsed) && parsed.length === 2) {
-        onUpdate(parsed, 45); // Seed with moderate accuracy estimate
-      }
-    }
-  } catch {}
+  // Immediately emit cached GPS coordinates ONLY if fresh (<= 2 min)
+  const cached = readCachedGps();
+  if (cached.entry && cached.isFresh) {
+    onUpdate(cached.entry.coords, cached.entry.accuracy ?? 45);
+  }
 
   const startWatcher = (highAccuracy: boolean) => {
     if (activeWatchId !== null) {
@@ -1319,9 +1311,7 @@ export function watchUserLiveLocation(
           Number(pos.coords.latitude.toFixed(5)),
           Number(pos.coords.longitude.toFixed(5))
         ];
-        try {
-          localStorage.setItem('surakshit_last_gps', JSON.stringify(coords));
-        } catch {}
+        writeCachedGps(coords, pos.coords.accuracy || 10);
         onUpdate(coords, pos.coords.accuracy || 10);
       },
       (err) => {
@@ -1413,8 +1403,8 @@ export async function detectCityFromIp(): Promise<PuneLocation | null> {
     const coords: [number, number] = [Number(result.lat.toFixed(5)), Number(result.lng.toFixed(5))];
     return {
       id: `ip_${Date.now()}`,
-      name: `📍 ${result.city}`,
-      subtitle: `${result.region} (Network Location)`,
+      name: `📍 Approximate: ${result.city} (City-level IP)`,
+      subtitle: `${result.region} · Approximate IP location (not GPS)`,
       coordinates: coords,
       category: 'landmark',
       region: 'all'

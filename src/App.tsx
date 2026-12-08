@@ -24,6 +24,21 @@ import { DynamicEvent, TelemetryState, AnomalyCheckState, RouteOption, SafeHaven
 import { createDynamicEventFromReport } from './services/hazardService';
 import { realtimeTelemetry, LiveTelemetryPacket } from './services/realtimeTelemetryBridge';
 import { PUNE_LANDMARKS, PAN_INDIA_LANDMARKS, PuneLocation, getUserCurrentLocation, reverseGeocode, watchUserLiveLocation } from './services/geocodingService';
+import { readCachedGps, computeDwellSeconds } from './services/gpsCache';
+import { applyWeatherAdjustment } from './engine/routing/applyWeatherAdjustment';
+
+const isGpsDerivedOriginId = (id?: string | null): boolean => {
+  if (!id) return false;
+  return (
+    id === 'last_known_gps' ||
+    id === 'gps_pending' ||
+    id === 'gps_unavailable' ||
+    id === 'gps' ||
+    id === 'gps_my_location' ||
+    id.startsWith('gps_') ||
+    id.startsWith('ip_')
+  );
+};
 import { PUNE_SAFE_HAVENS } from './data/safeHavens';
 import { getKnownSafeHavensSync, fetchLiveSafeHavens } from './services/liveShelterService';
 import { fetchMapplsStatus, MapplsStatusResponse } from './services/mapplsRoutingService';
@@ -153,27 +168,29 @@ export const App: React.FC = () => {
       return fallback;
     };
 
-    // Default origin: prioritize saved GPS from last session
-    let defaultOrigin = PUNE_LANDMARKS[0];
-    try {
-      const cachedGps = localStorage.getItem('surakshit_last_gps');
-      if (cachedGps) {
-        const parsed = JSON.parse(cachedGps);
-        if (Array.isArray(parsed) && parsed.length === 2 && !isNaN(parsed[0]) && !isNaN(parsed[1])) {
-          defaultOrigin = {
-            id: 'last_known_gps',
-            name: '📍 Your Saved Vicinity',
-            subtitle: `${parsed[0].toFixed(4)}°N, ${parsed[1].toFixed(4)}°E (Cached GPS)`,
-            coordinates: [parsed[0], parsed[1]],
-            category: 'landmark'
-          };
+    // Default origin: use cached GPS as labelled placeholder while live GPS resolves; never present default landmark as user's location
+    const cachedGps = readCachedGps();
+    const defaultOrigin: PuneLocation = cachedGps.entry
+      ? {
+          id: 'last_known_gps',
+          name: cachedGps.isFresh ? '📍 Your Recent GPS' : '📍 Last known location (may be outdated)',
+          subtitle: `${cachedGps.entry.coords[0].toFixed(4)}°N, ${cachedGps.entry.coords[1].toFixed(4)}°E (${cachedGps.isFresh ? 'Recent GPS' : 'Outdated cache — refreshing...'})`,
+          coordinates: cachedGps.entry.coords,
+          category: 'landmark'
         }
-      }
-    } catch { }
+      : {
+          id: 'gps_pending',
+          name: 'Locating your position...',
+          subtitle: 'Waiting for GPS permission',
+          coordinates: PUNE_LANDMARKS[0].coordinates,
+          category: 'landmark'
+        };
     // Default destination: Kothrud / Secondary Hub
     const defaultDest = PUNE_LANDMARKS[13] || PUNE_LANDMARKS[1];
 
-    const originLoc = originParam ? resolveLocation(originParam, defaultOrigin) : defaultOrigin;
+    const originLoc = originParam && !isGpsDerivedOriginId(originParam)
+      ? resolveLocation(originParam, defaultOrigin)
+      : defaultOrigin;
     const destLoc = destParam ? resolveLocation(destParam, defaultDest) : null;
 
     const isTrackingParam = window.location.pathname.startsWith('/track') || params.get('mode') === 'track';
@@ -234,6 +251,8 @@ export const App: React.FC = () => {
 
   // Real-time Nocturnal Weather Risk Simulation Profile
   const [weatherProfile, setWeatherProfile] = useState<WeatherRiskProfile>(WEATHER_PROFILES.clear);
+  const [gpsUnavailableMessage, setGpsUnavailableMessage] = useState<string | null>(null);
+  const stationarySinceRef = useRef<number | null>(null);
 
   // Closed-Loop Civic Resolution Notification Toast
   const [civicToast, setCivicToast] = useState<{
@@ -272,44 +291,60 @@ export const App: React.FC = () => {
     window.history.replaceState({}, '', url.toString());
   }, [theme]);
 
-  // Real-Time Pan-India Auto-Geolocation on Startup:
-  // Detects the user's real GPS coordinates, centers the map, and sets local origin
+  // Single Startup Geolocation Effect:
+  // Skips GPS only when user explicitly picked a non-GPS origin via URL or search.
   useEffect(() => {
-    if (typeof window === 'undefined' || !navigator.geolocation) return;
-
-    // If explicit origin was provided in URL query, keep it
     const searchParams = new URLSearchParams(window.location.search);
-    if (searchParams.get('origin')) return;
+    const urlOrigin = searchParams.get('origin');
+    if (urlOrigin && !isGpsDerivedOriginId(urlOrigin)) return;
 
-    // Check if we have a recent cached GPS fix to hydrate immediately
-    try {
-      const cached = localStorage.getItem('surakshit_last_gps');
-      if (cached) {
-        const [cLat, cLng] = JSON.parse(cached);
-        if (cLat && cLng && !isNaN(cLat) && !isNaN(cLng)) {
-          setOrigin(prev => ({
-            ...prev,
-            coordinates: [cLat, cLng],
-            subtitle: `Saved GPS: ${cLat.toFixed(4)}°N, ${cLng.toFixed(4)}°E`
-          }));
-          setTelemetry(prev => ({
-            ...prev,
-            currentPosition: [cLat, cLng]
-          }));
-        }
-      }
-    } catch { }
+    if (typeof window === 'undefined' || !navigator.geolocation) {
+      setGpsUnavailableMessage('Location unavailable. Browser geolocation is not supported.');
+      setOrigin(prev =>
+        isGpsDerivedOriginId(prev.id)
+          ? {
+              id: 'gps_unavailable',
+              name: 'Location unavailable',
+              subtitle: 'Search for your starting point',
+              coordinates: prev.coordinates,
+              category: 'landmark'
+            }
+          : prev
+      );
+      return;
+    }
 
-    // Request active device location using instant-fallback hybrid engine
-    getUserCurrentLocation(true).then(loc => {
-      setOrigin(loc);
-      setTelemetry(prev => ({
-        ...prev,
-        currentPosition: loc.coordinates
-      }));
-    }).catch(err => {
-      console.warn('[App] Geolocation initial resolution fallback:', err);
-    });
+    let cancelled = false;
+    getUserCurrentLocation(true)
+      .then(loc => {
+        if (cancelled) return;
+        setOrigin(prev => (isGpsDerivedOriginId(prev.id) ? loc : prev));
+        setTelemetry(prev => ({
+          ...prev,
+          currentPosition: loc.coordinates
+        }));
+        setGpsUnavailableMessage(null);
+      })
+      .catch(err => {
+        if (cancelled) return;
+        console.warn('[App] Geolocation unavailable:', err);
+        setGpsUnavailableMessage('Location unavailable. Allow location permission or search for a starting point.');
+        setOrigin(prev =>
+          isGpsDerivedOriginId(prev.id)
+            ? {
+                id: 'gps_unavailable',
+                name: 'Location unavailable',
+                subtitle: 'Allow location permission or search a starting point',
+                coordinates: prev.coordinates,
+                category: 'landmark'
+              }
+            : prev
+        );
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleToggleTheme = () => {
@@ -405,27 +440,7 @@ export const App: React.FC = () => {
     });
   };
 
-  // Auto-acquire user's live GPS location on startup if origin was explicitly requested as GPS
-  // Auto-detect user's live pan-India GPS location on initial launch
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const urlOrigin = params.get('origin');
-    if (!urlOrigin || urlOrigin === 'gps' || urlOrigin === 'gps_my_location') {
-      getUserCurrentLocation()
-        .then(loc => {
-          setOrigin(loc);
-          setTelemetry(prev => ({
-            ...prev,
-            currentPosition: loc.coordinates
-          }));
-        })
-        .catch(err => {
-          console.log('[SurakshitPath] GPS waiting for user permission or defaulted to landmark:', err);
-        });
-    }
-  }, []);
-
-  // Sync state back to URL parameters
+  // Sync state back to URL parameters (never write ?origin= for GPS-derived or last-known origins)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     params.set('role', userRole);
@@ -433,7 +448,11 @@ export const App: React.FC = () => {
     params.set('beta', beta.toFixed(2));
     params.set('route', activeRouteId);
     params.set('profile', travelProfile);
-    params.set('origin', origin.id);
+    if (!isGpsDerivedOriginId(origin.id)) {
+      params.set('origin', origin.id);
+    } else {
+      params.delete('origin');
+    }
     if (destination) { params.set('dest', destination.id); } else { params.delete('dest'); }
     window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}`);
   }, [userRole, currentLanguage, beta, activeRouteId, origin, destination, travelProfile]);
@@ -471,22 +490,8 @@ export const App: React.FC = () => {
       getRoadAlignedRoutes(origin.coordinates, destination.coordinates, beta, dynamicEvents, travelProfile)
         .then(liveRoutes => {
           if (!isCancelled && liveRoutes) {
-            if (weatherProfile && weatherProfile.mode !== 'clear') {
-              const { lightingMultiplier, scorePenalty } = weatherProfile;
-              liveRoutes.safe.safetyScore = Math.max(25, liveRoutes.safe.safetyScore - scorePenalty);
-              if (liveRoutes.safe.factors) {
-                liveRoutes.safe.factors.lighting = Number((liveRoutes.safe.factors.lighting * lightingMultiplier).toFixed(2));
-              }
-              liveRoutes.fastest.safetyScore = Math.max(10, liveRoutes.fastest.safetyScore - Math.round(scorePenalty * 1.4));
-              if (liveRoutes.fastest.factors) {
-                liveRoutes.fastest.factors.lighting = Number((liveRoutes.fastest.factors.lighting * lightingMultiplier).toFixed(2));
-              }
-              liveRoutes.balanced.safetyScore = Math.max(20, liveRoutes.balanced.safetyScore - scorePenalty);
-              if (liveRoutes.balanced.factors) {
-                liveRoutes.balanced.factors.lighting = Number((liveRoutes.balanced.factors.lighting * lightingMultiplier).toFixed(2));
-              }
-            }
-            setRoutes(liveRoutes);
+            const adjustedRoutes = applyWeatherAdjustment(liveRoutes, weatherProfile);
+            setRoutes(adjustedRoutes);
             setRouteError(null);
             setIsCalculatingRoutes(false);
           }
@@ -654,7 +659,12 @@ export const App: React.FC = () => {
           if (dLat < 0.00002 && dLng < 0.00002 && prev.isStationary === isStationary && Math.abs(prev.speedKmh - speedKmh) < 0.5) {
             return prev;
           }
-          const newDwell = isStationary ? prev.dwellTimeSeconds + 2 : 0;
+          const { dwellTimeSeconds: newDwell, nextStationarySince } = computeDwellSeconds(
+            isStationary,
+            stationarySinceRef.current,
+            Date.now()
+          );
+          stationarySinceRef.current = nextStationarySince;
           return {
             ...prev,
             currentPosition: smoothedPos,
@@ -1109,7 +1119,10 @@ export const App: React.FC = () => {
                   <LocationSearchBox
                     origin={origin}
                     destination={destination}
-                    onSelectOrigin={setOrigin}
+                    onSelectOrigin={(loc) => {
+                      setGpsUnavailableMessage(null);
+                      setOrigin(loc);
+                    }}
                     onSelectDestination={setDestination}
                     onSwapLocations={handleSwapLocations}
                     onPickOnMap={setIsPickingOnMap}
@@ -1119,6 +1132,23 @@ export const App: React.FC = () => {
                     currentLanguage={currentLanguage}
                   />
                 </ErrorBoundary>
+                {gpsUnavailableMessage && (
+                  <div
+                    role="status"
+                    style={{
+                      marginTop: '8px',
+                      padding: '8px 10px',
+                      borderRadius: '8px',
+                      backgroundColor: 'rgba(239, 68, 68, 0.12)',
+                      border: '1px solid rgba(239, 68, 68, 0.35)',
+                      color: '#fca5a5',
+                      fontSize: '11px',
+                      fontWeight: 600
+                    }}
+                  >
+                    {gpsUnavailableMessage}
+                  </div>
+                )}
               </section>
 
               {/* Live Road Closure / WIP Detour Alert Banner */}
