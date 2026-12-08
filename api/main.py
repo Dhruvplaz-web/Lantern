@@ -89,7 +89,6 @@ _REPORT_QUORUM_REQUIRED = 3
 _REPORT_EXPIRY_SEC = 6 * 3600.0
 _REPORT_CLUSTER_RADIUS_M = 200.0
 _REPORT_LIST_WINDOW_SEC = 24 * 3600.0
-_REPORT_IP_HITS: Dict[str, List[float]] = {}
 _REPORTER_SALT: Optional[str] = None
 
 def _reporter_hash(client_ip: str) -> str:
@@ -285,14 +284,8 @@ async def create_report(req: CitizenReportCreate, request: Request):
     """
     now = time.time()
     client_ip = request.client.host if request.client else "unknown"
-    recent_hits = [t for t in _REPORT_IP_HITS.get(client_ip, []) if now - t < _REPORT_RATE_WINDOW_SEC]
-    if len(recent_hits) >= _REPORT_RATE_MAX_PER_IP:
+    if not state_store.rate_limit_hit("reports_ip", client_ip, _REPORT_RATE_WINDOW_SEC, _REPORT_RATE_MAX_PER_IP):
         raise HTTPException(status_code=429, detail="Rate limit exceeded: too many reports from this IP. Try again later.")
-    recent_hits.append(now)
-    _REPORT_IP_HITS[client_ip] = recent_hits
-    if len(_REPORT_IP_HITS) > 10000:
-        for ip in [k for k, v in _REPORT_IP_HITS.items() if not v or now - v[-1] > _REPORT_RATE_WINDOW_SEC]:
-            _REPORT_IP_HITS.pop(ip, None)
 
     reporter = _reporter_hash(client_ip)
     lat, lon = req.coordinates[0], req.coordinates[1]
@@ -749,6 +742,7 @@ async def get_live_footfall(
     }
 
 from api.mappls import router as mappls_router
+from api import state_store
 app.include_router(mappls_router)
 
 if __name__ == "__main__":

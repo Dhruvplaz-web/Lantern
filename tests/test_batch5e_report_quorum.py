@@ -19,7 +19,7 @@ class TestBatch5EReportQuorum(unittest.TestCase):
         self.had_db = os.path.exists(LOCAL_DB_PATH)
         if self.had_db:
             shutil.move(LOCAL_DB_PATH, self.bak)  # start from an empty DB
-        main._REPORT_IP_HITS.clear()
+        main.state_store.reset_for_tests(bucket_prefix="reports_ip")
         main._REPORTER_SALT = None
         self.clients = []
 
@@ -61,7 +61,7 @@ class TestBatch5EReportQuorum(unittest.TestCase):
         self.assertEqual(statuses, [(1, False), (2, False), (3, True)])
 
         # Quorum is computed from the database, not process memory: simulate a restart.
-        main._REPORT_IP_HITS.clear()
+        main.state_store.reset_for_tests(bucket_prefix="reports_ip")
         main._REPORTER_SALT = None
         listing = self.client("10.0.0.9").get("/api/reports?lat=28.6315&lon=77.2167&radius_meters=2000").json()
         self.assertEqual(listing["count"], 3)

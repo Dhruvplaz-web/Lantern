@@ -44,7 +44,7 @@ class TestBatch5BRateLimitAfterCache(unittest.TestCase):
                             r = await c.get(url)
                             self.assertEqual(r.status_code, 200, r.text)
                         self.assertEqual(calls, 1)
-                        self.assertEqual(sum(len(v) for v in mappls._ip_hits.values()), 1)
+                        self.assertEqual(mappls.ip_hits_recorded(), 1)
         self._run(go())
 
     def test_distinct_uncached_requests_are_still_rate_limited(self):
@@ -69,7 +69,7 @@ class TestBatch5BRateLimitAfterCache(unittest.TestCase):
                 for _ in range(mappls.PER_IP_MAX_REQUESTS + 5):
                     r = await c.get("/api/mappls/route?locations=not-a-location&profile=driving")
                     self.assertIn(r.status_code, (400, 422))
-                self.assertEqual(sum(len(v) for v in mappls._ip_hits.values()), 0)
+                self.assertEqual(mappls.ip_hits_recorded(), 0)
         self._run(go())
 
 

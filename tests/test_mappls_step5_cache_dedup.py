@@ -97,7 +97,7 @@ class TestMapplsStep5CacheAndDedup(unittest.TestCase):
                         self.assertEqual(upstream_calls, 1)
 
                         # Quota counter must reflect only 1 upstream call, NOT 11
-                        self.assertEqual(mappls._quota_used, 1)
+                        self.assertEqual(mappls.quota_used(), 1)
 
         asyncio.run(_run())
 

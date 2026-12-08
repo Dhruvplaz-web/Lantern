@@ -1,0 +1,166 @@
+"""
+Shared server state in SQLite: daily quota counters and sliding-window rate limits.
+
+Previously these lived in process memory, so a restart reset the Mappls quota (risking a
+paid overrun) and each worker of a multi-worker deployment had its own limits. SQLite
+transactions (BEGIN IMMEDIATE) make check-and-increment atomic across workers on one host.
+
+Client IPs are never stored: rate-limit rows hold an HMAC of the IP keyed with a persisted
+random secret (app_meta.state_ip_salt, or STATE_IP_SALT env).
+"""
+import datetime
+import hashlib
+import hmac
+import os
+import sqlite3
+import time
+from typing import Optional
+
+from api.database import LOCAL_DB_PATH, get_or_create_meta_secret, init_database
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS daily_counters (
+    name TEXT NOT NULL,
+    day TEXT NOT NULL,
+    value INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (name, day)
+);
+CREATE TABLE IF NOT EXISTS rate_hits (
+    bucket TEXT NOT NULL,
+    client TEXT NOT NULL,
+    ts REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rate_hits_lookup ON rate_hits (bucket, client, ts);
+"""
+
+_salt: Optional[str] = None
+_schema_ready_for: Optional[str] = None
+
+
+def _db_path() -> str:
+    return LOCAL_DB_PATH
+
+
+def _connect() -> sqlite3.Connection:
+    global _schema_ready_for
+    path = _db_path()
+    if _schema_ready_for != path or not os.path.exists(path):
+        init_database()
+        conn = sqlite3.connect(path, timeout=10, isolation_level=None)
+        conn.executescript(_SCHEMA)
+        conn.close()
+        _schema_ready_for = path
+    conn = sqlite3.connect(path, timeout=10, isolation_level=None)
+    return conn
+
+
+def _today() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+
+
+def client_key(ip: str) -> str:
+    global _salt
+    if _salt is None:
+        _salt = os.getenv("STATE_IP_SALT") or get_or_create_meta_secret("state_ip_salt")
+    return hmac.new(_salt.encode(), (ip or "unknown").encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def rate_limit_hit(bucket: str, ip: str, window_sec: float, max_hits: int) -> bool:
+    """
+    Records a hit for (bucket, ip) and returns True if allowed, False if the limit is exceeded
+    (a refused hit is not recorded). Atomic across processes sharing the database file.
+    """
+    now = time.time()
+    key = client_key(ip)
+    conn = _connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("DELETE FROM rate_hits WHERE bucket = ? AND ts < ?", (bucket, now - window_sec))
+        (count,) = conn.execute(
+            "SELECT COUNT(*) FROM rate_hits WHERE bucket = ? AND client = ? AND ts >= ?",
+            (bucket, key, now - window_sec),
+        ).fetchone()
+        if count >= max_hits:
+            conn.execute("COMMIT")
+            return False
+        conn.execute("INSERT INTO rate_hits (bucket, client, ts) VALUES (?, ?, ?)", (bucket, key, now))
+        conn.execute("COMMIT")
+        return True
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    finally:
+        conn.close()
+
+
+def rate_hits_count(bucket: str) -> int:
+    conn = _connect()
+    try:
+        (count,) = conn.execute("SELECT COUNT(*) FROM rate_hits WHERE bucket = ?", (bucket,)).fetchone()
+        return int(count)
+    finally:
+        conn.close()
+
+
+def consume_daily(name: str, cutoff: int) -> Optional[int]:
+    """
+    Atomically increments today's counter if it is below cutoff. Returns the new value, or None
+    if the cutoff was already reached (counter unchanged). Counters roll over at UTC midnight.
+    """
+    day = _today()
+    conn = _connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT value FROM daily_counters WHERE name = ? AND day = ?", (name, day)).fetchone()
+        current = int(row[0]) if row else 0
+        if current >= cutoff:
+            conn.execute("COMMIT")
+            return None
+        conn.execute(
+            "INSERT INTO daily_counters (name, day, value) VALUES (?, ?, 1) "
+            "ON CONFLICT(name, day) DO UPDATE SET value = value + 1",
+            (name, day),
+        )
+        conn.execute("DELETE FROM daily_counters WHERE name = ? AND day < ?", (name, day))
+        conn.execute("COMMIT")
+        return current + 1
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    finally:
+        conn.close()
+
+
+def get_daily(name: str) -> int:
+    conn = _connect()
+    try:
+        row = conn.execute("SELECT value FROM daily_counters WHERE name = ? AND day = ?", (name, _today())).fetchone()
+        return int(row[0]) if row else 0
+    finally:
+        conn.close()
+
+
+def set_daily_for_tests(name: str, value: int) -> None:
+    conn = _connect()
+    try:
+        conn.execute(
+            "INSERT INTO daily_counters (name, day, value) VALUES (?, ?, ?) "
+            "ON CONFLICT(name, day) DO UPDATE SET value = excluded.value",
+            (name, _today(), int(value)),
+        )
+    finally:
+        conn.close()
+
+
+def reset_for_tests(bucket_prefix: str = "", counter: str = "") -> None:
+    global _salt, _schema_ready_for
+    conn = _connect()
+    try:
+        if bucket_prefix:
+            conn.execute("DELETE FROM rate_hits WHERE bucket LIKE ?", (bucket_prefix + "%",))
+        if counter:
+            conn.execute("DELETE FROM daily_counters WHERE name = ?", (counter,))
+    finally:
+        conn.close()
+    _salt = None
+    _schema_ready_for = None

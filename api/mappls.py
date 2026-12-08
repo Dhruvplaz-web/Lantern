@@ -20,6 +20,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Literal, Optional, Tupl
 
 import httpx
 from fastapi import APIRouter, HTTPException, Query, Request
+from api import state_store
 
 # Load root .env once on import using setdefault so explicit process env / test patches win
 _ENV_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".env"))
@@ -63,10 +64,11 @@ CATEGORY_KEYWORDS = {
 
 _ELOC_RE = re.compile(r"^[A-Za-z0-9]{6}$")
 
-# Runtime in-memory state (strictly RAM-only, never persisted to disk; ToS-safe)
-_ip_hits: Dict[str, List[float]] = {}
-_quota_day: str = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
-_quota_used: int = 0
+# Mappls CONTENT (routes, POIs, tokens) stays RAM-only and short-lived (ToS-safe).
+# Quota and rate-limit COUNTERS live in SQLite (api/state_store.py) so they survive restarts
+# and are shared by all workers; they contain no Mappls data and no raw IPs.
+_QUOTA_COUNTER = "mappls_daily_requests"
+_RATE_BUCKET = "mappls_ip"
 _oauth_token: Optional[str] = None
 _oauth_expires_at: float = 0.0
 _status_cache: Optional[Dict[str, Any]] = None
@@ -75,10 +77,8 @@ _inflight_tasks: Dict[str, asyncio.Task] = {}
 
 
 def reset_state_for_tests() -> None:
-    global _quota_used, _oauth_token, _oauth_expires_at, _status_cache, _quota_day
-    _ip_hits.clear()
-    _quota_day = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
-    _quota_used = 0
+    global _oauth_token, _oauth_expires_at, _status_cache
+    state_store.reset_for_tests(bucket_prefix=_RATE_BUCKET, counter=_QUOTA_COUNTER)
     _oauth_token = None
     _oauth_expires_at = 0.0
     _status_cache = None
@@ -142,9 +142,15 @@ async def _cached_or_dedup(
 
 
 def _set_quota_used_for_tests(count: int) -> None:
-    global _quota_used, _quota_day
-    _quota_day = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
-    _quota_used = count
+    state_store.set_daily_for_tests(_QUOTA_COUNTER, count)
+
+
+def quota_used() -> int:
+    return state_store.get_daily(_QUOTA_COUNTER)
+
+
+def ip_hits_recorded() -> int:
+    return state_store.rate_hits_count(_RATE_BUCKET)
 
 
 def _daily_quota_limit() -> int:
@@ -159,37 +165,22 @@ def _daily_quota_cutoff() -> int:
     return max(1, int(math.floor(_daily_quota_limit() * 0.80)))
 
 
-def _roll_quota_day() -> None:
-    global _quota_day, _quota_used
-    today = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
-    if today != _quota_day:
-        _quota_day = today
-        _quota_used = 0
-
-
 def _check_per_ip_rate_limit(request: Request) -> None:
-    now = time.time()
     ip = request.client.host if request.client else "unknown"
-    hits = [t for t in _ip_hits.get(ip, []) if now - t < PER_IP_WINDOW_SEC]
-    if len(hits) >= PER_IP_MAX_REQUESTS:
+    if not state_store.rate_limit_hit(_RATE_BUCKET, ip, PER_IP_WINDOW_SEC, PER_IP_MAX_REQUESTS):
         raise HTTPException(
             status_code=429,
             detail="MAPPLS_CLIENT_RATE_LIMITED: Too many requests from this IP. Please retry shortly.",
         )
-    hits.append(now)
-    _ip_hits[ip] = hits
 
 
 def _consume_daily_quota() -> None:
-    global _quota_used
-    _roll_quota_day()
     cutoff = _daily_quota_cutoff()
-    if _quota_used >= cutoff:
+    if state_store.consume_daily(_QUOTA_COUNTER, cutoff) is None:
         raise HTTPException(
             status_code=429,
-            detail=f"MAPPLS_DAILY_QUOTA_CUTOFF: Daily safety cap reached ({_quota_used}/{_daily_quota_limit()}, 80% cutoff={cutoff}). Using OSRM fallback.",
+            detail=f"MAPPLS_DAILY_QUOTA_CUTOFF: Daily safety cap reached ({quota_used()}/{_daily_quota_limit()}, 80% cutoff={cutoff}). Using OSRM fallback.",
         )
-    _quota_used += 1
 
 
 def _get_credentials_mode() -> Tuple[Optional[str], Optional[str], Optional[str]]:
@@ -376,14 +367,14 @@ async def mappls_status() -> Dict[str, Any]:
     """
     global _status_cache
     now = time.time()
-    _roll_quota_day()
     limit = _daily_quota_limit()
+    used_now = quota_used()
     cutoff = _daily_quota_cutoff()
 
     if _status_cache and (now - _status_cache["checked_at"]) < STATUS_CACHE_TTL_SEC:
         return {
             **_status_cache,
-            "quota_used_estimate": _quota_used,
+            "quota_used_estimate": used_now,
             "quota_daily_limit": limit,
             "quota_cutoff": cutoff,
             "cache_entries": len(_ram_cache),
@@ -394,7 +385,7 @@ async def mappls_status() -> Dict[str, Any]:
         res = {
             "available": False,
             "reason": "MAPPLS_CREDENTIALS_MISSING",
-            "quota_used_estimate": _quota_used,
+            "quota_used_estimate": used_now,
             "quota_daily_limit": limit,
             "quota_cutoff": cutoff,
             "checked_at": now,
@@ -402,11 +393,11 @@ async def mappls_status() -> Dict[str, Any]:
         _status_cache = res
         return res
 
-    if _quota_used >= cutoff:
+    if used_now >= cutoff:
         res = {
             "available": False,
             "reason": "MAPPLS_DAILY_QUOTA_CUTOFF",
-            "quota_used_estimate": _quota_used,
+            "quota_used_estimate": used_now,
             "quota_daily_limit": limit,
             "quota_cutoff": cutoff,
             "checked_at": now,
@@ -420,7 +411,7 @@ async def mappls_status() -> Dict[str, Any]:
         res = {
             "available": ok,
             "reason": "ok" if ok else "MAPPLS_EMPTY_STATUS_RESPONSE",
-            "quota_used_estimate": _quota_used,
+            "quota_used_estimate": used_now,
             "quota_daily_limit": limit,
             "quota_cutoff": cutoff,
             "checked_at": time.time(),
@@ -429,7 +420,7 @@ async def mappls_status() -> Dict[str, Any]:
         res = {
             "available": False,
             "reason": str(exc.detail),
-            "quota_used_estimate": _quota_used,
+            "quota_used_estimate": used_now,
             "quota_daily_limit": limit,
             "quota_cutoff": cutoff,
             "checked_at": time.time(),
