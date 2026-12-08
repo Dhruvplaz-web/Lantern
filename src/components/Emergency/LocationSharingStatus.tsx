@@ -83,8 +83,8 @@ export const LocationSharingStatus: React.FC<Props> = ({ onViewOnMap }) => {
             <span style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: '#34d399', display: 'inline-block' }} />
             <span style={{ position: 'absolute', width: '20px', height: '20px', borderRadius: '50%', backgroundColor: 'rgba(52, 211, 153, 0.4)', animation: 'pulse 1.5s infinite' }} />
           </div>
-          <span style={{ fontSize: '12px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em', color: '#d1fae5' }}>
-            Live Location Sharing Active
+          <span style={{ fontSize: '12px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em', color: '#fde68a' }}>
+            One-Time Map Link (not live)
           </span>
         </div>
 
@@ -117,13 +117,13 @@ export const LocationSharingStatus: React.FC<Props> = ({ onViewOnMap }) => {
       </div>
 
       {/* Telemetry Stats: Accuracy & Timestamp */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '11px', color: '#a7f3d0', marginBottom: '10px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '11px', color: '#a7f3d0', marginBottom: '10px', flexWrap: 'wrap' }}>
         <span>
-          Accuracy: <strong>{session.accuracyMeters !== null ? `±${session.accuracyMeters} m` : 'Detecting...'}</strong>
+          Accuracy: <strong>{session.accuracyMeters !== null ? `±${session.accuracyMeters} m` : 'Unavailable'}</strong>
         </span>
         <span>•</span>
         <span>
-          Updated: <strong>{secondsAgo === 0 ? 'Just now' : `${secondsAgo}s ago`}</strong>
+          Fixed at: <strong>{session.lastUpdatedAt ? new Date(session.lastUpdatedAt).toLocaleTimeString() : 'Unknown'}</strong> ({secondsAgo}s ago · not live)
         </span>
       </div>
 
@@ -193,10 +193,10 @@ export const LocationSharingStatus: React.FC<Props> = ({ onViewOnMap }) => {
             gap: '5px',
             cursor: 'pointer'
           }}
-          title="Copy demo session URL"
+          title="Copy one-time map link (not live)"
         >
           {isCopied ? <Check size={13} /> : <Copy size={13} />}
-          <span>{isCopied ? 'Link Copied!' : 'Copy Link'}</span>
+          <span>{isCopied ? 'Map Link Copied!' : 'Copy One-Time Map Link'}</span>
         </button>
       </div>
     </div>

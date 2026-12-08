@@ -31,8 +31,8 @@ export const LocationShareModal: React.FC<Props> = ({
   const { user } = useAuth();
   const guardians = user?.trustedGuardians || [];
 
-  const defaultContactName = guardians.length > 0 ? guardians[0].name : 'Mom';
-  const defaultContactPhone = guardians.length > 0 ? guardians[0].phone : '+91 98220 12345';
+  const defaultContactName = guardians.length > 0 ? guardians[0].name : 'Selected Contact';
+  const defaultContactPhone = guardians.length > 0 ? guardians[0].phone : '';
 
   const [selectedContact, setSelectedContact] = useState<{ name: string; phone: string }>({
     name: defaultContactName,
@@ -111,10 +111,10 @@ export const LocationShareModal: React.FC<Props> = ({
             </div>
             <div>
               <h2 style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text-primary)' }}>
-                Share Live Location?
+                Share One-Time Location?
               </h2>
               <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                Consent-based trip sharing
+                Live tracking is not available yet
               </div>
             </div>
           </div>
@@ -146,11 +146,11 @@ export const LocationShareModal: React.FC<Props> = ({
           lineHeight: '1.5'
         }}>
           <p style={{ marginBottom: '8px' }}>
-            Your real-time GPS location will be securely shared with your selected trusted contact for the duration of this trip.
+            Live tracking is not available yet. This creates a one-time map link from a fresh GPS fix (not live) that you can copy and send manually.
           </p>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--safe-emerald)', fontWeight: 600, fontSize: '11px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--accent-amber)', fontWeight: 600, fontSize: '11px' }}>
             <ShieldCheck size={14} />
-            <span>Opt-in only · You can tap "Stop Sharing" at any second</span>
+            <span>One-time snapshot only (not live) · Fresh GPS fix</span>
           </div>
         </div>
 
@@ -206,10 +206,10 @@ export const LocationShareModal: React.FC<Props> = ({
             >
               <div>
                 <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)' }}>
-                  Mom (Trusted Contact)
+                  No saved guardians yet
                 </div>
                 <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                  +91 98220 12345
+                  You can still generate a one-time map link to copy manually.
                 </div>
               </div>
               <CheckCircle size={18} color="var(--haven-blue)" />
@@ -287,7 +287,7 @@ export const LocationShareModal: React.FC<Props> = ({
             ) : (
               <>
                 <MapPin size={16} />
-                <span>Share Location</span>
+                <span>Create One-Time Map Link (not live)</span>
               </>
             )}
           </button>
