@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { CitizenReport } from '../../types/routing';
 import { ReportSubmitOutcome } from '../../services/reportService';
+import { AiPhotoCheck } from './AiPhotoCheck';
 import { aiRiskService, AIRiskAssessment } from '../../services/aiRiskService';
 import { aiHubService, GeminiHazardResult } from '../../services/aiHubService';
 
@@ -817,6 +818,9 @@ export const ReportHazardModal: React.FC<Props> = ({
                   </div>
                 </div>
               )}
+              {photoPreview && (
+                <AiPhotoCheck photo={photoPreview} category={category} description={description} />
+              )}
             </div>
 
             {/* AI Urgency & Risk Assessment Card */}
@@ -904,7 +908,7 @@ export const ReportHazardModal: React.FC<Props> = ({
                     alignItems: 'center',
                     gap: '4px'
                   }}>
-                    <span>📷 Vision Audit:</span>
+                    <span>📷 Photo:</span>
                     <strong>{geminiResult.photoAssessment}</strong>
                   </div>
                 )}
