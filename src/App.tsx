@@ -8,7 +8,7 @@ import { SafetySlider } from './components/Sidebar/SafetySlider';
 import { SegmentInspector } from './components/Sidebar/SegmentInspector';
 import { LocationSearchBox } from './components/Sidebar/LocationSearchBox';
 import { QuickSafeHavenButton } from './components/Sidebar/QuickSafeHavenButton';
-import { SafeSheltersModal, FilterCategory } from './components/Sidebar/SafeSheltersModal';
+import type { FilterCategory } from './components/Sidebar/SafeSheltersModal';
 import { NearestPoliceCard } from './components/Sidebar/NearestPoliceCard';
 import { ExplainabilityRadar } from './components/Sidebar/ExplainabilityRadar';
 import { TreeShapWaterfall } from './components/Sidebar/TreeShapWaterfall';
@@ -49,6 +49,14 @@ import { getKnownSafeHavensSync, fetchLiveSafeHavens } from './services/liveShel
 import { fetchMapplsStatus, MapplsStatusResponse } from './services/mapplsRoutingService';
 
 // High-Performance Lazy Loading of Heavy Role & Secondary Cockpits
+// Loaded after the first screen appears (not needed to plan a route).
+const SafeSheltersModal = React.lazy(() => import('./components/Sidebar/SafeSheltersModal').then(m => ({ default: m.SafeSheltersModal })));
+const AuthModal = React.lazy(() => import('./components/Auth/AuthModal').then(m => ({ default: m.AuthModal })));
+const TrustedGuardianModal = React.lazy(() => import('./components/Guardian/TrustedGuardianModal').then(m => ({ default: m.TrustedGuardianModal })));
+const FakeCallModal = React.lazy(() => import('./components/Emergency/FakeCallModal').then(m => ({ default: m.FakeCallModal })));
+const LocationShareModal = React.lazy(() => import('./components/Emergency/LocationShareModal').then(m => ({ default: m.LocationShareModal })));
+const TripFeedbackModal = React.lazy(() => import('./components/Commuter/TripFeedbackModal').then(m => ({ default: m.TripFeedbackModal })));
+const SafetyCheckModal = React.lazy(() => import('./components/Simulation/SafetyCheckModal').then(m => ({ default: m.SafetyCheckModal })));
 const CivicAdminConsole = React.lazy(() => import('./components/Admin/CivicAdminConsole').then(m => ({ default: m.CivicAdminConsole })));
 const EnterpriseCockpit = React.lazy(() => import('./components/Enterprise/EnterpriseCockpit').then(m => ({ default: m.EnterpriseCockpit })));
 const VolunteerCockpit = React.lazy(() => import('./components/Volunteer/VolunteerCockpit').then(m => ({ default: m.VolunteerCockpit })));
@@ -70,21 +78,15 @@ const AboutUsModal = React.lazy(() => import('./components/Pages/AboutUsModal').
 const ContactUsModal = React.lazy(() => import('./components/Pages/ContactUsModal').then(m => ({ default: m.ContactUsModal })));
 import { NotFoundView } from './components/Pages/NotFoundView';
 import { Footer } from './components/Common/Footer';
-import { AuthModal } from './components/Auth/AuthModal';
-import { TrustedGuardianModal } from './components/Guardian/TrustedGuardianModal';
 import { EmergencySosModal } from './components/Emergency/EmergencySosModal';
 import { FloatingSosButton } from './components/Emergency/FloatingSosButton';
 import { EmergencyAssistCard } from './components/Emergency/EmergencyAssistCard';
-import { FakeCallModal } from './components/Emergency/FakeCallModal';
-import { LocationShareModal } from './components/Emergency/LocationShareModal';
 import { SafeArrivalBar } from './components/Emergency/SafeArrivalBar';
 import { OfflineBanner } from './components/Common/OfflineBanner';
 import { FEATURES } from './config/features';
 import { safetyText, setSafetyLanguage } from './i18n/safetyText';
-import { TripFeedbackModal } from './components/Commuter/TripFeedbackModal';
 import { StreetViewData } from './components/Map/StreetViewModal';
 import { getStreetViewDataForSegment } from './data/streetViewData';
-import { SafetyCheckModal } from './components/Simulation/SafetyCheckModal';
 
 const ReportHazardModal = React.lazy(() => import('./components/Community/ReportHazardModal').then(m => ({ default: m.ReportHazardModal })));
 const CabRideShieldModal = React.lazy(() => import('./components/Commuter/CabRideShieldModal').then(m => ({ default: m.CabRideShieldModal })));
@@ -1745,12 +1747,17 @@ export const App: React.FC = () => {
       )}
 
       {/* Industry-Grade Firebase Commuter Auth Modal */}
+      <Suspense fallback={null}>
       <AuthModal />
+      </Suspense>
 
       {/* Trusted Guardians Circle Management Modal */}
+      <Suspense fallback={null}>
       <TrustedGuardianModal />
+      </Suspense>
 
       {/* 24/7 Verified Safe Shelters & Emergency Refuges Modal */}
+      <Suspense fallback={null}>
       <SafeSheltersModal
         isOpen={isSheltersModalOpen}
         onClose={() => setIsSheltersModalOpen(false)}
@@ -1759,6 +1766,7 @@ export const App: React.FC = () => {
         onLockSafeHaven={handleLockSafeHaven}
         initialCategory={sheltersInitialCategory}
       />
+      </Suspense>
 
       {/* Emergency 112 SOS Cockpit Modal */}
       <EmergencySosModal
@@ -1786,6 +1794,7 @@ export const App: React.FC = () => {
       </Suspense>
 
       {/* 2-Tier Commuter End-of-Trip Feedback Modal */}
+      <Suspense fallback={null}>
       <TripFeedbackModal
         isOpen={isFeedbackOpen}
         onClose={() => setIsFeedbackOpen(false)}
@@ -1798,6 +1807,7 @@ export const App: React.FC = () => {
         engine={routes ? activeRoute.engineSource : undefined}
         tripTime={departureTime ?? undefined}
       />
+      </Suspense>
 
       {/* Ground-Level Street Audit 360° Modal */}
       <Suspense fallback={null}>
@@ -1809,17 +1819,21 @@ export const App: React.FC = () => {
       </Suspense>
 
       {/* Simulated Incoming Decoy Fake Call Screen */}
+      <Suspense fallback={null}>
       <FakeCallModal
         isOpen={isFakeCallOpen}
         onClose={() => setIsFakeCallOpen(false)}
       />
+      </Suspense>
 
       {/* Consent-Based Live GPS Location Sharing Modal */}
+      <Suspense fallback={null}>
       <LocationShareModal
         isOpen={isShareLocationModalOpen}
         onClose={() => setIsShareLocationModalOpen(false)}
         suggestedReachByMinutes={destination && routes ? Math.min(480, Math.max(5, Math.ceil((activeRoute.durationMinutes + 10) / 5) * 5)) : undefined}
       />
+      </Suspense>
 
       {!isTrackingMode && <SafeArrivalBar onSos={() => setIsSosOpen(true)} onArrived={() => setTimeout(() => setIsFeedbackOpen(true), 1500)} />}
 
@@ -1834,6 +1848,7 @@ export const App: React.FC = () => {
 
       {/* Active Corridor Safety Check-in Anomaly Modal */}
       {anomalyState.isOpen && (
+        <Suspense fallback={null}>
         <SafetyCheckModal
           anomalyState={anomalyState}
           telemetry={telemetry}
@@ -1845,6 +1860,7 @@ export const App: React.FC = () => {
             setIsSosOpen(true);
           }}
         />
+        </Suspense>
       )}
 
       {/* Floating 1-Tap Emergency SOS Trigger Button for Commuters */}

@@ -13,9 +13,10 @@
  * When no map covers a trip, callers fall back to the online routing services.
  */
 import type { DynamicEvent, RouteCollection, TravelProfile } from '../../types/routing';
-import { decodeCityGraph, CityGraph } from './format';
-import { mergeGraphs } from './merge';
-import { planCityRoutes, CityRouteError } from './planner';
+import { decodeCityGraph } from './format';
+import { CityRouteError } from './errors';
+import type { GraphStore } from './graphStore';
+export { GraphStore } from './graphStore';
 
 type BBox = [number, number, number, number]; // minLon, minLat, maxLon, maxLat
 
@@ -274,45 +275,14 @@ async function fileBuffer(f: MapFile): Promise<ArrayBuffer> {
 
 // --------------------------------------------------------------------------- planning (shared by thread and main)
 
-export class GraphStore {
-  private graphs = new Map<string, CityGraph>();
-  private merged: { key: string; graph: CityGraph } | null = null;
-
-  has(key: string) {
-    return this.graphs.has(key);
-  }
-
-  add(key: string, buffer: ArrayBuffer) {
-    this.graphs.set(key, decodeCityGraph(buffer));
-    // Keep memory bounded on phones: at most 16 decoded files.
-    if (this.graphs.size > 16) {
-      const first = this.graphs.keys().next().value as string;
-      this.graphs.delete(first);
-    }
-  }
-
-  graphFor(keys: string[]): CityGraph {
-    const sorted = [...keys].sort();
-    const mk = sorted.join('|');
-    if (this.merged?.key === mk) return this.merged.graph;
-    const parts = sorted.map(k => {
-      const g = this.graphs.get(k);
-      if (!g) throw new Error(`Map file ${k} is not loaded.`);
-      return g;
-    });
-    const graph = mergeGraphs(parts);
-    this.merged = { key: mk, graph };
-    return graph;
-  }
-}
-
 // --------------------------------------------------------------------------- background thread
 
 let worker: Worker | null | undefined;
 let nextId = 1;
 const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
 const workerHas = new Set<string>();
-let localStore = new GraphStore();
+// Main-thread fallback (no background thread): loaded only when needed.
+let localStore: GraphStore | null = null;
 
 function getWorker(): Worker | null {
   if (worker !== undefined) return worker;
@@ -387,6 +357,7 @@ export async function planOnCityGraph(
       const res = await ask(w, { type: 'plan', ...options });
       return { routes: res.routes as RouteCollection, selection };
     }
+    if (!localStore) localStore = new (await import('./graphStore')).GraphStore();
     for (const f of selection.files) {
       if (!localStore.has(f.key)) localStore.add(f.key, await fileBuffer(f));
     }
@@ -394,6 +365,7 @@ export async function planOnCityGraph(
     if (err instanceof CityRouteError) throw err;
     return null; // files unavailable: use online routing
   }
+  const { planCityRoutes } = await import('./planner');
   const g = localStore.graphFor(keys);
   return { routes: planCityRoutes(g, origin, dest, profile, { departure, events: plainEvents, language }), selection };
 }
@@ -401,7 +373,7 @@ export async function planOnCityGraph(
 /** For tests. */
 export function resetCityGraphServiceForTests() {
   indexPromise = null;
-  localStore = new GraphStore();
+  localStore = null;
   pending.clear();
   workerHas.clear();
   worker?.terminate?.();

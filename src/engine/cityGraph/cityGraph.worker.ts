@@ -6,7 +6,7 @@
  *   { type: 'plan', keys, origin, dest, profile, departure, events } -> { type: 'result', routes }
  *   failures                                                       -> { type: 'error', message, code? }
  */
-import { GraphStore } from './cityGraphService';
+import { GraphStore } from './graphStore';
 import { planCityRoutes, CityRouteError } from './planner';
 
 const store = new GraphStore();

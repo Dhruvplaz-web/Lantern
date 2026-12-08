@@ -23,11 +23,8 @@ let T: PlannerText = plannerText('en');
 const SAFEST_BETAS = [3, 2, 1.2, 0.7, 0.4];
 const BALANCED_BETAS = [1.0, 0.6, 0.35, 0.2];
 
-export class CityRouteError extends Error {
-  constructor(message: string, readonly code: 'no_road_near_start' | 'no_road_near_end' | 'no_path') {
-    super(message);
-  }
-}
+import { CityRouteError } from './errors';
+export { CityRouteError };
 
 interface Variant {
   path: GraphPath;
