@@ -320,7 +320,7 @@ export const EnterpriseCockpit: React.FC = () => {
             shiftWindow: cols[3] || '20:00 - 04:30 IST',
             cabNumber: cols[4] || 'MH 12 XX 0000',
             driverName: cols[5] || 'Assigned Driver',
-            driverPhone: cols[6] || '+91 98000 00000',
+            driverPhone: cols[6] || '',
             vendorName: cols[7] || 'Corporate Transport Fleet',
             pickupAddress: cols[8] || 'Corporate Tech Park Campus',
             dropAddress: cols[9] || 'Registered Residence',

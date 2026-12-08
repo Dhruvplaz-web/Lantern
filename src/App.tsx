@@ -24,6 +24,8 @@ import { createDynamicEventFromReport } from './services/hazardService';
 import { getOverpassStatus, subscribeOverpassStatus } from './services/overpassClient';
 import { submitCitizenReport, fetchNearbyReports, ReportSubmitOutcome } from './services/reportService';
 import { locationShareService } from './services/locationShareService';
+import { WorkspaceSwitcher } from './components/Org/WorkspaceSwitcher';
+import { InviteAcceptBanner } from './components/Org/InviteAcceptBanner';
 import { realtimeTelemetry, LiveTelemetryPacket } from './services/realtimeTelemetryBridge';
 import { PUNE_LANDMARKS, PAN_INDIA_LANDMARKS, PuneLocation, getUserCurrentLocation, reverseGeocode, watchUserLiveLocation } from './services/geocodingService';
 import { readCachedGps, computeDwellSeconds } from './services/gpsCache';
@@ -46,7 +48,7 @@ import { getKnownSafeHavensSync, fetchLiveSafeHavens } from './services/liveShel
 import { fetchMapplsStatus, MapplsStatusResponse } from './services/mapplsRoutingService';
 
 // High-Performance Lazy Loading of Heavy Role & Secondary Cockpits
-const CivicAdminDashboard = React.lazy(() => import('./components/Admin/CivicAdminDashboard').then(m => ({ default: m.CivicAdminDashboard })));
+const CivicAdminConsole = React.lazy(() => import('./components/Admin/CivicAdminConsole').then(m => ({ default: m.CivicAdminConsole })));
 const EnterpriseCockpit = React.lazy(() => import('./components/Enterprise/EnterpriseCockpit').then(m => ({ default: m.EnterpriseCockpit })));
 const VolunteerCockpit = React.lazy(() => import('./components/Volunteer/VolunteerCockpit').then(m => ({ default: m.VolunteerCockpit })));
 const ZeroInstallGuardianView = React.lazy(() => import('./components/Guardian/ZeroInstallGuardianView').then(m => ({ default: m.ZeroInstallGuardianView })));
@@ -213,6 +215,22 @@ export const App: React.FC = () => {
   }, []);
 
   const [theme, setTheme] = useState<'dark' | 'light'>(initialParams.theme);
+  // Organisation invite links: /?invite=<token>
+  const [inviteToken, setInviteToken] = useState<string | null>(() => {
+    try {
+      const t = new URLSearchParams(window.location.search).get('invite');
+      return t && /^[A-Za-z0-9_-]{20,200}$/.test(t) ? t : null;
+    } catch {
+      return null;
+    }
+  });
+  const [membershipKey, setMembershipKey] = useState(0);
+  const clearInviteParam = () => {
+    setInviteToken(null);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('invite');
+    window.history.replaceState({}, '', url.toString());
+  };
   const [userRole, setUserRole] = useState<UserRole>(initialParams.role);
   const { user } = useAuth();
 
@@ -1105,6 +1123,17 @@ export const App: React.FC = () => {
         </div>
       )}
 
+      {inviteToken && (
+        <InviteAcceptBanner
+          token={inviteToken}
+          onAccepted={(m) => {
+            setMembershipKey(k => k + 1);
+            setUserRole(m.type === 'municipality' ? 'admin' : m.type === 'employer' ? 'enterprise' : 'volunteer');
+          }}
+          onDismiss={clearInviteParam}
+        />
+      )}
+
       <main className={`workspace-grid ${isSidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
         {/* Left Sidebar Drawer */}
         <aside className="sidebar-panel">
@@ -1123,45 +1152,21 @@ export const App: React.FC = () => {
             </div>
           </div>
 
-          {userRole === 'admin' && (
-            <section className="sidebar-section">
-              <ErrorBoundary fallbackTitle="Admin Dashboard Error">
-                <Suspense fallback={<div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>Loading Civic Dashboard...</div>}>
-                  <CivicAdminDashboard
-                    onHighlightEdge={setSelectedEdgeId}
-                    citizenReports={citizenReports}
-                    onUpdateCitizenReport={(reportId: string, newStatus: CitizenReport['status']) => {
-                      const rep = citizenReports.find(r => r.id === reportId);
-                      setCitizenReports(prev => prev.map(r => r.id === reportId ? { ...r, status: newStatus } : r));
+          <WorkspaceSwitcher userRole={userRole} onChange={setUserRole} refreshKey={`${user?.uid ?? 'anon'}-${membershipKey}`} />
 
-                      if (newStatus === 'investigating') {
-                        setCivicToast({
-                          title: '🚧 Municipal Dispatch Order Initiated',
-                          detail: `PMC Work Order dispatched to ${rep?.landmarkName || 'reported location'}. Repair crew mobilized.`,
-                          points: 4,
-                          timestamp: Date.now()
-                        });
-                        audioGuidance.speakSafetyCue('Municipal repair crew mobilized for citizen report.');
-                      } else if (newStatus === 'resolved') {
-                        setCivicToast({
-                          title: '🎉 Closed-Loop Civic Resolution',
-                          detail: `Municipal electrical team repaired lighting at ${rep?.landmarkName || 'reported dark spot'}. Arterial illumination restored (+10 pts Safety Confidence)!`,
-                          points: 10,
-                          timestamp: Date.now()
-                        });
-                        audioGuidance.speakSafetyCue('Civic resolution complete. Lighting restored along corridor.');
-                        setDynamicEvents(prev => prev.filter(e => !e.title.toLowerCase().includes('blackout')));
-                      }
-                      setTimeout(() => setCivicToast(null), 7000);
-                    }}
-                  />
-                </Suspense>
-              </ErrorBoundary>
-            </section>
+          {userRole === 'admin' && (
+            <ErrorBoundary fallbackTitle="Civic Admin Error">
+              <Suspense fallback={<div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>Loading Civic Admin...</div>}>
+                <CivicAdminConsole />
+              </Suspense>
+            </ErrorBoundary>
           )}
 
           {userRole === 'volunteer' && (
             <section className="sidebar-section">
+              <div role="note" data-testid="demo-data-banner" style={{ margin: '0 0 8px', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--accent-amber)', backgroundColor: 'rgba(245,158,11,0.12)', fontSize: '11px', color: '#fde68a' }}>
+                Demo data: this dashboard shows made-up sample people and trips. It is not connected to real accounts yet.
+              </div>
               <ErrorBoundary fallbackTitle="Volunteer Cockpit Error">
                 <Suspense fallback={<div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>Loading Volunteer Cockpit...</div>}>
                   <VolunteerCockpit />
@@ -1172,6 +1177,9 @@ export const App: React.FC = () => {
 
           {userRole === 'enterprise' && (
             <section className="sidebar-section">
+              <div role="note" data-testid="demo-data-banner" style={{ margin: '0 0 8px', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--accent-amber)', backgroundColor: 'rgba(245,158,11,0.12)', fontSize: '11px', color: '#fde68a' }}>
+                Demo data: this dashboard shows made-up sample people and trips. It is not connected to real accounts yet.
+              </div>
               <ErrorBoundary fallbackTitle="Enterprise Transport Cockpit Error">
                 <Suspense fallback={<div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>Loading Enterprise Cockpit...</div>}>
                   <EnterpriseCockpit />

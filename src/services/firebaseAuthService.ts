@@ -77,15 +77,9 @@ export function purgeUnsafeStoredSession(): CommuterUser | null {
  * Loads cached trusted guardians from local storage
  */
 export function getStoredGuardians(): TrustedGuardian[] {
-  const defaultGuardians: TrustedGuardian[] = [
-    {
-      id: 'g_default_primary',
-      name: 'Family Contact',
-      phone: '+91 98000 00000',
-      relationship: 'Primary Guardian',
-      notifyOnTripStart: true
-    }
-  ];
+  // No placeholder guardian: a made-up number could belong to a real stranger, and the share
+  // dialog offers to send live location to saved guardians.
+  const defaultGuardians: TrustedGuardian[] = [];
 
   try {
     const raw = localStorage.getItem(STORAGE_KEY_GUARDIANS);
@@ -192,51 +186,51 @@ export async function signInAsGuest(): Promise<CommuterUser> {
  */
 export const DEMO_CIVIC_ADMIN_USER: CommuterUser = {
   uid: 'pmc_admin_4029',
-  displayName: 'Er. Rajesh Patil',
-  email: 'admin@pmc.punecorporation.gov.in',
-  phoneNumber: '+91 94220 11200',
+  displayName: 'Demo City Staff',
+  email: 'city-staff@demo.invalid',
+  phoneNumber: null,
   photoURL: null,
   isAnonymous: false,
   role: 'admin',
-  officerId: 'PMC-ENG-4029',
-  department: 'PMC Smart City & Electrical Dept',
+  officerId: 'DEMO-CITY-1',
+  department: 'Demo municipality (fictional)',
   trustedGuardians: [],
   lastLoginAt: Date.now()
 };
 
 export const DEMO_SURAKSHA_SAHAYAK_USER: CommuterUser = {
   uid: 'sahayak_damini_882',
-  displayName: 'Officer Sunita More',
-  email: 'sahayak@damini.punepolice.gov.in',
-  phoneNumber: '+91 98810 55112',
+  displayName: 'Demo Volunteer',
+  email: 'volunteer@demo.invalid',
+  phoneNumber: null,
   photoURL: null,
   isAnonymous: false,
   role: 'volunteer',
-  officerId: 'DAMINI-PN-882',
-  department: 'Pune Police Damini Squad Liaison',
+  officerId: 'DEMO-VOL-1',
+  department: 'Demo NGO (fictional)',
   trustedGuardians: [],
   lastLoginAt: Date.now()
 };
 
 export const DEMO_ENTERPRISE_USER: CommuterUser = {
   uid: 'corp_transport_5110',
-  displayName: 'Vikramaditya Rao',
-  email: 'transport.safety@techmahindra.com',
-  phoneNumber: '+91 98230 44550',
+  displayName: 'Demo Safety Desk',
+  email: 'safety-desk@demo.invalid',
+  phoneNumber: null,
   photoURL: null,
   isAnonymous: false,
   role: 'enterprise',
-  officerId: 'CORP-SEC-5110',
-  department: 'Corporate Fleet Logistics & Shift Safety Desk',
+  officerId: 'DEMO-EMP-1',
+  department: 'Demo employer (fictional)',
   trustedGuardians: [],
   lastLoginAt: Date.now()
 };
 
 export const DEMO_COMMUTER_USER: CommuterUser = {
   uid: 'commuter_dhruv_9665',
-  displayName: 'Dhruv (Verified Commuter)',
-  email: 'dhruv.commuter@gmail.com',
-  phoneNumber: '+91 96651 84535',
+  displayName: 'Demo Commuter',
+  email: 'commuter@demo.invalid',
+  phoneNumber: null,
   photoURL: null,
   isAnonymous: false,
   role: 'commuter',
