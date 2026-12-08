@@ -12,7 +12,7 @@ from datetime import datetime
 
 DATABASE_URL = os.getenv("DATABASE_URL", "")
 IS_POSTGRES = bool(DATABASE_URL and DATABASE_URL.startswith("postgres"))
-LOCAL_DB_PATH = os.path.join(os.path.dirname(__file__), "surakshit_local.db")
+LOCAL_DB_PATH = os.path.join(os.path.dirname(__file__), "lantern_local.db")
 
 def haversine_distance_meters(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     """Computes great-circle distance in meters between two WGS-84 points."""

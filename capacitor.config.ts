@@ -1,8 +1,8 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'in.surakshitpath.app',
-  appName: 'SurakshitPath',
+  appId: 'in.lantern.app',
+  appName: 'Lantern',
   webDir: 'dist',
   bundledWebRuntime: false,
   server: {

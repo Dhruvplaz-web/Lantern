@@ -23,7 +23,7 @@ interface Props {
   onClose: () => void;
 }
 
-export const SurakshitKavachCockpit: React.FC<Props> = ({
+export const LanternHardwareCockpit: React.FC<Props> = ({
   onTriggerSos,
   isOpen,
   onClose
@@ -144,7 +144,7 @@ export const SurakshitKavachCockpit: React.FC<Props> = ({
             </div>
             <div>
               <h2 id="kavach-modal-title" style={{ fontSize: '15px', fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span>Surakshit-Kavach™ Hardware Cockpit</span>
+                <span>Lantern Hardware Cockpit</span>
                 <span className="brand-badge" style={{ fontSize: '9px', backgroundColor: 'rgba(59, 130, 246, 0.2)', color: 'var(--haven-blue)', borderColor: 'var(--haven-blue)' }}>
                   PATENT PENDING
                 </span>

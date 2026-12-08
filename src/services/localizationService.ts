@@ -97,7 +97,7 @@ export interface TranslationDictionary {
 
 const DICTIONARY: Record<AppLanguage, TranslationDictionary> = {
   en: {
-    appName: 'SurakshitPath',
+    appName: 'Lantern',
     appTagline: 'PS-20 · Night Navigation',
     testbedSubtitle: 'Pan-India Cyber-Physical Safety Platform · 28 States & 8 Union Territories',
     roleCommuter: 'Commuter',
@@ -191,7 +191,7 @@ const DICTIONARY: Record<AppLanguage, TranslationDictionary> = {
     rideShieldSafetyNote: 'Safety-focused ride assistance: always share your vehicle plate with a guardian, always start live monitoring, always have access to SOS.'
   },
   mr: {
-    appName: 'सुरक्षितपथ',
+    appName: 'लँटर्न (Lantern)',
     appTagline: 'PS-20 · रात्रीचे सुरक्षित नेव्हिगेशन',
     testbedSubtitle: 'अखिल भारतीय सायबर-भौतिक सुरक्षा प्लॅटफॉर्म · २८ राज्ये व ८ केंद्रशासित प्रदेश',
     roleCommuter: 'प्रवासी',
@@ -285,7 +285,7 @@ const DICTIONARY: Record<AppLanguage, TranslationDictionary> = {
     rideShieldSafetyNote: 'सुरक्षा-केंद्रित राइड सहाय्य: वाहन नोंदणी क्रमांक नेहमी पालकाशी शेअर करा, लाइव्ह निरीक्षण सुरू करा, SOS प्रवेश ठेवा.'
   },
   hi: {
-    appName: 'सुरक्षितपथ',
+    appName: 'लैंटर्न (Lantern)',
     appTagline: 'PS-20 · रात्रि सुरक्षित नेविगेशन',
     testbedSubtitle: 'अखिल भारतीय साइबर-भौतिक सुरक्षा प्लेटफॉर्म · 28 राज्य एवं 8 केंद्र शासित प्रदेश',
     roleCommuter: 'यात्री',

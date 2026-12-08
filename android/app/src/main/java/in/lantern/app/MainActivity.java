@@ -1,4 +1,4 @@
-package in.surakshitpath.app;
+package in.lantern.app;
 
 import com.getcapacitor.BridgeActivity;
 

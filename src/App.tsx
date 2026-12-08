@@ -81,7 +81,7 @@ import { SafetyCheckModal } from './components/Simulation/SafetyCheckModal';
 const ReportHazardModal = React.lazy(() => import('./components/Community/ReportHazardModal').then(m => ({ default: m.ReportHazardModal })));
 const CabRideShieldModal = React.lazy(() => import('./components/Commuter/CabRideShieldModal').then(m => ({ default: m.CabRideShieldModal })));
 const StreetViewModal = React.lazy(() => import('./components/Map/StreetViewModal').then(m => ({ default: m.StreetViewModal })));
-const SurakshitKavachCockpit = React.lazy(() => import('./components/Hardware/SurakshitKavachCockpit').then(m => ({ default: m.SurakshitKavachCockpit })));
+const LanternHardwareCockpit = React.lazy(() => import('./components/Hardware/LanternHardwareCockpit').then(m => ({ default: m.LanternHardwareCockpit })));
 
 export const App: React.FC = () => {
   // Read initial state from URL parameters (URL-First State Architecture with Boundary Validation)
@@ -1689,7 +1689,7 @@ export const App: React.FC = () => {
 
       {/* Surakshit Kavach BLE Safety Charm & Mesh Hardware Modal */}
       <Suspense fallback={null}>
-        <SurakshitKavachCockpit
+        <LanternHardwareCockpit
           isOpen={isKavachModalOpen}
           onClose={() => setIsKavachModalOpen(false)}
           onTriggerSos={() => setIsSosOpen(true)}
