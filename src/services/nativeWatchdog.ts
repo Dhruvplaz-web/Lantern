@@ -1,5 +1,5 @@
 /**
- * SurakshitPath Native Mobile Watchdog & Sensor Bridge
+ * Lantern Native Mobile Watchdog & Sensor Bridge
  * Interfaces with Capacitor 6 Geolocation & Accelerometer APIs with fallback to Web APIs.
  */
 

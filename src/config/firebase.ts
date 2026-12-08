@@ -1,5 +1,5 @@
 /**
- * SurakshitPath Firebase Configuration
+ * Lantern Firebase Configuration
  *
  * Configures Firebase App and Firebase Authentication strictly from environment
  * variables with no hardcoded dummy fallback credentials.

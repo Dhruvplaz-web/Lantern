@@ -431,7 +431,7 @@ export function calculateStatewideRoutes(
 
   const safeRoute: RouteOption = {
     id: 'route_safe',
-    name: 'Route 2 · Surakshit National Highway (Recommended)',
+    name: 'Route 2 · National Highway',
     tagline: 'Maximizes illuminated 6-lane expressways, 24/7 food plazas, and highway police patrol units',
     routeType: 'safe',
     travelProfile: profile,
@@ -757,7 +757,7 @@ export function calculatePuneRoutes(
   const safeEdges = safeResult ? safeResult.edges : [];
   const safeRoute = buildRouteOption(
     'route_safe',
-    'Route 2 · Surakshit High-Visibility (Recommended)',
+    'Route 2 · Main road',
     'Maximizes continuous lighting, 24/7 commercial activity, and police proximity',
     'safe',
     safeEdges,

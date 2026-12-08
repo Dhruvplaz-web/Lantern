@@ -1,5 +1,5 @@
 /**
- * SurakshitPath - Universal Real-Time Cross-Device Telemetry Bridge
+ * Lantern - Universal Real-Time Cross-Device Telemetry Bridge
  * 
  * Provides true cross-device live streaming between Commuters and Guardians:
  * - Primary Layer: Global Cloud Pub/Sub via Server-Sent Events & WebSockets (Zero API key required)

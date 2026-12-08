@@ -1,5 +1,5 @@
 /**
- * SurakshitPath - Consent-Based GPS Location Sharing Service
+ * Lantern - Consent-Based GPS Location Sharing Service
  * 
  * Strictly follows Privacy-by-Design principles:
  * - 100% Opt-In: NEVER starts without explicit user confirmation

@@ -127,7 +127,7 @@ export const CivicAdminDashboard: React.FC<Props> = ({
     const featureCollection = {
       type: 'FeatureCollection',
       metadata: {
-        generator: 'SurakshitPath Municipal SCADA Defect Cockpit (Pan-India ULBs & Municipal Corporations)',
+        generator: 'Lantern Municipal SCADA Defect Cockpit (Pan-India ULBs & Municipal Corporations)',
         exportedAt: new Date().toISOString(),
         totalDarkSpotSegments: PUNE_DARK_SPOTS.length,
         totalRoadProjects: roadProjects.length,

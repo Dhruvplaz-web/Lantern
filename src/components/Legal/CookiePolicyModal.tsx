@@ -112,7 +112,7 @@ export const CookiePolicyModal: React.FC<Props> = ({ isOpen, onClose }) => {
           }}
         >
           <p style={{ margin: 0 }}>
-            SurakshitPath adheres to a strict <strong>Zero Third-Party Advertising Tracker</strong> policy. We do not use marketing trackers, retargeting pixels, or cross-site fingerprinting cookies.
+            Lantern adheres to a strict <strong>Zero Third-Party Advertising Tracker</strong> policy. We do not use marketing trackers, retargeting pixels, or cross-site fingerprinting cookies.
           </p>
 
           <section>

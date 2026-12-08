@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { keyActivate } from '../../utils/a11y';
 import { RouteOption, AppLanguage } from '../../types/routing';
 import { getTranslation } from '../../services/localizationService';
 import { ShieldCheck, Bus, AlertTriangle, Building, Compass, Shield, Store, Sparkles, Car, Clock, Scale } from 'lucide-react';
@@ -430,6 +431,9 @@ export const RouteComparisonCard: React.FC<Props> = ({
                   {/* Dynamic Real-time Safe Shelters Count along this route */}
                   <div
                     className="factor-row"
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={keyActivate(() => { if (onOpenShelters) onOpenShelters(); })}
                     style={{ cursor: 'pointer', transition: 'all 0.15s ease' }}
                     onClick={(e) => {
                       e.stopPropagation();

@@ -1,5 +1,5 @@
 /**
- * SurakshitPath - Hardware Strobe Beacon & Visual Deterrent Service
+ * Lantern - Hardware Strobe Beacon & Visual Deterrent Service
  * 
  * Directly interfaces with the mobile phone camera flash (W3C Torch API)
  * on supported mobile browsers, with instant zero-downtime fallback to

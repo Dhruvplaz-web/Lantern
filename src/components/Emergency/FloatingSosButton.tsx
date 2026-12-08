@@ -1,5 +1,5 @@
 /**
- * SurakshitPath - Floating Persistent Emergency SOS Trigger
+ * Lantern - Floating Persistent Emergency SOS Trigger
  * 
  * Provides an instantaneous, zero-latency emergency access point
  * visible at all times across all commuter views and map pans.

@@ -57,13 +57,13 @@ import {
 } from './services/liveClosureService';
 import { WeatherRiskProfile, WEATHER_PROFILES } from './components/Commuter/NocturnalWeatherCard';
 import { AlertCircle, ArrowRight, ChevronDown, ChevronUp, Sliders, ListFilter, PanelLeftClose, PanelLeftOpen, ShieldCheck, Cpu } from 'lucide-react';
-import { PrivacyPolicyModal } from './components/Legal/PrivacyPolicyModal';
-import { TermsOfServiceModal } from './components/Legal/TermsOfServiceModal';
-import { CookiePolicyModal } from './components/Legal/CookiePolicyModal';
+const PrivacyPolicyModal = React.lazy(() => import('./components/Legal/PrivacyPolicyModal').then(m => ({ default: m.PrivacyPolicyModal })));
+const TermsOfServiceModal = React.lazy(() => import('./components/Legal/TermsOfServiceModal').then(m => ({ default: m.TermsOfServiceModal })));
+const CookiePolicyModal = React.lazy(() => import('./components/Legal/CookiePolicyModal').then(m => ({ default: m.CookiePolicyModal })));
 import { ConsentBanner } from './components/Legal/ConsentBanner';
-import { AccessibilityStatementModal } from './components/Legal/AccessibilityStatementModal';
-import { AboutUsModal } from './components/Pages/AboutUsModal';
-import { ContactUsModal } from './components/Pages/ContactUsModal';
+const AccessibilityStatementModal = React.lazy(() => import('./components/Legal/AccessibilityStatementModal').then(m => ({ default: m.AccessibilityStatementModal })));
+const AboutUsModal = React.lazy(() => import('./components/Pages/AboutUsModal').then(m => ({ default: m.AboutUsModal })));
+const ContactUsModal = React.lazy(() => import('./components/Pages/ContactUsModal').then(m => ({ default: m.ContactUsModal })));
 import { NotFoundView } from './components/Pages/NotFoundView';
 import { Footer } from './components/Common/Footer';
 import { AuthModal } from './components/Auth/AuthModal';
@@ -1678,14 +1678,38 @@ export const App: React.FC = () => {
       />
 
       {/* Legal & Compliance Modals */}
-      <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
-      <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
-      <CookiePolicyModal isOpen={isCookiesOpen} onClose={() => setIsCookiesOpen(false)} />
-      <AccessibilityStatementModal isOpen={isA11yOpen} onClose={() => setIsA11yOpen(false)} />
+      {isPrivacyOpen && (
+        <Suspense fallback={null}>
+        <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
+        </Suspense>
+      )}
+      {isTermsOpen && (
+        <Suspense fallback={null}>
+        <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
+        </Suspense>
+      )}
+      {isCookiesOpen && (
+        <Suspense fallback={null}>
+        <CookiePolicyModal isOpen={isCookiesOpen} onClose={() => setIsCookiesOpen(false)} />
+        </Suspense>
+      )}
+      {isA11yOpen && (
+        <Suspense fallback={null}>
+        <AccessibilityStatementModal isOpen={isA11yOpen} onClose={() => setIsA11yOpen(false)} />
+        </Suspense>
+      )}
 
       {/* Core Pages */}
-      <AboutUsModal isOpen={isAboutOpen} onClose={() => setIsAboutOpen(false)} />
-      <ContactUsModal isOpen={isContactOpen} onClose={() => setIsContactOpen(false)} />
+      {isAboutOpen && (
+        <Suspense fallback={null}>
+        <AboutUsModal isOpen={isAboutOpen} onClose={() => setIsAboutOpen(false)} />
+        </Suspense>
+      )}
+      {isContactOpen && (
+        <Suspense fallback={null}>
+        <ContactUsModal isOpen={isContactOpen} onClose={() => setIsContactOpen(false)} />
+        </Suspense>
+      )}
 
       {/* Industry-Grade Firebase Commuter Auth Modal */}
       <AuthModal />

@@ -1,5 +1,5 @@
 /**
- * SurakshitPath Industry-Grade Authentication Modal
+ * Lantern Industry-Grade Authentication Modal
  * 
  * Multi-Role Civic Authentication & Onboarding:
  * 1. Commuter (Google Sign-In, Indian +91 OTP, 1-Click Verified Demo, Emergency Guest)
@@ -191,7 +191,7 @@ export const AuthModal: React.FC = () => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '12px' }}>
             <img
               src="/logo.png"
-              alt="SurakshitPath Official Logo"
+              alt="Lantern Official Logo"
               style={{
                 width: '42px',
                 height: '42px',

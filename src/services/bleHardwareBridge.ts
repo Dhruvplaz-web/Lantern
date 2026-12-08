@@ -1,5 +1,5 @@
 /**
- * SurakshitPath - Surakshit-Kavach Smart Charm Hardware Bridge
+ * Lantern - Surakshit-Kavach Smart Charm Hardware Bridge
  * Bluetooth Low Energy (BLE) Gatt Client, Rolling Heartbeat Interlock,
  * Ambient Lux Sensor Stream & Hostile Decoupling Trigger
  */

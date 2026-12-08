@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { keyActivate } from '../../utils/a11y';
 import { AppLanguage } from '../../types/routing';
 import { Globe, ChevronDown, Check } from 'lucide-react';
 
@@ -92,6 +93,13 @@ export const LanguageDropdown: React.FC<Props> = ({
             return (
               <div
                 key={lang.id}
+                role="menuitemradio"
+                aria-checked={currentLanguage === lang.id}
+                tabIndex={0}
+                onKeyDown={keyActivate(() => {
+                  onSelectLanguage(lang.id);
+                  setIsOpen(false);
+                })}
                 onClick={() => {
                   onSelectLanguage(lang.id);
                   setIsOpen(false);

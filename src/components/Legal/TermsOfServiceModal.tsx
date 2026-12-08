@@ -78,7 +78,7 @@ export const TermsOfServiceModal: React.FC<Props> = ({ isOpen, onClose }) => {
                 Terms of Service &amp; Navigation Disclaimer
               </h2>
               <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                User Agreement &amp; Civic Platform Guidelines · SurakshitPath
+                User Agreement &amp; Civic Platform Guidelines · Lantern
               </div>
             </div>
           </div>
@@ -119,7 +119,7 @@ export const TermsOfServiceModal: React.FC<Props> = ({ isOpen, onClose }) => {
           >
             <AlertTriangle size={18} color="var(--danger-crimson)" style={{ flexShrink: 0, marginTop: '2px' }} />
             <div style={{ fontSize: '12px' }}>
-              <strong style={{ color: 'var(--text-primary)' }}>Essential Navigation Notice:</strong> SurakshitPath provides advisory safety-score optimization based on available geospatial infrastructure data. Road conditions, temporary street outages, and local activity patterns may change dynamically. Users must always exercise personal judgment and situational awareness.
+              <strong style={{ color: 'var(--text-primary)' }}>Essential Navigation Notice:</strong> Lantern provides advisory safety-score optimization based on available geospatial infrastructure data. Road conditions, temporary street outages, and local activity patterns may change dynamically. Users must always exercise personal judgment and situational awareness.
             </div>
           </div>
 
@@ -128,7 +128,7 @@ export const TermsOfServiceModal: React.FC<Props> = ({ isOpen, onClose }) => {
               <Navigation size={14} color="var(--accent-amber)" /> 1. Nature of the Advisory Service
             </h3>
             <p style={{ margin: 0 }}>
-              SurakshitPath is a public research and civic navigation tool developed under Problem Statement PS-20 (Safe &amp; Smart Communities). The service is designed to:
+              Lantern is a public research and civic navigation tool developed under Problem Statement PS-20 (Safe &amp; Smart Communities). The service is designed to:
             </p>
             <ul style={{ margin: '8px 0 0 18px', padding: 0 }}>
               <li>Offer comparative dual-route insights (Fastest Route vs. High-Visibility Corridor).</li>
@@ -156,7 +156,7 @@ export const TermsOfServiceModal: React.FC<Props> = ({ isOpen, onClose }) => {
               3. Emergency Escalations &amp; Law Enforcement Handoff
             </h3>
             <p style={{ margin: 0 }}>
-              SurakshitPath bridges commuters to official first-response mechanisms (such as the 112 National Emergency Helpline and the Pune Police Damini Squad). SurakshitPath is not a private security contractor or a substitute for statutory police and municipal emergency services.
+              Lantern bridges commuters to official first-response mechanisms (such as the 112 National Emergency Helpline and the Pune Police Damini Squad). Lantern is not a private security contractor or a substitute for statutory police and municipal emergency services.
             </p>
           </section>
 
@@ -165,7 +165,7 @@ export const TermsOfServiceModal: React.FC<Props> = ({ isOpen, onClose }) => {
               4. Limitation of Liability
             </h3>
             <p style={{ margin: 0 }}>
-              To the fullest extent permissible by applicable law, SurakshitPath, its contributors, and municipal partners shall not be held liable for any incidental, consequential, or indirect damages arising out of your use of or inability to use the advisory navigation routes.
+              To the fullest extent permissible by applicable law, Lantern, its contributors, and municipal partners shall not be held liable for any incidental, consequential, or indirect damages arising out of your use of or inability to use the advisory navigation routes.
             </p>
           </section>
 

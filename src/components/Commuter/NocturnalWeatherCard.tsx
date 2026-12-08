@@ -1,5 +1,5 @@
 /**
- * SurakshitPath - Pune Nocturnal Weather & Night Visibility Floating HUD
+ * Lantern - Pune Nocturnal Weather & Night Visibility Floating HUD
  * 
  * Elegant Windows Fluent Acrylic floating weather chip designed for maps:
  * - Ultra-compact resting pill (Temperature, Sky, Visibility, Road Grip)

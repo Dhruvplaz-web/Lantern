@@ -269,12 +269,12 @@ export const EnterpriseCockpit: React.FC = () => {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.setAttribute('href', url);
-      link.setAttribute('download', `SurakshitPath_Shops_Act_Audit_${Date.now()}.csv`);
+      link.setAttribute('download', `lantern-shift-roster-export-${new Date().toISOString().slice(0, 10)}.csv`);
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
 
-      setAuditBanner(`Shops & Establishments Act Tamper-Proof Audit Certificate (SEC-2026-MH-${Math.floor(1000 + Math.random() * 9000)}) generated & downloaded. Fleet Compliance: ${complianceRate}% verified.`);
+      setAuditBanner(`Roster export downloaded (${roster.length} rows). This is a data export, not a compliance certificate.`);
       setTimeout(() => setAuditBanner(null), 8000);
     }, 900);
   };
@@ -394,7 +394,7 @@ export const EnterpriseCockpit: React.FC = () => {
               </span>
             </div>
             <p style={{ margin: '2px 0 0', fontSize: '11px', color: 'var(--text-muted)' }}>
-              Mandatory Night Shift Transit Audit (8:00 PM – 6:00 AM) under Maharashtra Shops & Establishments Act
+              Night-shift commute monitoring (8:00 PM – 6:00 AM) · records for your own review
             </p>
           </div>
         </div>
@@ -470,10 +470,10 @@ export const EnterpriseCockpit: React.FC = () => {
               borderRadius: '8px',
               cursor: 'pointer'
             }}
-            title="View & Print Official Statutory Night Shift Compliance Certificate"
+            title="View and print an internal night-shift commute summary"
           >
             <Award size={13} />
-            <span>Legal Certificate</span>
+            <span>Commute Summary</span>
           </button>
 
           <button
@@ -567,13 +567,13 @@ export const EnterpriseCockpit: React.FC = () => {
         <div style={{ backgroundColor: 'var(--surface-elevated, #16181f)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
           <div style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
             <ShieldCheck size={13} color="var(--safe-emerald)" />
-            <span>LABOR LAW COMPLIANCE</span>
+            <span>TRIPS WITHOUT OPEN ALERTS</span>
           </div>
           <div style={{ fontSize: '22px', fontWeight: 800, marginTop: '6px', fontFamily: 'monospace', color: 'var(--safe-emerald)' }}>
             {complianceRate}%
           </div>
           <div style={{ fontSize: '10px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-            Verified security guard escort present
+            Share of tracked trips with no route-deviation alert
           </div>
         </div>
       </div>
@@ -947,10 +947,10 @@ export const EnterpriseCockpit: React.FC = () => {
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', fontWeight: 800, color: '#93c5fd' }}>
                 <Lock size={13} />
-                <span>Legal Compliance Record</span>
+                <span>Session record</span>
               </div>
               <div style={{ fontSize: '10px', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                This nocturnal transit session is cryptographically recorded for legal compliance under Section 13 of the Maharashtra Shops and Establishments Act (Safe Night Transport of Women Workers).
+                This session is shown on your dashboard only while the page is open. Lantern does not create legal or tamper-proof records.
               </div>
             </div>
 
@@ -1015,11 +1015,11 @@ export const EnterpriseCockpit: React.FC = () => {
         )}
       </div>
 
-      {/* Statutory Shops & Establishments Compliance Certificate Modal */}
+      {/* Internal night-shift commute summary (not a certificate) */}
       <ComplianceCertificateModal
         isOpen={showCertModal}
         onClose={() => setShowCertModal(false)}
-        tenantName="TECH MAHINDRA SEZ CORP"
+        tenantName="Your organisation"
         totalEmployees={totalEmployees}
         complianceRate={complianceRate}
         inTransitCount={inTransitCount}

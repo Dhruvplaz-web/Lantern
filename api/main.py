@@ -1,5 +1,5 @@
 """
-SurakshitPath - FastAPI Backend Service (PS-20)
+Lantern - FastAPI Backend Service (PS-20)
 Transparent Safe-Route Planning for Night Travel
 Implements Enterprise Spatial Endpoints:
   - Route Request API (/api/routes/calculate)
@@ -49,7 +49,7 @@ async def lifespan(app: FastAPI):
     yield
 
 app = FastAPI(
-    title="SurakshitPath Safe-Route Planning Engine",
+    title="Lantern Safe-Route Planning Engine",
     description="Infrastructure-driven transparent safe-route planning for night travel in India.",
     version="1.3.0",
     lifespan=lifespan
@@ -204,7 +204,7 @@ class GrievanceRequest(BaseModel):
 async def health_check():
     return {
         "status": "online",
-        "system": "SurakshitPath Routing Engine",
+        "system": "Lantern Routing Engine",
         "version": "1.3.0",
         "database": "SQLite (api/lantern_local.db)",  # Postgres is not implemented; DATABASE_URL is ignored
         "anti_redlining": True,

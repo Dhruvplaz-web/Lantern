@@ -1,5 +1,5 @@
 /**
- * SurakshitPath - 2-Tier Commuter Trip Feedback Modal
+ * Lantern - 2-Tier Commuter Trip Feedback Modal
  * 
  * Provides an instantaneous feedback loop for night travel:
  * - Tier 1: Rapid 5-Star + Tag Sentiment (10 seconds)

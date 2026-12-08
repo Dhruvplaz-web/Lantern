@@ -1,5 +1,5 @@
 /**
- * SurakshitPath Multi-Model Navigation AI Engine
+ * Lantern Multi-Model Navigation AI Engine
  * 
  * Implements 3 specialized Machine Learning models inspired by Google Maps AI architecture:
  * 1. Deep ETA & Curvature Congestion Predictor (Gradient Boosted Tree Regression)
@@ -167,7 +167,7 @@ export function evaluateNightRouteSafety(factors: FactorBreakdown): {
     return {
       compositeScore: score,
       recommendationTag: 'RECOMMENDED_SAFE',
-      badgeTitle: '⭐ Surakshit Recommended (Safest Night Route)',
+      badgeTitle: 'Safety-weighted route',
       badgeColor: '#10b981',
       summaryWarning: undefined
     };

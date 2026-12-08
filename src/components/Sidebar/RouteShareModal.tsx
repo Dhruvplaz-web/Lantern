@@ -28,7 +28,7 @@ export const RouteShareModal: React.FC<Props> = ({
   const originUrl = typeof window !== 'undefined' ? window.location.origin : '';
   const effectiveTripId = tripId || 'tr_89f2a41d';
   const liveTrackingUrl = `${originUrl}/?mode=track&trip=${effectiveTripId}`;
-  const shareText = `🛡️ SurakshitPath Live Night Route:
+  const shareText = `🛡️ Lantern Live Night Route:
 Traveling from ${origin.name} to ${destination.name} via ${activeRoute.name}.
 Safety Score: ${activeRoute.safetyScore}/100 | Illumination: ${Math.round(activeRoute.factors.lighting * 100)}%
 Live Tracking Link: ${liveTrackingUrl}`;
@@ -95,7 +95,7 @@ Live Tracking Link: ${liveTrackingUrl}`;
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
             <div>
               <div style={{ fontSize: '10px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                SURAKSHITPATH VERIFIED TRIP
+                LANTERN VERIFIED TRIP
               </div>
               <div style={{ fontSize: '14px', fontWeight: 800, color: 'var(--text-primary)', marginTop: '2px' }}>
                 {activeRoute.name}

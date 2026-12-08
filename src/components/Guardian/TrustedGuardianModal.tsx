@@ -1,5 +1,5 @@
 /**
- * SurakshitPath - Trusted Guardians Modal
+ * Lantern - Trusted Guardians Modal
  * 
  * Provides Commuters with an eye-calming, accessible interface to manage up to 3
  * trusted guardians (Family, Friends, Emergency contacts).
@@ -351,7 +351,7 @@ export const TrustedGuardianModal: React.FC = () => {
                 const cleanPhone = g.phone.replace(/\D/g, '');
                 const telUrl = `tel:${cleanPhone.startsWith('91') ? '+' : '+91'}${cleanPhone.slice(-10)}`;
                 const waUrl = `https://wa.me/${cleanPhone.startsWith('91') ? cleanPhone : `91${cleanPhone.slice(-10)}`}?text=${encodeURIComponent(
-                  `🛡️ SurakshitPath Check-in Test: Telematics & SOS channel active from ${user?.displayName || 'Citizen Commuter'}.`
+                  `🛡️ Lantern Check-in Test: Telematics & SOS channel active from ${user?.displayName || 'Citizen Commuter'}.`
                 )}`;
 
                 return (

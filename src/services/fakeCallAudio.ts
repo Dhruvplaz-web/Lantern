@@ -1,5 +1,5 @@
 /**
- * SurakshitPath - Fake Call Web Audio & Vibration Service
+ * Lantern - Fake Call Web Audio & Vibration Service
  * 
  * Synthesizes a realistic telephone ringtone using the Web Audio API.
  * - Zero external copyrighted audio assets required

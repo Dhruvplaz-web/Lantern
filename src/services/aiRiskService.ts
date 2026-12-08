@@ -1,5 +1,5 @@
 /**
- * SurakshitPath - AI Risk & Urgency Assessment Service
+ * Lantern - AI Risk & Urgency Assessment Service
  *
  * Evaluates reported road hazards and emergency cues using multi-factor analysis:
  * 1. Semantic NLP Keyword & Threat Detection (harassment, darkness, physical danger)

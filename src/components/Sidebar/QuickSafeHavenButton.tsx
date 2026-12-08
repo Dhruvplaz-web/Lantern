@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { keyActivate } from '../../utils/a11y';
 import { useLiveShelters } from '../../services/liveShelterService';
 import { SafeHaven, SafeHavenType, AppLanguage, RouteOption } from '../../types/routing';
 import { analyzeRouteShelters } from '../../services/corridorShelterEngine';
@@ -220,6 +221,9 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
 
       {/* Middle Row: Closest Haven Info */}
       <div
+        role="button"
+        tabIndex={0}
+        onKeyDown={keyActivate(onOpenSheltersModal || (() => onLockSafeHaven(closestHaven)))}
         onClick={onOpenSheltersModal || (() => onLockSafeHaven(closestHaven))}
         style={{
           backgroundColor: 'rgba(15, 23, 42, 0.5)',
@@ -372,7 +376,7 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
             }
 
             const openWhatsAppWithLocation = (locationLine: string) => {
-              const msg = `🚨 *SURAKSHITPATH EMERGENCY SHELTER DIVERT*\nI am diverting immediately to a verified refuge:\n\n🏢 *${closestHaven.name}*\n📍 ${closestHaven.address}\n⏱️ Distance: ${distanceMeters}m (~${walkingEtaMinutes} min walk)\n🌐 ${locationLine}\n\nEmergency Helpline: 112 (National Emergency Support)`;
+              const msg = `🚨 *LANTERN EMERGENCY SHELTER DIVERT*\nI am diverting immediately to a verified refuge:\n\n🏢 *${closestHaven.name}*\n📍 ${closestHaven.address}\n⏱️ Distance: ${distanceMeters}m (~${walkingEtaMinutes} min walk)\n🌐 ${locationLine}\n\nEmergency Helpline: 112 (National Emergency Support)`;
               const waBase = guardianDigits ? `https://wa.me/${guardianDigits}` : 'https://wa.me/';
               window.open(`${waBase}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
             };

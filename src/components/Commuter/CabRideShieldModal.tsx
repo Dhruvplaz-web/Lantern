@@ -1,5 +1,5 @@
 /**
- * SurakshitPath - Ride Shield Modal Component
+ * Lantern - Ride Shield Modal Component
  * 
  * Safety-Aware Ride Assistance Architecture:
  * - Extends route selection to nocturnal journey assistance.
@@ -191,7 +191,7 @@ export const CabRideShieldModal: React.FC<Props> = ({
     setIsConfirmingRedirect(true);
   };
 
-  // Step 2: User confirms leaving SurakshitPath to open provider
+  // Step 2: User confirms leaving Lantern to open provider
   const handleConfirmRedirect = () => {
     if (!redirectedProvider || tripIncomplete) return;
 
@@ -317,7 +317,7 @@ export const CabRideShieldModal: React.FC<Props> = ({
     ? `${window.location.origin}/?mode=track&trip=${activeSession?.ride_id || 'tr_shield'}&route=${defaultRoute.id}&origin=${currentOrigin.id}&dest=${currentDestination.id}&role=guardian`
     : '';
 
-  const shareText = `🛡️ SurakshitPath Ride Shield Live Companion:
+  const shareText = `🛡️ Lantern Ride Shield Live Companion:
 I am traveling from ${currentOrigin.name} to ${currentDestination.name} in a ${selectedProviderId.toUpperCase()} cab.
 Vehicle Plate: ${vehicleNumber || 'Registered Cab'} | Safe Route: ${defaultRoute.name} (Safety: ${defaultRoute.safetyScore}/100)
 Live Guardian Companion: ${tripShareUrl}`;

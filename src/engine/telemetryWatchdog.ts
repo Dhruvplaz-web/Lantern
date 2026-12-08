@@ -54,7 +54,7 @@ export async function dispatchEmergencyAlert(
   _anomalyState: AnomalyCheckState,
   _telemetry: TelemetryState,
   _route: RouteOption,
-  _commuterName: string = 'Citizen Commuter (SurakshitPath)'
+  _commuterName: string = 'Citizen Commuter (Lantern)'
 ): Promise<{ success: boolean; dispatchId: string; message: string }> {
   return {
     success: false,

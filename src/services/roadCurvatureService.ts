@@ -1,5 +1,5 @@
 /**
- * SurakshitPath Real Road Curvature & Turn Navigation Service
+ * Lantern Real Road Curvature & Turn Navigation Service
  * 
  * Fetches high-density road geometry (tracing real corners, flyovers, roundabouts, and bends)
  * from OpenStreetMap / OSRM routing services, enriched with the ML Navigation Engine

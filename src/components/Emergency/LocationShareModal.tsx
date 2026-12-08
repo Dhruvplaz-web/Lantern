@@ -1,5 +1,5 @@
 /**
- * SurakshitPath - Location Sharing Opt-in Consent Modal
+ * Lantern - Location Sharing Opt-in Consent Modal
  * 
  * Enforces explicit consent before any GPS coordinate is shared.
  * Shows trusted contact, clear explanation, and provides [Cancel] and [Share Location].

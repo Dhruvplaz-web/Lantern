@@ -82,7 +82,7 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({
           )}
           <div>
             <div style={{ fontSize: '15px', fontWeight: 800 }}>
-              SurakshitPath Guardian Portal
+              Lantern Guardian Portal
             </div>
             <div style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <span>Session: <strong className="mono-num">{tripId || 'unavailable'}</strong></span>

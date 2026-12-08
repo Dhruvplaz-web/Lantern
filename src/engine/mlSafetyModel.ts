@@ -1,5 +1,5 @@
 /**
- * SurakshitPath Empirical Safety Perception Model
+ * Lantern Empirical Safety Perception Model
  * Grounded in SafetiPin 9-Parameter Urban Safety Audits & Tree-Ensemble Regression.
  * 
  * Replaces arbitrary linear heuristics with an empirical multi-feature regressor

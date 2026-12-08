@@ -1,5 +1,5 @@
 /**
- * SurakshitPath - Emergency Assist Dashboard Card
+ * Lantern - Emergency Assist Dashboard Card
  * 
  * Provides quick 1-tap access to:
  * 1. Fake Call simulation (discreet decoy call)

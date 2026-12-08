@@ -358,7 +358,7 @@ export const ReportHazardModal: React.FC<Props> = ({
       category,
       otherCategoryDetail: cleanDetail,
       title: cleanTitle || 'Community Safety Report',
-      description: cleanDesc || 'Reported by commuter via SurakshitPath community audit.',
+      description: cleanDesc || 'Reported by commuter via Lantern community audit.',
       coordinates: currentCoordinates,
       reportedAt: Date.now(),
       status: 'pending',

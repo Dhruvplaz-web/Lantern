@@ -1,5 +1,5 @@
 /**
- * SurakshitPath Web Audio Emergency Siren Service
+ * Lantern Web Audio Emergency Siren Service
  * 
  * Generates an authentic pulsating high-decibel acoustic deterrent
  * without requiring external sound files or network requests.

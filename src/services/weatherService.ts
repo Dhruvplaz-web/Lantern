@@ -1,5 +1,5 @@
 /**
- * SurakshitPath - Real-Time Meteorological & Road Surface Grip Engine
+ * Lantern - Real-Time Meteorological & Road Surface Grip Engine
  * 
  * Fetches verified live weather telemetry from Open-Meteo for Pune coordinates
  * without requiring API keys or rate-limited tiers:

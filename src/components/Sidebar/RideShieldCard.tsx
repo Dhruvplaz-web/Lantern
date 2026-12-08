@@ -1,5 +1,5 @@
 /**
- * SurakshitPath - Ride Shield Sidebar Card
+ * Lantern - Ride Shield Sidebar Card
  * 
  * Prominent route-selection safety assistance card:
  * - Displays quick journey parameters (pickup, dest, distance, time, safety score)

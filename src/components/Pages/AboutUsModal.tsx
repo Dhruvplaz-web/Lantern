@@ -75,7 +75,7 @@ export const AboutUsModal: React.FC<Props> = ({ isOpen, onClose }) => {
             </div>
             <div>
               <h2 id="about-title" style={{ fontSize: '15px', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
-                About SurakshitPath (सुरक्षितपथ)
+                About Lantern (सुरक्षितपथ)
               </h2>
               <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
                 Problem Statement PS-20 · Safe &amp; Smart Communities · UN SDGs 5 &amp; 11
@@ -118,7 +118,7 @@ export const AboutUsModal: React.FC<Props> = ({ isOpen, onClose }) => {
               Our Founding Mission
             </div>
             <p style={{ margin: 0, fontSize: '12.5px', color: 'var(--text-secondary)' }}>
-              Traditional navigation platforms optimize strictly for distance, tolls, or travel speed. For pedestrians and commuters traveling after dusk, this objective function often routes users through deserted alleys, poorly lit shortcuts, and unmonitored underpasses. SurakshitPath re-engineers graph routing by prioritizing <strong>infrastructure visibility, active commercial storefronts, and safe havens</strong>, restoring nocturnal mobility freedom.
+              Traditional navigation platforms optimize strictly for distance, tolls, or travel speed. For pedestrians and commuters traveling after dusk, this objective function often routes users through deserted alleys, poorly lit shortcuts, and unmonitored underpasses. Lantern re-engineers graph routing by prioritizing <strong>infrastructure visibility, active commercial storefronts, and safe havens</strong>, restoring nocturnal mobility freedom.
             </p>
           </div>
 
@@ -179,7 +179,7 @@ export const AboutUsModal: React.FC<Props> = ({ isOpen, onClose }) => {
           }}
         >
           <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-            SurakshitPath Open Research Initiative · 2026
+            Lantern Open Research Initiative · 2026
           </div>
           <button
             onClick={onClose}

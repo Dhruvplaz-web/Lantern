@@ -39,10 +39,11 @@ export default defineConfig(({ command }) => ({
         // Chunk splitting strategy: isolate heavy libraries into dedicated cacheable bundles
         manualChunks(id) {
           if (id.includes('node_modules')) {
-            if (id.includes('react') || id.includes('react-dom')) return 'vendor-react';
-            if (id.includes('leaflet') || id.includes('@turf')) return 'vendor-geo';
+            // lucide-react must be checked before the react rule (its path contains "react")
             if (id.includes('lucide-react')) return 'vendor-ui';
-            if (id.includes('firebase')) return 'vendor-firebase';
+            if (/[\\/]node_modules[\\/](\.pnpm[\\/])?(react|react-dom|scheduler)[@\\/]/.test(id)) return 'vendor-react';
+            if (id.includes('leaflet') || id.includes('@turf')) return 'vendor-geo';
+            if (id.includes('@firebase')) return 'vendor-firebase';
             return 'vendor-misc';
           }
           if (id.includes('puneCurvedRoutesData') || id.includes('puneCorridorGraph')) {

@@ -1,5 +1,5 @@
 /**
- * SurakshitPath - Emergency SOS Cockpit Modal
+ * Lantern - Emergency SOS Cockpit Modal
  * 
  * Life-safety emergency cockpit designed for immediate high-stress activation:
  * - 1-Tap National Emergency (112) & Damini Squad (1091) Dialing
@@ -307,7 +307,7 @@ export const EmergencySosModal: React.FC<Props> = ({
     : `GPS Coordinates: location unavailable`;
 
   const sosDistressText =
-    `🚨 *SURAKSHITPATH SOS ALERT*\n` +
+    `🚨 *LANTERN SOS ALERT*\n` +
     `Commuter: ${user?.displayName || 'Citizen Commuter'}\n` +
     `Route: ${activeRouteName}\n` +
     `${sosLocationLine}\n` +

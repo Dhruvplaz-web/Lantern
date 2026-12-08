@@ -1,5 +1,5 @@
 /**
- * SurakshitPath - Live Location Sharing Status Card
+ * Lantern - Live Location Sharing Status Card
  * 
  * Displayed when real-time GPS location sharing is active.
  * Shows trusted contact, accuracy, last update time, and 1-tap [Stop Sharing].

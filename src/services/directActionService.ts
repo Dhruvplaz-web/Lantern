@@ -1,5 +1,5 @@
 /**
- * SurakshitPath - Universal Direct Call & Instant Messaging Dispatcher
+ * Lantern - Universal Direct Call & Instant Messaging Dispatcher
  * 
  * Guarantees zero-lag direct phone dialing across mobile browsers, Capacitor Android WebViews,
  * and desktop environments with automatic clipboard failover.

@@ -1,5 +1,5 @@
 /**
- * SurakshitPath Firebase Authentication Service
+ * Lantern Firebase Authentication Service
  * 
  * Provides industry-standard authentication for Commuters:
  * - Google Sign-In with auto-profile extraction

@@ -1,5 +1,5 @@
 /**
- * SurakshitPath Commuter Auth Context
+ * Lantern Commuter Auth Context
  * 
  * Provides unified authentication state, real-time user session,
  * and trusted guardian configuration across the entire app.

@@ -1,5 +1,5 @@
 /**
- * SurakshitPath - Ride Shield Service & Provider Adapters
+ * Lantern - Ride Shield Service & Provider Adapters
  * 
  * Safety-Aware Ride Assistance Architecture:
  * - Extends route selection to nocturnal journey assistance.
@@ -91,8 +91,8 @@ export class UberAdapter implements RideProviderAdapter {
         destLng,
         destName
       },
-      instructions: 'Opening Uber with your pickup and destination coordinates. Please confirm your booking within the Uber app, then return to SurakshitPath to start optional route monitoring.',
-      disclaimer: 'Driver selection and driver verification are handled by the ride provider. SurakshitPath does not guarantee driver or passenger safety.'
+      instructions: 'Opening Uber with your pickup and destination coordinates. Please confirm your booking within the Uber app, then return to Lantern to start optional route monitoring.',
+      disclaimer: 'Driver selection and driver verification are handled by the ride provider. Lantern does not guarantee driver or passenger safety.'
     };
   }
 }
@@ -158,8 +158,8 @@ export class OlaAdapter implements RideProviderAdapter {
         destLng,
         destName
       },
-      instructions: 'Opening Ola with your pickup and destination coordinates. Please confirm your booking within the Ola app, then return to SurakshitPath to start optional route monitoring.',
-      disclaimer: 'Driver selection and driver verification are handled by the ride provider. SurakshitPath does not guarantee driver or passenger safety.'
+      instructions: 'Opening Ola with your pickup and destination coordinates. Please confirm your booking within the Ola app, then return to Lantern to start optional route monitoring.',
+      disclaimer: 'Driver selection and driver verification are handled by the ride provider. Lantern does not guarantee driver or passenger safety.'
     };
   }
 }

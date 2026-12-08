@@ -206,7 +206,7 @@ export const SafetyCheckModal: React.FC<Props> = ({
       ? `https://maps.google.com/?q=${freshGps.coords[0].toFixed(5)},${freshGps.coords[1].toFixed(5)} (±${freshGps.accuracyMeters}m at ${new Date(freshGps.timestamp).toLocaleTimeString()})`
       : 'location unavailable';
     const reasonText = anomalyState.reason === 'deviation' ? 'Corridor Deviation Anomaly (>85m)' : 'Prolonged Stationary Dwell Anomaly';
-    const whatsappMsg = `🚨 *EMERGENCY SOS: SurakshitPath*\nUser: ${user?.displayName || 'Commuter'}\nStatus: ${reasonText}\nLive GPS: ${locationPart}\nImmediate response requested.`;
+    const whatsappMsg = `🚨 *EMERGENCY SOS: Lantern*\nUser: ${user?.displayName || 'Commuter'}\nStatus: ${reasonText}\nLive GPS: ${locationPart}\nImmediate response requested.`;
     dispatchInstantWhatsApp(guardians[0]?.phone, whatsappMsg);
   };
 

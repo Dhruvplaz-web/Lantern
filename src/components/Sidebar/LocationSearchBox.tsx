@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { keyActivate } from '../../utils/a11y';
 import { PuneLocation, searchPuneLocations, getUserCurrentLocation, parseCoordinates, reverseGeocode } from '../../services/geocodingService';
 import { TravelProfile, AppLanguage } from '../../types/routing';
 import { getTranslation } from '../../services/localizationService';
@@ -921,6 +922,16 @@ export const LocationSearchBox: React.FC<Props> = ({
                   {recentSearches.map(item => (
                     <div
                       key={item.id + '_' + item.timestamp}
+                      role="option"
+                      aria-selected={false}
+                      tabIndex={0}
+                      onKeyDown={keyActivate(() => handleSelectLocation({
+                        id: item.id,
+                        name: item.name,
+                        subtitle: item.subtitle,
+                        coordinates: item.coordinates,
+                        category: item.category || 'landmark'
+                      }))}
                       onClick={() => handleSelectLocation({
                         id: item.id,
                         name: item.name,

@@ -1,5 +1,5 @@
 /**
- * SurakshitPath - Verified Emergency Roadside Necessities Dataset
+ * Lantern - Verified Emergency Roadside Necessities Dataset
  * 
  * Curated high-precision 24x7 Petrol Pumps, Mechanical Garages,
  * Breakdown Towing, Tubeless Puncture, and EV Superchargers across

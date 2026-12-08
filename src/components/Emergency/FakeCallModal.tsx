@@ -1,5 +1,5 @@
 /**
- * SurakshitPath - Emergency Fake Call Simulation Modal
+ * Lantern - Emergency Fake Call Simulation Modal
  * 
  * Provides an authentic, simulated incoming call screen to help commuters
  * disengage from uncomfortable or potentially unsafe situations.
