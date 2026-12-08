@@ -26,6 +26,7 @@ import { submitCitizenReport, fetchNearbyReports, ReportSubmitOutcome } from './
 import { locationShareService } from './services/locationShareService';
 import { WorkspaceSwitcher } from './components/Org/WorkspaceSwitcher';
 import { InviteAcceptBanner } from './components/Org/InviteAcceptBanner';
+import { DepartureTimePicker } from './components/Sidebar/DepartureTimePicker';
 import { realtimeTelemetry, LiveTelemetryPacket } from './services/realtimeTelemetryBridge';
 import { PUNE_LANDMARKS, PAN_INDIA_LANDMARKS, PuneLocation, getUserCurrentLocation, reverseGeocode, watchUserLiveLocation } from './services/geocodingService';
 import { readCachedGps, computeDwellSeconds } from './services/gpsCache';
@@ -245,6 +246,14 @@ export const App: React.FC = () => {
   }, [user?.role, userRole]);
 
   const [travelProfile, setTravelProfile] = useState<TravelProfile>(initialParams.profile);
+  // When the person is leaving (null = now). Safety scores depend on the hour of travel.
+  const [departureTime, setDepartureTime] = useState<Date | null>(null);
+  // Re-score "leave now" routes when the hour changes (e.g. at dusk).
+  const [clockHour, setClockHour] = useState(() => new Date().getHours());
+  useEffect(() => {
+    const t = setInterval(() => setClockHour(new Date().getHours()), 60000);
+    return () => clearInterval(t);
+  }, []);
   const [isTrackingMode, setIsTrackingMode] = useState<boolean>(initialParams.isTracking);
   const [trackingTripId] = useState<string>(initialParams.tripId);
   const [currentLanguage, setCurrentLanguage] = useState<AppLanguage>(initialParams.lang);
@@ -533,7 +542,7 @@ export const App: React.FC = () => {
 
     // Debounce live route orchestration (250ms) to prevent overlapping request storms on rapid state transitions
     const debounceTimer = setTimeout(() => {
-      getRoadAlignedRoutes(origin.coordinates, destination.coordinates, beta, dynamicEvents, travelProfile)
+      getRoadAlignedRoutes(origin.coordinates, destination.coordinates, beta, dynamicEvents, travelProfile, departureTime ?? new Date())
         .then(liveRoutes => {
           if (!isCancelled && liveRoutes) {
             const adjustedRoutes = applyWeatherAdjustment(liveRoutes, weatherProfile);
@@ -555,7 +564,7 @@ export const App: React.FC = () => {
       isCancelled = true;
       clearTimeout(debounceTimer);
     };
-  }, [beta, dynamicEvents, origin.coordinates, destination?.coordinates, travelProfile, weatherProfile]);
+  }, [beta, dynamicEvents, origin.coordinates, destination?.coordinates, travelProfile, weatherProfile, departureTime, departureTime === null ? clockHour : -1]);
 
   const emptyRoute: RouteOption = useMemo(() => ({
     id: 'route_radar',
@@ -1208,6 +1217,7 @@ export const App: React.FC = () => {
                     onSelectTravelProfile={setTravelProfile}
                     currentLanguage={currentLanguage}
                   />
+                  <DepartureTimePicker value={departureTime} onChange={setDepartureTime} currentLanguage={currentLanguage} />
                 </ErrorBoundary>
                 {gpsUnavailableMessage && (
                   <div
@@ -1528,7 +1538,7 @@ export const App: React.FC = () => {
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <Cpu size={14} color="var(--haven-blue)" />
-                    <span style={{ fontWeight: 600, fontSize: '12px' }}>Explainability & Feature SHAP</span>
+                    <span style={{ fontWeight: 600, fontSize: '12px' }}>Why these routes? (details)</span>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <span className="brand-badge" style={{ fontSize: '10px' }}>ML Radar</span>

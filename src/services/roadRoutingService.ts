@@ -14,7 +14,8 @@ export async function getRoadAlignedRoutes(
   dest: [number, number],
   _beta: number = 0.8,
   activeEvents: DynamicEvent[] = [],
-  profile: TravelProfile = 'pedestrian'
+  profile: TravelProfile = 'pedestrian',
+  departure: Date = new Date()
 ): Promise<{
   fastest: RouteOption;
   safe: RouteOption;
@@ -22,7 +23,7 @@ export async function getRoadAlignedRoutes(
   swiftSafe: RouteOption;
   transit: RouteOption;
 }> {
-  const routes = await getOrchestratedRoutes(origin, dest, profile, activeEvents);
+  const routes = await getOrchestratedRoutes(origin, dest, profile, activeEvents, departure);
 
   return {
     fastest: routes.fastest,

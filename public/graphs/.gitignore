@@ -1,0 +1,5 @@
+# City road files are built by .github/workflows/city-graphs.yml (or scripts/build_city_graph.sh)
+# and published with the site; they are not kept in git.
+*
+!.gitignore
+!README.md

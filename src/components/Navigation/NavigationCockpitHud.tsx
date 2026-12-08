@@ -55,7 +55,7 @@ export const NavigationCockpitHud: React.FC<Props> = ({
           distanceMeters: route.distanceMeters,
           durationSeconds: route.durationMinutes * 60,
           safetyScore: route.safetyScore,
-          lightingLux: 40,
+          lightingLux: 0,
           isRecommended: route.isRecommendedNightRoute !== false
         }
       ];
@@ -156,9 +156,9 @@ export const NavigationCockpitHud: React.FC<Props> = ({
             </div>
             <div style={{ fontSize: '12px', color: '#a7f3d0', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <span>{currentManeuver.roadName}</span>
-              {currentManeuver.lightingLux && (
-                <span style={{ fontSize: '10px', padding: '1px 5px', borderRadius: '4px', backgroundColor: 'rgba(255,255,255,0.15)' }}>
-                  💡 {currentManeuver.lightingLux} lx
+              {currentManeuver.warningAlert && (
+                <span data-testid="hud-warning" style={{ fontSize: '10px', padding: '1px 5px', borderRadius: '4px', backgroundColor: 'rgba(245,158,11,0.25)', color: '#fde68a' }}>
+                  ⚠️ {currentManeuver.warningAlert}
                 </span>
               )}
             </div>

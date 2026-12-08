@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<osm version="0.6" generator="lantern-test-fixture">
+  <!-- Made-up sample map for automated tests. Not real places. -->
+  <node id="1" version="1" lat="18.52" lon="73.85"/>
+  <node id="2" version="1" lat="18.52" lon="73.8528"/>
+  <node id="3" version="1" lat="18.52" lon="73.8557"/>
+  <node id="4" version="1" lat="18.5214" lon="73.85"/>
+  <node id="5" version="1" lat="18.5214" lon="73.8528"/>
+  <node id="6" version="1" lat="18.5214" lon="73.8557"/>
+  <node id="7" version="1" lat="18.518" lon="73.85"/>
+  <node id="8" version="1" lat="18.518" lon="73.8557"/>
+  <node id="20" version="1" lat="18.5216" lon="73.852">
+    <tag k="amenity" v="restaurant"/>
+    <tag k="name" v="Sample Diner"/>
+    <tag k="opening_hours" v="Mo-Su 11:00-23:30"/>
+  </node>
+  <node id="21" version="1" lat="18.5212" lon="73.8535">
+    <tag k="shop" v="convenience"/>
+    <tag k="opening_hours" v="Mo-Su 07:00-23:00"/>
+  </node>
+  <node id="22" version="1" lat="18.5216" lon="73.8545">
+    <tag k="amenity" v="pharmacy"/>
+    <tag k="opening_hours" v="24/7"/>
+  </node>
+  <node id="23" version="1" lat="18.5217" lon="73.855">
+    <tag k="amenity" v="police"/>
+  </node>
+  <node id="24" version="1" lat="18.52145" lon="73.851">
+    <tag k="highway" v="street_lamp"/>
+  </node>
+  <node id="25" version="1" lat="18.52145" lon="73.854">
+    <tag k="highway" v="street_lamp"/>
+  </node>
+  <node id="26" version="1" lat="18.5213" lon="73.853">
+    <tag k="highway" v="bus_stop"/>
+  </node>
+  <node id="27" version="1" lat="18.5202" lon="73.8515">
+    <tag k="shop" v="clothes"/>
+  </node>
+  <way id="100" version="1">
+    <nd ref="1"/>
+    <nd ref="2"/>
+    <nd ref="3"/>
+    <tag k="highway" v="footway"/>
+    <tag k="name" v="Shortcut Lane"/>
+    <tag k="lit" v="no"/>
+  </way>
+  <way id="101" version="1">
+    <nd ref="1"/>
+    <nd ref="4"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Link Street"/>
+  </way>
+  <way id="102" version="1">
+    <nd ref="4"/>
+    <nd ref="5"/>
+    <nd ref="6"/>
+    <tag k="highway" v="primary"/>
+    <tag k="name" v="Main Road"/>
+    <tag k="lit" v="yes"/>
+    <tag k="sidewalk" v="both"/>
+  </way>
+  <way id="103" version="1">
+    <nd ref="6"/>
+    <nd ref="3"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Link Street East"/>
+    <tag k="oneway" v="yes"/>
+  </way>
+  <way id="104" version="1">
+    <nd ref="1"/>
+    <nd ref="7"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="South Street"/>
+  </way>
+  <way id="105" version="1">
+    <nd ref="7"/>
+    <nd ref="8"/>
+    <tag k="highway" v="footway"/>
+    <tag k="name" v="Old Underpass"/>
+    <tag k="tunnel" v="yes"/>
+  </way>
+  <way id="106" version="1">
+    <nd ref="8"/>
+    <nd ref="3"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="South Street East"/>
+  </way>
+</osm>

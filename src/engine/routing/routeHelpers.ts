@@ -249,8 +249,8 @@ export function generateRouteManeuvers(coords: [number, number][], roadName: str
     coordinates: coords[0],
     distanceMeters: Math.round(getDistanceMeters(coords[0], coords[Math.min(5, coords.length - 1)])),
     durationSeconds: 45,
-    safetyScore: 92,
-    lightingLux: 45,
+    safetyScore: 0, // not scored per turn by the online engines
+    lightingLux: 0, // no street-level light measurement exists
     isRecommended: true
   });
 
@@ -285,8 +285,8 @@ export function generateRouteManeuvers(coords: [number, number][], roadName: str
         coordinates: currPt,
         distanceMeters: distFromLast,
         durationSeconds: Math.round(distFromLast / 7),
-        safetyScore: 88,
-        lightingLux: 40,
+        safetyScore: 0, // not scored per turn by the online engines
+        lightingLux: 0, // no street-level light measurement exists
         isRecommended: true
       });
 
@@ -304,8 +304,8 @@ export function generateRouteManeuvers(coords: [number, number][], roadName: str
     coordinates: coords[coords.length - 1],
     distanceMeters: distFromLastTurn,
     durationSeconds: Math.round(distFromLastTurn / 7),
-    safetyScore: 95,
-    lightingLux: 50,
+    safetyScore: 0, // not scored per turn by the online engines
+    lightingLux: 0, // no street-level light measurement exists
     isRecommended: true
   });
 
@@ -741,8 +741,8 @@ export function parseOsrmSteps(route: any): RouteManeuver[] {
         coordinates: coords,
         distanceMeters: stepDist,
         durationSeconds: Math.round(step.duration || 0),
-        safetyScore: 90,
-        lightingLux: 45,
+        safetyScore: 0, // not scored per turn by the online engines
+        lightingLux: 0, // no street-level light measurement exists
         isRecommended: true
       });
     }

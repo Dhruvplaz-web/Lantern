@@ -1,5 +1,7 @@
 import { RouteOption, DynamicEvent, TravelProfile, RouteCollection } from '../../types/routing';
 import { calculatePuneRoutes } from '../graphRouter';
+import { planOnCityGraph } from '../cityGraph/cityGraphService';
+import { hourOfWeekIST } from '../cityGraph/scoring';
 import { isWithinIndia } from '../../services/geocodingService';
 import { solveSafestRoute, calculateSafestRoute } from './safestRouteEngine';
 import { solveSwiftSafeRoute, calculateSwiftSafeRoute } from './swiftSafeRouteEngine';
@@ -109,7 +111,8 @@ export async function getOrchestratedRoutes(
   origin: [number, number],
   dest: [number, number],
   profile: TravelProfile = 'pedestrian',
-  activeEvents: DynamicEvent[] = []
+  activeEvents: DynamicEvent[] = [],
+  departure: Date = new Date()
 ): Promise<RouteCollection> {
   if (!isWithinIndia(origin) || !isWithinIndia(dest)) {
     throw new Error('Route rejected: origin and destination must both be within India bounds (lat 6.5–37.5, lon 68.0–97.5).');
@@ -120,13 +123,27 @@ export async function getOrchestratedRoutes(
   }
   const directMeters = Math.max(50, Math.round(directKm * 1000));
 
-  const cacheKey = buildOrchestratorCacheKey(origin, dest, profile, activeEvents);
+  // Safety depends on the hour of travel, so cached routes are per hour.
+  const cacheKey = `${buildOrchestratorCacheKey(origin, dest, profile, activeEvents)}@${hourOfWeekIST(departure)}`;
   const cachedEntry = ORCHESTRATOR_CACHE.get(cacheKey);
   if (cachedEntry) {
     if (Date.now() - cachedEntry.ts < ORCHESTRATOR_CACHE_TTL_MS) {
       return cloneRouteCollection(cachedEntry.collection);
     }
     ORCHESTRATOR_CACHE.delete(cacheKey);
+  }
+
+  // Phase 0: a Lantern city road file covers the trip -> real safety-aware search on every road,
+  // works offline once the city is stored on the device.
+  try {
+    const city = await planOnCityGraph(origin, dest, profile, activeEvents, departure);
+    if (city) {
+      cacheRouteCollection(cacheKey, city.routes);
+      return cloneRouteCollection(city.routes);
+    }
+  } catch {
+    // No route on the city map for this mode (or the start/end is far from a mapped road).
+    // Online services may know roads the map lacks, so try them before giving up.
   }
 
   const preferredMode = resolveOsrmMode(profile);
@@ -171,7 +188,7 @@ export async function getOrchestratedRoutes(
           activeEvents,
           safe.isOfflineSynthetic ? undefined : safe.durationMinutes,
           safe.isOfflineSynthetic ? undefined : safe.maneuvers,
-          safe.isOfflineSynthetic ? 'offline_fallback' : (safe.engineSource || 'osrm'),
+          safe.isOfflineSynthetic ? 'offline_fallback' : (safe.engineSource && safe.engineSource !== 'lantern_city_graph' ? safe.engineSource : 'osrm'),
           Boolean(safe.isOfflineSynthetic)
         );
       })()

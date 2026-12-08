@@ -1,0 +1,47 @@
+name: City night maps
+
+# Rebuilds the Lantern night map (road safety file) for each city in scripts/cities.json
+# from the latest OpenStreetMap data, every Monday. Free on GitHub Actions; no server needed.
+# The files are attached to the "city-graphs" release; the site deploy copies them into
+# public/graphs/ before building.
+
+on:
+  schedule:
+    - cron: "17 21 * * 0"   # Monday 02:47 IST
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install tools
+        run: |
+          sudo apt-get update && sudo apt-get install -y osmium-tool
+          pip install -r scripts/requirements-ingest.txt
+      - name: Build night maps
+        run: bash scripts/build_city_graphs.sh
+      - name: Check the built files
+        run: |
+          python3 -m unittest tests.test_safety_graph_builder
+          ls -la public/graphs
+      - name: Publish to the city-graphs release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view city-graphs >/dev/null 2>&1 || gh release create city-graphs --title "City night maps" --notes "Built weekly from OpenStreetMap (© OpenStreetMap contributors, ODbL)." --prerelease
+          gh release upload city-graphs public/graphs/index.json public/graphs/*.lsg.gz --clobber
+      - uses: actions/upload-artifact@v4
+        with:
+          name: city-graphs
+          path: |
+            public/graphs/index.json
+            public/graphs/*.lsg.gz
+          retention-days: 14

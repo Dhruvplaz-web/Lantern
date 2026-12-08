@@ -134,7 +134,8 @@ export const RouteComparisonCard: React.FC<Props> = ({
 
   const hasOfflineSynthetic = routeList.some(r => r.isOfflineSynthetic || r.engineSource === 'offline_fallback');
   const anyRouteUsedMappls = routeList.some(r => r.engineSource === 'mappls');
-  const showProviderUnavailableNote = Boolean(!anyRouteUsedMappls && mapplsStatus && !mapplsStatus.available);
+  const usedCityMap = routeList.length > 0 && routeList.every(r => r.engineSource === 'lantern_city_graph');
+  const showProviderUnavailableNote = Boolean(!usedCityMap && !anyRouteUsedMappls && mapplsStatus && !mapplsStatus.available);
   // Count only havens with real coordinates: name-only results cannot be mapped or used in scoring.
   const originHavensCount = useMemo(() => {
     const originCoords = routes.safe.coordinates[0];
@@ -197,7 +198,25 @@ export const RouteComparisonCard: React.FC<Props> = ({
         </div>
       )}
       {/* Honest Data Sources Banner — never claims Mappls unless a displayed route actually came from Mappls */}
-      {showProviderUnavailableNote ? (
+      {usedCityMap ? (
+        <div
+          data-testid="city-map-note"
+          style={{
+            padding: '6px 10px',
+            borderRadius: '8px',
+            backgroundColor: 'rgba(15, 23, 42, 0.65)',
+            border: '1px solid rgba(255, 255, 255, 0.08)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            fontSize: '10px',
+            color: 'var(--text-secondary)'
+          }}
+        >
+          <span>🌙 Lantern night map: every street checked for the hour you travel. Works offline in this city.</span>
+          <span style={{ fontSize: '9px', color: 'var(--safe-emerald)', fontWeight: 800, whiteSpace: 'nowrap' }}>© OpenStreetMap</span>
+        </div>
+      ) : showProviderUnavailableNote ? (
         <div
           data-testid="provider-fallback-note"
           style={{
@@ -387,7 +406,9 @@ export const RouteComparisonCard: React.FC<Props> = ({
                       ? '🇮🇳 Mappls'
                       : route.engineSource === 'nasa_blended'
                         ? '🛰️ Satellite Macro Layer (~500m)'
-                        : '🌐 OSRM Road Graph'}
+                        : route.engineSource === 'lantern_city_graph'
+                          ? '🌙 Lantern night map (OpenStreetMap)'
+                          : '🌐 OSRM Road Graph'}
                 </span>
               )}
 
@@ -618,6 +639,15 @@ export const RouteComparisonCard: React.FC<Props> = ({
                       {route.warningNotice}
                     </div>
                   </div>
+                )}
+                {route.engineSource === 'lantern_city_graph' && route.reasons.length > 0 && (
+                  <ul
+                    data-testid={`route-reasons-${route.id}`}
+                    aria-label="Why this route"
+                    style={{ margin: '8px 0 0', padding: '0 0 0 16px', fontSize: '10.5px', lineHeight: 1.45, color: 'var(--text-secondary)' }}
+                  >
+                    {route.reasons.slice(0, 4).map((r, i) => <li key={i}>{r}</li>)}
+                  </ul>
                 )}
       </>
             )}
