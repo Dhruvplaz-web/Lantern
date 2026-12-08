@@ -21,6 +21,7 @@ import { audioGuidance } from './services/audioGuidance';
 import { offlineStore, saveOfflineCorridor } from './services/offlineRoutingStore';
 import { DynamicEvent, TelemetryState, AnomalyCheckState, RouteOption, SafeHaven, UserRole, CitizenReport, AppLanguage, TravelProfile } from './types/routing';
 import { createDynamicEventFromReport } from './services/hazardService';
+import { getOverpassStatus, subscribeOverpassStatus } from './services/overpassClient';
 import { submitCitizenReport, fetchNearbyReports, ReportSubmitOutcome } from './services/reportService';
 import { realtimeTelemetry, LiveTelemetryPacket } from './services/realtimeTelemetryBridge';
 import { PUNE_LANDMARKS, PAN_INDIA_LANDMARKS, PuneLocation, getUserCurrentLocation, reverseGeocode, watchUserLiveLocation } from './services/geocodingService';
@@ -52,8 +53,7 @@ import {
   fetchLiveRoadClosures,
   detectClosureIntersections,
   convertClosuresToDynamicEvents,
-  LiveRoadClosure,
-  PUNE_VERIFIED_ROADWORKS
+  LiveRoadClosure
 } from './services/liveClosureService';
 import { WeatherRiskProfile, WEATHER_PROFILES } from './components/Commuter/NocturnalWeatherCard';
 import { AlertCircle, ArrowRight, ChevronDown, ChevronUp, Sliders, ListFilter, PanelLeftClose, PanelLeftOpen, ShieldCheck, Cpu } from 'lucide-react';
@@ -377,26 +377,45 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Warm up and refresh real-time live safe havens around current location
-  useEffect(() => {
-    fetchLiveSafeHavens(origin.coordinates);
-  }, [origin.coordinates[0], origin.coordinates[1]]);
 
   // Real-time Road Construction & Closure State
-  const [liveClosures, setLiveClosures] = useState<LiveRoadClosure[]>(PUNE_VERIFIED_ROADWORKS);
-
-  // Ingest live road closures from Overpass API and map into dynamic edge penalties
+  const [liveClosures, setLiveClosures] = useState<LiveRoadClosure[]>([]);
+  const [overpassStatus, setOverpassStatus] = useState(getOverpassStatus());
+  useEffect(() => subscribeOverpassStatus(setOverpassStatus), []);
+  // When Overpass is backing off, schedule one retry for when the back-off ends.
+  const [overpassRetryTick, setOverpassRetryTick] = useState(0);
   useEffect(() => {
-    fetchLiveRoadClosures().then(closures => {
+    if (overpassStatus.available) return;
+    const wait = Math.max(1000, overpassStatus.backoffUntil - Date.now() + 500);
+    const t = setTimeout(() => setOverpassRetryTick(n => n + 1), wait);
+    return () => clearTimeout(t);
+  }, [overpassStatus]);
+
+  // Warm up and refresh live safe havens around the current location (and retry after an Overpass back-off)
+  useEffect(() => {
+    fetchLiveSafeHavens(origin.coordinates);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [origin.coordinates[0], origin.coordinates[1], overpassRetryTick]);
+
+  // OpenStreetMap roadworks around the current origin -> routing penalties (replaced when the area changes)
+  const closureAreaKey = `${origin.coordinates[0].toFixed(2)},${origin.coordinates[1].toFixed(2)}`;
+  useEffect(() => {
+    let cancelled = false;
+    fetchLiveRoadClosures(origin.coordinates).then(closures => {
+      if (cancelled) return;
       setLiveClosures(closures);
       const closureEvents = convertClosuresToDynamicEvents(closures);
       setDynamicEvents(prev => {
-        const existingIds = new Set(prev.map(e => e.id));
-        const toAdd = closureEvents.filter(e => !existingIds.has(e.id));
-        return [...prev, ...toAdd];
+        const others = prev.filter(e => !e.id.startsWith('event_closure_'));
+        const prevIds = prev.filter(e => e.id.startsWith('event_closure_')).map(e => e.id).sort().join('|');
+        const nextIds = closureEvents.map(e => e.id).sort().join('|');
+        if (prevIds === nextIds) return prev;
+        return [...others, ...closureEvents];
       });
     });
-  }, []);
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [closureAreaKey, overpassRetryTick]);
 
   // Dynamic simulation events
   const [dynamicEvents, setDynamicEvents] = useState<DynamicEvent[]>([
@@ -1325,6 +1344,16 @@ export const App: React.FC = () => {
                   <div className="section-label">
                     <span>Candidate Routes Comparison</span>
                   </div>
+                  {!overpassStatus.available && (
+                    <div
+                      role="status"
+                      data-testid="overpass-unavailable-note"
+                      style={{ fontSize: '10px', lineHeight: 1.35, color: 'var(--text-muted)', margin: '0 2px 6px' }}
+                    >
+                      Some OpenStreetMap data (nearby shelters, roadworks, transit stops) is temporarily unavailable
+                      {overpassStatus.lastError === 'rate_limited' ? ' because the public service is busy' : ''}. Routes are shown without it; Lantern will retry automatically.
+                    </div>
+                  )}
                   <ErrorBoundary fallbackTitle="Route Comparison Error">
                     <RouteComparisonCard
                       routes={routes}

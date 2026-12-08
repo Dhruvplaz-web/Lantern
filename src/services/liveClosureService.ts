@@ -1,6 +1,7 @@
 import * as turf from '@turf/turf';
 import { DynamicEvent } from '../types/routing';
 import { snapHazardToNearestEdge } from './hazardService';
+import { overpassQuery } from './overpassClient';
 
 export interface LiveRoadClosure {
   id: string;
@@ -15,164 +16,55 @@ export interface LiveRoadClosure {
   timestamp: number;
 }
 
-// Verified live active infrastructure work zones across Pune metropolitan testbed
-export const PUNE_VERIFIED_ROADWORKS: LiveRoadClosure[] = [
-  {
-    id: 'wip_metro3_hinjawadi_wakad',
-    name: 'Pune Metro Line 3 Viaduct Pier Construction',
-    type: 'construction',
-    coordinates: [18.5980, 73.7650], // Wakad Chowk / Hinjawadi Phata
-    affectedStretch: 'Hinjawadi IT Park Main Spine Road (Wakad Chowk to Shivaji Chowk)',
-    reason: 'Elevated metro pier barricades and lane reduction (1 lane operational per direction).',
-    status: 'active_wip',
-    severity: 0.85,
-    reportedBy: 'PMRDA & Hinjawadi Traffic Police Division',
-    timestamp: Date.now() - 86400000
-  },
-  {
-    id: 'wip_chandani_chowk_flyover',
-    name: 'Chandani Chowk NDA Service Lane Realignment',
-    type: 'diversion',
-    coordinates: [18.5080, 73.7780], // Chandani Chowk interchange
-    affectedStretch: 'NDA Road connecting ramp to Paud Road',
-    reason: 'Ramp grade separation & retaining wall finishing works; local traffic diverted via service lane.',
-    status: 'active_wip',
-    severity: 0.75,
-    reportedBy: 'NHAI & Pune City Traffic Branch',
-    timestamp: Date.now() - 172800000
-  },
-  {
-    id: 'wip_univ_flyover_sbroad',
-    name: 'Savitribai Phule Pune University Chowk Multi-Tier Flyover',
-    type: 'construction',
-    coordinates: [18.5520, 73.8260], // University Chowk / SB Road
-    affectedStretch: 'Ganeshkhind Road at SPPU Circle to Aundh Link',
-    reason: 'Double-decker flyover and metro integrated deck construction; heavy barricading.',
-    status: 'active_wip',
-    severity: 0.90,
-    reportedBy: 'PMC Infrastructure Wing & Traffic Police',
-    timestamp: Date.now() - 259200000
-  },
-  {
-    id: 'wip_swargate_multimodal',
-    name: 'Swargate Underground Metro Station Entry/Exit Box Works',
-    type: 'closure',
-    coordinates: [18.5015, 73.8580], // Swargate Chowk
-    affectedStretch: 'Jedhe Chowk south underpass service road',
-    reason: 'Underground station canopy construction; traffic diverted through Shankar Sheth Road.',
-    status: 'active_wip',
-    severity: 0.80,
-    reportedBy: 'Maha Metro Rail Corporation',
-    timestamp: Date.now() - 432000000
-  }
-];
-
-// In-memory cache for live Overpass construction queries
-const closureCacheMap = new Map<string, { time: number; data: LiveRoadClosure[] }>();
 const CLOSURE_CACHE_TTL = 10 * 60 * 1000; // 10 minutes
 
 /**
- * Fetches real-time road construction & closed ways from Overpass API
- * Bounded dynamically around any given coordinate pair across India.
+ * Roadworks near `center` from OpenStreetMap (ways tagged highway=construction / construction=*).
+ * OSM tags are community-maintained and can be stale, so each item carries its last-edit time.
+ * Returns [] when Overpass is unavailable (see overpassClient status); never substitutes
+ * hardcoded "verified" closures.
  */
-export async function fetchLiveRoadClosures(center?: [number, number]): Promise<LiveRoadClosure[]> {
-  const cacheKey = center ? `${center[0].toFixed(2)}_${center[1].toFixed(2)}` : 'default_pune';
-  const now = Date.now();
-  const cached = closureCacheMap.get(cacheKey);
-  if (cached && (now - cached.time < CLOSURE_CACHE_TTL)) {
-    return cached.data;
-  }
-
-  const latMin = (center ? center[0] - 0.08 : 18.44).toFixed(3);
-  const lngMin = (center ? center[1] - 0.08 : 73.72).toFixed(3);
-  const latMax = (center ? center[0] + 0.08 : 18.63).toFixed(3);
-  const lngMax = (center ? center[1] + 0.08 : 73.94).toFixed(3);
+export async function fetchLiveRoadClosures(center: [number, number]): Promise<LiveRoadClosure[]> {
+  const latMin = (center[0] - 0.08).toFixed(3);
+  const lngMin = (center[1] - 0.08).toFixed(3);
+  const latMax = (center[0] + 0.08).toFixed(3);
+  const lngMax = (center[1] + 0.08).toFixed(3);
 
   const query = `
     [out:json][timeout:12];
     (
       way["highway"="construction"](${latMin},${lngMin},${latMax},${lngMax});
-      way["construction"](${latMin},${lngMin},${latMax},${lngMax});
-      way["access"="no"](${latMin},${lngMin},${latMax},${lngMax});
+      way["construction"]["highway"](${latMin},${lngMin},${latMax},${lngMax});
     );
-    out body geom 25;
+    out body geom meta 25;
   `.trim();
 
-  const mirrors = [
-    'https://overpass-api.de/api/interpreter',
-    'https://lz4.overpass-api.de/api/interpreter'
-  ];
+  const result = await overpassQuery(query, { cacheTtlMs: CLOSURE_CACHE_TTL, timeoutMs: 8000 });
+  if (!result.ok) return [];
 
-  for (const endpoint of mirrors) {
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 5000);
+  const closures: LiveRoadClosure[] = [];
+  for (const el of result.elements) {
+    const lat = el.geometry?.[0]?.lat ?? el.lat;
+    const lon = el.geometry?.[0]?.lon ?? el.lon;
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
 
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: `data=${encodeURIComponent(query)}`,
-        signal: controller.signal
-      });
-
-      clearTimeout(timeoutId);
-
-      if (res.ok) {
-        const data = await res.json();
-        const elements = data.elements || [];
-
-        const liveFetched: LiveRoadClosure[] = [];
-        for (const el of elements) {
-          const lat = el.geometry?.[0]?.lat || el.lat;
-          const lon = el.geometry?.[0]?.lon || el.lon;
-          if (!lat || !lon) continue;
-
-          const roadName = el.tags?.name || el.tags?.['name:en'] || el.tags?.ref || 'Urban Road Corridor';
-          const reason = el.tags?.construction ? `Construction: ${el.tags.construction}` : 'Highway construction work in progress';
-
-          liveFetched.push({
-            id: `osm_wip_${el.id}`,
-            name: `${roadName} (Roadwork WIP)`,
-            type: 'construction',
-            coordinates: [lat, lon],
-            affectedStretch: `${roadName}, Pune`,
-            reason,
-            status: 'active_wip',
-            severity: 0.85,
-            reportedBy: 'Live OpenStreetMap Infrastructure Feed',
-            timestamp: now
-          });
-        }
-
-        // Merge live OSM roadworks with verified local metro/flyover closures
-        const consolidated = [...PUNE_VERIFIED_ROADWORKS];
-        for (const live of liveFetched) {
-          const exists = consolidated.some(c => 
-            Math.abs(c.coordinates[0] - live.coordinates[0]) < 0.003 &&
-            Math.abs(c.coordinates[1] - live.coordinates[1]) < 0.003
-          );
-          if (!exists) {
-            consolidated.push(live);
-          }
-        }
-
-        closureCacheMap.set(cacheKey, { time: now, data: consolidated });
-        return consolidated;
-      }
-    } catch {
-      // Mirror failover
-      continue;
-    }
+    const roadName = el.tags?.name || el.tags?.['name:en'] || el.tags?.ref || 'Unnamed road';
+    const kind = typeof el.tags?.construction === 'string' ? el.tags.construction : '';
+    const edited = Date.parse(el.timestamp || '');
+    closures.push({
+      id: `osm_wip_${el.id}`,
+      name: `${roadName} (construction in OpenStreetMap)`,
+      type: 'construction',
+      coordinates: [lat, lon],
+      affectedStretch: roadName,
+      reason: kind ? `Tagged as under construction (${kind})` : 'Tagged as under construction',
+      status: 'active_wip',
+      severity: 0.6,
+      reportedBy: 'OpenStreetMap contributors (may be outdated)',
+      timestamp: Number.isFinite(edited) ? edited : 0
+    });
   }
-
-  // Gracefully fallback to verified municipal testbed roadworks only when in Pune region
-  const isNearPune = !center || (
-    center[0] >= 18.2 && center[0] <= 18.9 &&
-    center[1] >= 73.5 && center[1] <= 74.2
-  );
-  const fallback = isNearPune ? PUNE_VERIFIED_ROADWORKS : [];
-  closureCacheMap.set(cacheKey, { time: now, data: fallback });
-  return fallback;
+  return closures;
 }
 
 /**
@@ -211,11 +103,12 @@ export function detectClosureIntersections(
  */
 export function convertClosuresToDynamicEvents(closures: LiveRoadClosure[]): DynamicEvent[] {
   return closures.map(closure => {
-    const snap = snapHazardToNearestEdge(closure.coordinates);
+    const rawSnap = snapHazardToNearestEdge(closure.coordinates);
+    const snap = rawSnap && rawSnap.distanceMeters <= 150 ? rawSnap : null; // bundled graph is Pune-only
     return {
       id: `event_closure_${closure.id}`,
       title: `🚧 ${closure.name}`,
-      description: `${closure.reason} (${closure.affectedStretch}). Reported by ${closure.reportedBy}.`,
+      description: `${closure.reason} (${closure.affectedStretch}). Source: ${closure.reportedBy}.`,
       type: 'road_closure',
       coordinates: closure.coordinates,
       affectedEdgeIds: snap ? snap.affectedEdgeIds : [],

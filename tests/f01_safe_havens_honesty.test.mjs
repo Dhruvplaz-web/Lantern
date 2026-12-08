@@ -42,6 +42,9 @@ test('F-01: no synthetic havens outside Pune when Overpass fails & honest hoursC
     );
 
     // 3. Real Overpass response: verify hoursConfidence & no fake "24/7" default
+    //    (the failure above correctly put the shared Overpass client into back-off; reset it)
+    const overpassClient = await vite.ssrLoadModule('/src/services/overpassClient.ts');
+    overpassClient.resetOverpassClientForTests();
     globalThis.fetch = async () =>
       new Response(
         JSON.stringify({

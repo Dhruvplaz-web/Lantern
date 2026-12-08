@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { overpassQuery } from './overpassClient';
 
 export interface LiveTransitNode {
   id: string;
@@ -214,81 +215,41 @@ export async function fetchLiveTransitNodes(
     out body 60;
   `.trim();
 
-  const endpoints = [
-    'https://overpass-api.de/api/interpreter',
-    'https://lz4.overpass-api.de/api/interpreter'
-  ];
+  const isNearPune =
+    center[0] >= 18.2 && center[0] <= 18.9 &&
+    center[1] >= 73.5 && center[1] <= 74.2;
+  const backbone = isNearPune ? PUNE_KEY_TRANSIT_STATIONS : [];
 
-  for (const endpoint of endpoints) {
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 5500);
+  const result = await overpassQuery(query, { cacheTtlMs: CACHE_TTL_MS, timeoutMs: 8000 });
+  if (!result.ok) return backbone;
 
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: `data=${encodeURIComponent(query)}`,
-        signal: controller.signal
-      });
+  const consolidated = [...backbone];
+  for (const el of result.elements) {
+    const name = el.tags?.name || el.tags?.['name:en'];
+    if (!name || !Number.isFinite(el.lat) || !Number.isFinite(el.lon)) continue;
 
-      clearTimeout(timeoutId);
-
-      if (res.ok) {
-        const data = await res.json();
-        const elements = data.elements || [];
-
-        const liveFetched: LiveTransitNode[] = [];
-        for (const el of elements) {
-          const name = el.tags?.name || el.tags?.['name:en'];
-          if (!name) continue;
-
-          const isMetro = el.tags?.railway === 'station' || el.tags?.station === 'subway';
-          const isBusStation = el.tags?.amenity === 'bus_station';
-          const type: LiveTransitNode['type'] = isMetro ? 'metro_station' : isBusStation ? 'bus_station' : 'bus_stop';
-          const operator = (el.tags?.operator || el.tags?.network || (isMetro ? 'Maha Metro' : 'PMPML')) as LiveTransitNode['operator'];
-
-          liveFetched.push({
-            id: `osm_transit_${el.id}`,
-            name,
-            type,
-            coordinates: [el.lat, el.lon],
-            operator,
-            lineInfo: el.tags?.route_ref ? `Routes: ${el.tags.route_ref}` : isMetro ? 'Metro Transit' : 'Urban Bus Transit',
-            isLit: el.tags?.lit === 'yes',
-            hasShelter: el.tags?.shelter === 'yes'
-          });
-        }
-
-        // Only include Pune backbone when user is within Pune metro region
-        const isNearPune = center && (
-          center[0] >= 18.2 && center[0] <= 18.9 &&
-          center[1] >= 73.5 && center[1] <= 74.2
-        );
-        const backbone = isNearPune ? PUNE_KEY_TRANSIT_STATIONS : [];
-        const consolidated = [...backbone];
-
-        for (const live of liveFetched) {
-          const isDup = consolidated.some(existing => 
-            calculateDistanceMeters(existing.coordinates, live.coordinates) < 50
-          );
-          if (!isDup) {
-            consolidated.push(live);
-          }
-        }
-
-        transitCache.set(cacheKey, { timestamp: now, stops: consolidated });
-        return consolidated;
-      }
-    } catch {
-      continue;
+    const isMetro = el.tags?.railway === 'station' || el.tags?.station === 'subway';
+    const isBusStation = el.tags?.amenity === 'bus_station';
+    const type: LiveTransitNode['type'] = isMetro ? 'metro_station' : isBusStation ? 'bus_station' : 'bus_stop';
+    // Operator only when OSM says so; never assume a Pune operator in other cities.
+    const operator = (el.tags?.operator || el.tags?.network || 'Unknown operator') as LiveTransitNode['operator'];
+    const live: LiveTransitNode = {
+      id: `osm_transit_${el.id}`,
+      name,
+      type,
+      coordinates: [el.lat, el.lon],
+      operator,
+      lineInfo: el.tags?.route_ref ? `Routes: ${el.tags.route_ref}` : isMetro ? 'Rail / metro station' : 'Bus stop',
+      isLit: el.tags?.lit === 'yes',
+      hasShelter: el.tags?.shelter === 'yes'
+    };
+    if (!consolidated.some(existing => calculateDistanceMeters(existing.coordinates, live.coordinates) < 50)) {
+      consolidated.push(live);
     }
   }
 
-  const isNearPune = center && (
-    center[0] >= 18.2 && center[0] <= 18.9 &&
-    center[1] >= 73.5 && center[1] <= 74.2
-  );
-  return isNearPune ? PUNE_KEY_TRANSIT_STATIONS : [];
+  transitCache.set(cacheKey, { timestamp: now, stops: consolidated });
+  return consolidated;
 }
 
 /**

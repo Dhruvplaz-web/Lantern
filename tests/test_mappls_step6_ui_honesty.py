@@ -114,7 +114,7 @@ class TestMapplsStep6UIHonesty(unittest.TestCase):
         # Prevent any live external network calls during UI tests
         page.route("**/api/safe-havens**", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"havens": []})))
         page.route("**/api/reports**", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"reports": []})))
-        page.route("**overpass**", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"elements": []})))
+        page.route("**/api/interpreter**", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"elements": []})))
         page.route("**nominatim**", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps([])))
         page.route("**photon.komoot.io**", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"features": []})))
         page.route("**freeipapi**", lambda route: route.abort())

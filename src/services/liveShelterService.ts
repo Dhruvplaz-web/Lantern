@@ -4,6 +4,7 @@ import { PUNE_SAFE_HAVENS } from '../data/safeHavens';
 import PAN_INDIA_OPEN_DATA from '../data/panIndiaOpenData.json';
 import { fetchMapplsNearbySafeHavens } from './mapplsRoutingService';
 import { apiUrl } from '../config/apiBase';
+import { overpassQuery } from './overpassClient';
 
 interface OsmElement {
   id: number;
@@ -44,15 +45,6 @@ interface CachedShelters {
 const shelterMemoryCache = new Map<string, CachedShelters>();
 const inFlightShelterRequests = new Map<string, Promise<SafeHaven[]>>();
 const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
-let overpassBackoffUntil = 0;
-let overpassBackoffMs = 30000; // 30s initial cooldown on HTTP 429
-
-// Overpass API mirrors for maximum resilience
-const OVERPASS_ENDPOINTS = [
-  'https://overpass-api.de/api/interpreter',
-  'https://lz4.overpass-api.de/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter'
-];
 
 // Subscribers for real-time updates
 type ShelterSubscriber = (havens: SafeHaven[]) => void;
@@ -338,10 +330,6 @@ export async function fetchLiveSafeHavens(
     return inflight;
   }
 
-  if (now < overpassBackoffUntil) {
-    return mergeWithCuratedHavens([], center);
-  }
-
   const requestPromise = (async (): Promise<SafeHaven[]> => {
     // 1. Primary: Query Backend Spatial Store (/api/safe-havens) AND Mappls Nearby (police/hospital/pharmacy) concurrently
     const mapplsRadius = Math.min(Math.max(100, radiusMeters), 10000);
@@ -419,53 +407,26 @@ export async function fetchLiveSafeHavens(
       out center 120;
     `.trim();
 
-    for (const endpoint of OVERPASS_ENDPOINTS) {
-      try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 10000);
-
-        const response = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: `data=${encodeURIComponent(query)}`,
-          signal: controller.signal
-        });
-
-        clearTimeout(timeoutId);
-
-        if (response.status === 429) {
-          // Respect rate limit immediately: engage exponential backoff and stop hammering mirrors
-          overpassBackoffUntil = Date.now() + overpassBackoffMs;
-          overpassBackoffMs = Math.min(5 * 60 * 1000, overpassBackoffMs * 2);
-          break;
-        }
-
-        if (response.ok) {
-          overpassBackoffMs = 30000;
-          const data = await response.json();
-          const elements: OsmElement[] = data.elements || [];
-
-          const normalizedLive: SafeHaven[] = [];
-          for (const el of elements) {
-            const norm = normalizeOsmNodeToSafeHaven(el);
-            if (norm) normalizedLive.push(norm);
-          }
-
-          const consolidated = mergeWithCuratedHavens(normalizedLive, center);
-          shelterMemoryCache.set(cacheKey, { timestamp: Date.now(), havens: consolidated });
-
-          try {
-            localStorage.setItem(`surakshit_shelters_${cacheKey}`, JSON.stringify({ timestamp: Date.now(), havens: consolidated }));
-          } catch {
-            // ignore storage quota exhaustion
-          }
-
-          notifySubscribers(consolidated);
-          return consolidated;
-        }
-      } catch {
-        continue;
+    // Shared client: serialised, de-duplicated, cached, with one back-off for every Overpass caller
+    const overpass = await overpassQuery(query, { cacheTtlMs: CACHE_TTL_MS, timeoutMs: 10000 });
+    if (overpass.ok) {
+      const normalizedLive: SafeHaven[] = [];
+      for (const el of overpass.elements as OsmElement[]) {
+        const norm = normalizeOsmNodeToSafeHaven(el);
+        if (norm) normalizedLive.push(norm);
       }
+
+      const consolidated = mergeWithCuratedHavens(normalizedLive, center);
+      shelterMemoryCache.set(cacheKey, { timestamp: Date.now(), havens: consolidated });
+
+      try {
+        localStorage.setItem(`surakshit_shelters_${cacheKey}`, JSON.stringify({ timestamp: Date.now(), havens: consolidated }));
+      } catch {
+        // ignore storage quota exhaustion
+      }
+
+      notifySubscribers(consolidated);
+      return consolidated;
     }
 
     try {

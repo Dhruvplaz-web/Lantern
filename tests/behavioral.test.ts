@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import * as shelterService from '../src/services/liveShelterService';
+import { resetOverpassClientForTests } from '../src/services/overpassClient';
 import { searchPuneLocations, isWithinIndia } from '../src/services/geocodingService';
 import { getOrchestratedRoutes } from '../src/engine/routing/routeOrchestrator';
 import { calculateSafestRoute } from '../src/engine/routing/safestRouteEngine';
@@ -42,6 +43,8 @@ describe('SurakshitPath Behavioral Test Suite (Real Modules + Recorded Fixtures)
     expect(shelterService.getKnownSafeHavensSync([23.0277, 72.5074])).toHaveLength(0);
     expect(await shelterService.fetchLiveSafeHavens([23.0277, 72.5074], 6500)).toHaveLength(0);
 
+    // The failure above correctly puts the shared Overpass client into back-off; start fresh for the next case.
+    resetOverpassClientForTests();
     globalThis.fetch = async (url) => {
       if (String(url).includes('overpass')) {
         return new Response(JSON.stringify(overpassFixture), { status: 200, headers: { 'Content-Type': 'application/json' } });
