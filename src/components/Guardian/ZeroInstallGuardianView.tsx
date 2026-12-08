@@ -5,6 +5,7 @@ import { apiUrl } from '../../config/apiBase';
 import { parseTrackingHash } from '../../services/locationShareService';
 import { getStreetTileSources } from '../../config/mapTiles';
 import { initiateDirectCall } from '../../services/directActionService';
+import { enableGuardianAlerts, AlertMode } from '../../services/guardianPush';
 
 /**
  * Guardian live tracking page (no install, no account): opened from a link like
@@ -59,7 +60,8 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({ onExitTracking, hash 
   const leafletRef = useRef<typeof LeafletNS | null>(null);
   const [mapReady, setMapReady] = useState(0);
   const centeredOnce = useRef(false);
-  const [alertsOn, setAlertsOn] = useState(() => typeof Notification !== 'undefined' && Notification.permission === 'granted');
+  const [alertMode, setAlertMode] = useState<AlertMode | null>(null);
+  const alertsOn = alertMode === 'push' || alertMode === 'page_open';
   const alerted = useRef<{ overdue: boolean; sos: boolean }>({ overdue: false, sos: false });
 
   // Poll the share
@@ -134,9 +136,8 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({ onExitTracking, hash 
   }, [view?.overdue, view?.sos, view?.status, alertsOn]);
 
   const enableAlerts = async () => {
-    if (typeof Notification === 'undefined') return;
-    const p = await Notification.requestPermission();
-    setAlertsOn(p === 'granted');
+    if (!link) return;
+    setAlertMode(await enableGuardianAlerts(link.shareId, link.viewKey, window.location.href));
   };
 
   // Clock for "x min ago"
@@ -260,10 +261,19 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({ onExitTracking, hash 
           </div>
         )}
 
-        {view?.status === 'active' && view.expected_by && typeof Notification !== 'undefined' && !alertsOn && (
+        {view?.status === 'active' && typeof Notification !== 'undefined' && alertMode === null && (
           <button type="button" onClick={enableAlerts} className="btn-civic" data-testid="guardian-enable-alerts" style={{ padding: '10px', justifyContent: 'center', fontWeight: 700 }}>
-            <Bell size={14} /> Alert me on this device if {view.display_name} is late (keep this page open)
+            <Bell size={14} /> Alert me on this phone if {view.display_name} {view.expected_by ? 'is late or ' : ''}presses SOS
           </button>
+        )}
+        {alertMode && (
+          <div data-testid="guardian-alert-mode" style={{ fontSize: '12px', color: alertMode === 'unavailable' ? '#fde68a' : 'var(--text-secondary)' }}>
+            {alertMode === 'push'
+              ? '🔔 Alerts on: this phone will be notified even if you close this page.'
+              : alertMode === 'page_open'
+                ? '🔔 Alerts on while this page stays open. (On iPhone, add Lantern to the Home Screen for alerts when closed.)'
+                : 'Notifications are blocked for this site. Allow them in your browser settings, or keep this page open and check it.'}
+          </div>
         )}
 
         {isActive && view && (

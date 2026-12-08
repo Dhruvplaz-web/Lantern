@@ -21,6 +21,7 @@ Privacy
   - Only the latest position and a short trail (last 30 points) are kept, never full history.
   - Stopped/expired shares return no location; their rows are deleted 24 h after ending.
 """
+import asyncio
 import hashlib
 import hmac
 import json
@@ -32,7 +33,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from api import state_store
+from api import push, state_store
 from api.database import LOCAL_DB_PATH, init_database
 
 router = APIRouter(prefix="/api/live-share", tags=["live-share"])
@@ -77,6 +78,9 @@ def _conn() -> sqlite3.Connection:
             c.execute("ALTER TABLE live_shares ADD COLUMN expected_by REAL")
         if "arrived" not in cols:
             c.execute("ALTER TABLE live_shares ADD COLUMN arrived INTEGER NOT NULL DEFAULT 0")
+        if "late_notified" not in cols:
+            c.execute("ALTER TABLE live_shares ADD COLUMN late_notified INTEGER NOT NULL DEFAULT 0")
+        push.ensure_schema(c)
         c.commit()
         c.close()
         _schema_ready_for = LOCAL_DB_PATH
@@ -117,6 +121,7 @@ def _purge(conn: sqlite3.Connection, now: float) -> None:
         "DELETE FROM live_shares WHERE COALESCE(stopped_at, expires_at) < ?",
         (now - DELETE_AFTER_END_SEC,),
     )
+    push.purge_orphans(conn)
 
 
 class StartRequest(BaseModel):
@@ -127,6 +132,16 @@ class StartRequest(BaseModel):
 
 class ExtendRequest(BaseModel):
     extra_minutes: int = Field(..., ge=5, le=240)
+
+
+class PushKeys(BaseModel):
+    p256dh: str = Field(..., min_length=20, max_length=200)
+    auth: str = Field(..., min_length=8, max_length=100)
+
+
+class SubscribeRequest(BaseModel):
+    endpoint: str = Field(..., min_length=10, max_length=1000)
+    keys: PushKeys
 
 
 class UpdateRequest(BaseModel):
@@ -144,6 +159,13 @@ def _owner_row(conn: sqlite3.Connection, share_id: str, authorization: Optional[
     if row is None or not token or not hmac.compare_digest(row["owner_hash"], _h(token)):
         raise HTTPException(status_code=404, detail="Share not found")
     return row
+
+
+@router.get("/push-key")
+async def push_key() -> Dict[str, Any]:
+    """Public key guardians' browsers need to subscribe; enabled=false when the server has none."""
+    cfg = push.config()
+    return {"enabled": bool(cfg), "public_key": cfg["public"] if cfg else None}
 
 
 @router.post("/start")
@@ -184,11 +206,12 @@ async def extend_share(share_id: str, req: ExtendRequest, authorization: Optiona
             raise HTTPException(status_code=410, detail="This share has ended.")
         base = max(now, row["expected_by"] or now)
         expected_by = base + req.extra_minutes * 60
+        # A new reach-by time: a later miss should alert again.
         expires_at = min(row["created_at"] + MAX_SHARE_SEC, max(row["expires_at"], expected_by + OVERDUE_GRACE_SEC))
         if expected_by > row["created_at"] + MAX_SHARE_SEC - 15 * 60:
             # Guardians need time after the reach-by moment to notice a missed check-in.
             raise HTTPException(status_code=400, detail="A share can last at most 12 hours. Start a new one.")
-        conn.execute("UPDATE live_shares SET expected_by=?, expires_at=? WHERE share_id=?", (expected_by, expires_at, share_id))
+        conn.execute("UPDATE live_shares SET expected_by=?, expires_at=?, late_notified=0 WHERE share_id=?", (expected_by, expires_at, share_id))
         conn.commit()
     finally:
         conn.close()
@@ -201,7 +224,8 @@ async def arrived_share(share_id: str, authorization: Optional[str] = Header(def
     now = time.time()
     conn = _conn()
     try:
-        _owner_row(conn, share_id, authorization)
+        row = _owner_row(conn, share_id, authorization)
+        already = bool(row["arrived"])
         conn.execute(
             "UPDATE live_shares SET arrived=1, sos=0, stopped_at=COALESCE(stopped_at, ?), last_lat=NULL, last_lon=NULL, "
             "last_accuracy=NULL, last_at=NULL, trail='[]', battery=NULL WHERE share_id=?",
@@ -210,7 +234,68 @@ async def arrived_share(share_id: str, authorization: Optional[str] = Header(def
         conn.commit()
     finally:
         conn.close()
+    if not already:
+        await push.notify_async(LOCAL_DB_PATH, share_id, push.payload_for("arrived", share_id, row["display_name"]))
     return {"ok": True, "arrived_at": now}
+
+
+@router.post("/{share_id}/subscribe")
+async def subscribe(share_id: str, req: SubscribeRequest, request: Request, x_view_key: Optional[str] = Header(default=None)) -> Dict[str, Any]:
+    """A guardian's phone asks to be alerted (late / SOS / arrived) for this share."""
+    ip = request.client.host if request.client else "unknown"
+    if not state_store.rate_limit_hit("live_share_subscribe", ip, 3600.0, 20):
+        raise HTTPException(status_code=429, detail="Too many requests. Try again later.")
+    if not push.config():
+        raise HTTPException(status_code=503, detail="Alerts are not set up on this server.")
+    if not push.endpoint_allowed(req.endpoint):
+        raise HTTPException(status_code=400, detail="This browser's push service is not supported.")
+    now = time.time()
+    conn = _conn()
+    try:
+        row = conn.execute("SELECT * FROM live_shares WHERE share_id = ?", (share_id,)).fetchone()
+        if row is None or not x_view_key or not hmac.compare_digest(row["view_hash"], _h(x_view_key)):
+            raise HTTPException(status_code=404, detail="Share not found or link is incomplete.")
+        if row["stopped_at"] is not None or row["expires_at"] < now:
+            raise HTTPException(status_code=410, detail="This share has ended.")
+        try:
+            push.add_subscription(conn, share_id, req.endpoint, req.keys.p256dh, req.keys.auth)
+        except ValueError as e:
+            raise HTTPException(status_code=409, detail=str(e))
+        conn.commit()
+    finally:
+        conn.close()
+    return {"ok": True}
+
+
+async def check_late_shares(now: Optional[float] = None) -> int:
+    """Sends one 'late' alert per missed reach-by time. Returns how many shares were alerted."""
+    now = now or time.time()
+    conn = _conn()
+    try:
+        rows = conn.execute(
+            "SELECT share_id, display_name, expected_by FROM live_shares WHERE expected_by IS NOT NULL AND expected_by < ? "
+            "AND arrived = 0 AND stopped_at IS NULL AND late_notified = 0 AND expected_by > ?",
+            (now, now - DELETE_AFTER_END_SEC),
+        ).fetchall()
+        for r in rows:
+            conn.execute("UPDATE live_shares SET late_notified = 1 WHERE share_id = ?", (r["share_id"],))
+        conn.commit()
+    finally:
+        conn.close()
+    for r in rows:
+        late_min = max(1, round((now - r["expected_by"]) / 60))
+        await push.notify_async(LOCAL_DB_PATH, r["share_id"], push.payload_for(
+            "late", r["share_id"], r["display_name"], f"They planned to arrive {late_min} min ago."))
+    return len(rows)
+
+
+async def late_alert_loop(interval: float = 30.0) -> None:
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            await check_late_shares()
+        except Exception:  # never let the loop die
+            pass
 
 
 @router.post("/{share_id}/update")
@@ -227,13 +312,17 @@ async def update_share(share_id: str, req: UpdateRequest, authorization: Optiona
         trail.append([round(req.lat, 6), round(req.lon, 6), round(now, 1)])
         trail = trail[-TRAIL_MAX_POINTS:]
         sos = row["sos"] if req.sos is None else int(bool(req.sos))
+        sos_started = bool(sos) and not row["sos"]
         conn.execute(
             "UPDATE live_shares SET last_lat=?, last_lon=?, last_accuracy=?, last_at=?, battery=?, route_name=?, sos=?, trail=? WHERE share_id=?",
             (req.lat, req.lon, req.accuracy_m, now, req.battery, req.route_name, sos, json.dumps(trail), share_id),
         )
         conn.commit()
+        name = row["display_name"]
     finally:
         conn.close()
+    if sos_started:
+        await push.notify_async(LOCAL_DB_PATH, share_id, push.payload_for("sos", share_id, name))
     return {"ok": True, "received_at": now}
 
 

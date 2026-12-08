@@ -122,14 +122,26 @@ self.addEventListener('push', event => {
     icon: '/icon-192.png',
     badge: '/icon-192.png',
     vibrate: data.urgent ? [300, 150, 300, 150, 600] : [200],
-    data: { url: data.url || '/' },
+    data: { url: data.url || null, shareId: data.shareId || null },
   }));
 });
 
+async function trackingLinkFor(shareId) {
+  // Saved on this phone by the guardian page when alerts were turned on (never sent to the server).
+  try {
+    const cache = await caches.open('lantern-track-links');
+    const hit = await cache.match(`/__track/${encodeURIComponent(shareId)}`);
+    return hit ? await hit.text() : null;
+  } catch {
+    return null;
+  }
+}
+
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  const target = (event.notification.data && event.notification.data.url) || '/';
+  const d = event.notification.data || {};
   event.waitUntil((async () => {
+    const target = d.url || (d.shareId && (await trackingLinkFor(d.shareId))) || '/';
     const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const c of all) {
       if (c.url.split('#')[0] === new URL(target, self.location.origin).href.split('#')[0] && 'focus' in c) {

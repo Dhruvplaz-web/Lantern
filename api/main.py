@@ -48,7 +48,14 @@ from api.database import (
 async def lifespan(app: FastAPI):
     # Initialize database tables and seed verified safe havens on startup
     init_database()
-    yield
+    # Guardian "late" alerts (only when web push keys are configured).
+    from api import live_share as _live_share, push as _push
+    task = asyncio.create_task(_live_share.late_alert_loop()) if _push.config() else None
+    try:
+        yield
+    finally:
+        if task:
+            task.cancel()
 
 app = FastAPI(
     title="Lantern Safe-Route Planning Engine",
