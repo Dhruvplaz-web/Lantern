@@ -3,7 +3,7 @@
  * 
  * Provides an instantaneous feedback loop for night travel:
  * - Tier 1: Rapid 5-Star + Tag Sentiment (10 seconds)
- * - Tier 2: Seamless handoff to PMC Civic Hazard Reporting
+ * - Tier 2: Handoff to community hazard reporting
  */
 
 import React, { useState, useEffect } from 'react';
@@ -15,11 +15,13 @@ import {
   CheckCircle2,
   ThumbsUp
 } from 'lucide-react';
+import { apiUrl } from '../../config/apiBase';
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
   onOpenHazardReport: () => void;
+  routeType?: 'safe' | 'balanced' | 'fastest' | 'transit';
   routeName?: string;
   destinationName?: string;
 }
@@ -37,13 +39,17 @@ export const TripFeedbackModal: React.FC<Props> = ({
   isOpen,
   onClose,
   onOpenHazardReport,
+  routeType,
   routeName: _routeName = 'Safe Corridor',
   destinationName = 'Destination'
 }) => {
-  const [rating, setRating] = useState(5);
-  const [selectedTags, setSelectedTags] = useState<string[]>(['lit', 'shops']);
+  // No preselected rating or tags: defaults would bias every answer towards "safe".
+  const [rating, setRating] = useState(0);
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [comments, setComments] = useState('');
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [isSending, setIsSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
 
   // Close on Escape key
   useEffect(() => {
@@ -64,13 +70,39 @@ export const TripFeedbackModal: React.FC<Props> = ({
     );
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSubmitted(true);
-    setTimeout(() => {
-      onClose();
-      setIsSubmitted(false);
-    }, 2000);
+    if (rating < 1 || isSending) return;
+    const url = apiUrl('/api/feedback');
+    if (!url) {
+      setSendError('Feedback needs the Lantern server, which is not configured for this build. Nothing was sent.');
+      return;
+    }
+    setIsSending(true);
+    setSendError(null);
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ route_type: routeType ?? null, rating, tags: selectedTags, comment: comments.trim() || null })
+      });
+      if (!res.ok) {
+        setSendError(res.status === 429 ? 'Too much feedback from this connection. Please try again later.' : 'The server could not save your feedback. Nothing was saved; please try again.');
+        return;
+      }
+      setIsSubmitted(true);
+      setTimeout(() => {
+        onClose();
+        setIsSubmitted(false);
+        setRating(0);
+        setSelectedTags([]);
+        setComments('');
+      }, 2000);
+    } catch {
+      setSendError('Could not reach the Lantern server. Nothing was saved; check your connection and try again.');
+    } finally {
+      setIsSending(false);
+    }
   };
 
   return (
@@ -178,10 +210,10 @@ export const TripFeedbackModal: React.FC<Props> = ({
             <div style={{ textAlign: 'center', padding: '24px 0' }}>
               <CheckCircle2 size={42} color="var(--safe-emerald, #10b981)" style={{ margin: '0 auto 12px auto' }} />
               <div style={{ fontSize: '16px', fontWeight: 800, color: 'var(--text-primary)' }}>
-                Thank you for keeping our communities safe!
+                Thanks, your feedback was saved.
               </div>
               <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                Your feedback calibrates our safety cost weights for fellow nocturnal commuters.
+                It is stored anonymously (no name, location or IP) and will be used to check how well our safety estimates match real trips.
               </div>
             </div>
           ) : (
@@ -280,10 +312,18 @@ export const TripFeedbackModal: React.FC<Props> = ({
                 />
               </div>
 
+              {sendError && (
+                <div role="alert" data-testid="feedback-error" style={{ fontSize: '12px', color: '#fecaca', backgroundColor: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.4)', borderRadius: '8px', padding: '8px 10px' }}>
+                  {sendError}
+                </div>
+              )}
+
               {/* Submit Rating Button */}
               <button
                 type="submit"
+                disabled={rating < 1 || isSending}
                 style={{
+                  opacity: rating < 1 || isSending ? 0.5 : 1,
                   width: '100%',
                   padding: '10px 16px',
                   backgroundColor: 'var(--safe-emerald, #10b981)',
@@ -300,7 +340,7 @@ export const TripFeedbackModal: React.FC<Props> = ({
                 }}
               >
                 <Send size={13} />
-                <span>Submit Trip Rating</span>
+                <span>{isSending ? 'Sending…' : rating < 1 ? 'Choose a rating first' : 'Submit Trip Rating'}</span>
               </button>
 
               {/* Tier 2: PMC Hazard Report Prompt */}

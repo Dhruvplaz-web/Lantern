@@ -96,6 +96,17 @@ def init_database(db_path: Optional[str] = None):
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_citizen_reports_ts ON citizen_reports (created_ts);")
 
     cursor.execute("""
+    CREATE TABLE IF NOT EXISTS trip_feedback (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_ts REAL NOT NULL,
+        route_type TEXT,
+        rating INTEGER NOT NULL,
+        tags TEXT NOT NULL,
+        comment TEXT
+    );
+    """)
+
+    cursor.execute("""
     CREATE TABLE IF NOT EXISTS app_meta (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
@@ -543,3 +554,19 @@ def get_all_scada_feeders() -> List[Dict[str, Any]]:
         "lastHeartbeat": r["last_heartbeat"],
         "coordinates": [r["lat"], r["lon"]]
     } for r in rows]
+
+
+def insert_trip_feedback(route_type: Optional[str], rating: int, tags: List[str], comment: Optional[str]) -> int:
+    """Anonymous end-of-trip feedback: no user id, IP or location is stored."""
+    import json as _json
+    import time as _time
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute(
+        "INSERT INTO trip_feedback (created_ts, route_type, rating, tags, comment) VALUES (?, ?, ?, ?, ?)",
+        (_time.time(), route_type, int(rating), _json.dumps(sorted(set(tags))), comment),
+    )
+    conn.commit()
+    new_id = cur.lastrowid
+    conn.close()
+    return int(new_id)

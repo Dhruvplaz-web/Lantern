@@ -38,6 +38,7 @@ from api.database import (
     count_distinct_reporters_nearby,
     reporter_has_recent_report_nearby,
     get_or_create_meta_secret,
+    insert_trip_feedback,
     get_all_dark_spots,
     get_all_scada_feeders
 )
@@ -709,6 +710,24 @@ async def update_ride_monitoring(ride_id: str, req: RideMonitoringRequest):
     rec["status"] = req.status
     rec["_received_at"] = time.time()
     return {"status": "ok", "ride_id": ride_id, "monitoring": req.monitoring_enabled}
+
+class TripFeedbackCreate(BaseModel):
+    route_type: Optional[Literal["safe", "balanced", "fastest", "transit"]] = None
+    rating: int = Field(..., ge=1, le=5)
+    tags: List[Literal["lit", "shops", "police", "dark", "isolated", "dogs"]] = Field(default_factory=list, max_length=6)
+    comment: Optional[str] = Field(default=None, max_length=500)
+
+
+@app.post("/api/feedback")
+async def create_trip_feedback(req: TripFeedbackCreate, request: Request):
+    """Stores anonymous end-of-trip feedback (no user id, IP or location). Rate-limited per IP."""
+    client_ip = request.client.host if request.client else "unknown"
+    if not state_store.rate_limit_hit("feedback_ip", client_ip, 3600.0, 20):
+        raise HTTPException(status_code=429, detail="Too much feedback from this connection. Please try again later.")
+    comment = html.escape(req.comment.strip()) if req.comment and req.comment.strip() else None
+    feedback_id = insert_trip_feedback(req.route_type, req.rating, list(req.tags), comment)
+    return {"success": True, "id": feedback_id}
+
 
 @app.post("/api/safety/analyze-hazard-risk")
 async def analyze_hazard_risk():

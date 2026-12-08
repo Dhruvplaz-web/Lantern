@@ -1,4 +1,5 @@
 import React from 'react';
+import { getSiteConfig } from '../../config/site';
 import { X, ShieldCheck, Lock, EyeOff, Database, FileText } from 'lucide-react';
 
 interface Props {
@@ -177,11 +178,19 @@ export const PrivacyPolicyModal: React.FC<Props> = ({ isOpen, onClose }) => {
               5. Grievance Redressal &amp; Data Protection Officer (DPO)
             </h3>
             <p style={{ margin: 0 }}>
-              In accordance with DPDPA Rule 4, for data inquiries or privacy grievances, contact our designated Grievance Officer:
+              For data requests or privacy grievances, contact:
               <br />
-              <span style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', color: 'var(--accent-amber)' }}>
-                privacy-officer@surakshitpath.org · Pune Civic Innovation Cell, Shivaji Nagar, Pune 411005
-              </span>
+              {getSiteConfig().privacyEmail ? (
+                <a href={`mailto:${getSiteConfig().privacyEmail}`} style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', color: 'var(--accent-amber)' }}>
+                  {getSiteConfig().privacyEmail}
+                </a>
+              ) : (
+                <span style={{ fontSize: '11px' }}>
+                  A grievance contact has not been configured for this deployment yet. Until it is, open an issue at{' '}
+                  <a href={getSiteConfig().issuesUrl} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-amber)' }}>the project&apos;s GitHub page</a>{' '}
+                  (public; do not include personal details).
+                </span>
+              )}
             </p>
           </section>
         </div>

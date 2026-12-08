@@ -1757,6 +1757,7 @@ export const App: React.FC = () => {
         isOpen={isFeedbackOpen}
         onClose={() => setIsFeedbackOpen(false)}
         onOpenHazardReport={() => setIsReportModalOpen(true)}
+        routeType={activeRoute.routeType}
         routeName={activeRoute.name}
         destinationName={destination ? destination.name : 'Destination'}
       />
@@ -1782,7 +1783,7 @@ export const App: React.FC = () => {
         onClose={() => setIsShareLocationModalOpen(false)}
       />
 
-      {/* Surakshit Kavach BLE Safety Charm & Mesh Hardware Modal */}
+      {/* Lantern Kavach BLE safety charm */}
       <Suspense fallback={null}>
         <LanternHardwareCockpit
           isOpen={isKavachModalOpen}

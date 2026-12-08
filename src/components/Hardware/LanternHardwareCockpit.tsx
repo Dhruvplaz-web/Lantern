@@ -38,7 +38,7 @@ export const LanternHardwareCockpit: React.FC<Props> = ({
       setTelemetry(bleHardwareBridge.getTelemetry());
       if (type === 'hostile_decoupling') {
         showToast('⚠️ HOSTILE DECOUPLING: Charm disconnected without user authorization!');
-        onTriggerSos('Hostile Decoupling: Surakshit-Kavach charm forcibly separated from user');
+        onTriggerSos('Hostile Decoupling: Lantern Kavach charm forcibly separated from user');
       } else if (type === 'hardware_squeeze_sos') {
         showToast('🚨 HARDWARE SQUEEZE SOS: 3-second pressure trigger activated');
         onTriggerSos('Hardware Squeeze Panic: Concealed smart charm squeeze button pressed');
@@ -74,7 +74,7 @@ export const LanternHardwareCockpit: React.FC<Props> = ({
       const nextTelemetry = bleHardwareBridge.getTelemetry();
       setTelemetry(nextTelemetry);
       if (paired) {
-        showToast('Surakshit-Kavach Smart Charm paired over BLE.');
+        showToast('Lantern Kavach charm paired over BLE.');
       } else {
         showToast(nextTelemetry.connectionError || 'Not connected: Bluetooth pairing failed or unsupported.');
       }

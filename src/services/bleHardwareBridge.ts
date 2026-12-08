@@ -1,5 +1,5 @@
 /**
- * Lantern - Surakshit-Kavach Smart Charm Hardware Bridge
+ * Lantern - Lantern Kavach charm Hardware Bridge
  * Bluetooth Low Energy (BLE) Gatt Client, Rolling Heartbeat Interlock,
  * Ambient Lux Sensor Stream & Hostile Decoupling Trigger
  */
@@ -18,7 +18,7 @@ export interface KavachTelemetry {
 
 export type KavachAlertCallback = (type: 'hostile_decoupling' | 'hardware_squeeze_sos' | 'dark_corridor_detected', data?: any) => void;
 
-// Custom 128-bit Bluetooth SIG UUID definitions for Surakshit-Kavach Patent Application
+// Custom 128-bit Bluetooth SIG UUID definitions for Lantern Kavach firmware (must match device)
 export const KAVACH_SERVICE_UUID = '0000fa10-0000-1000-8000-00805f9b34fb';
 export const KAVACH_CHAR_HEARTBEAT_UUID = '0000fa11-0000-1000-8000-00805f9b34fb';
 export const KAVACH_CHAR_LUX_UUID = '0000fa12-0000-1000-8000-00805f9b34fb';
@@ -59,7 +59,7 @@ class BleHardwareBridge {
   }
 
   /**
-   * Pair and establish connection to Surakshit-Kavach Smart Charm via Web Bluetooth.
+   * Pair and establish connection to Lantern Kavach charm via Web Bluetooth.
    * Never silently falls back to simulation if pairing fails or Web Bluetooth is unsupported.
    */
   public async connectCharm(): Promise<boolean> {

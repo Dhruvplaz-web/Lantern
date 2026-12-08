@@ -99,7 +99,7 @@ export const SafetyToolsDropdown: React.FC<Props> = ({
     },
     {
       id: 'kavach_iot',
-      title: 'Surakshit Kavach IoT',
+      title: 'Lantern Kavach',
       subtitle: currentLanguage === 'mr' ? 'स्मार्ट चार्म ब्लूटूथ पेअरिंग' : currentLanguage === 'hi' ? 'स्मार्ट चार्म ब्लूटूथ पेयरिंग' : 'BLE hardware charm pairing & SOS telemetry',
       icon: <Bluetooth size={15} color="#c084fc" />,
       badgeBg: 'rgba(168, 85, 247, 0.12)',

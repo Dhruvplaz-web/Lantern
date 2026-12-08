@@ -1,4 +1,5 @@
 import React from 'react';
+import { getSiteConfig } from '../../config/site';
 import { X, Eye, Keyboard, Volume2, Sparkles } from 'lucide-react';
 
 interface Props {
@@ -145,8 +146,12 @@ export const AccessibilityStatementModal: React.FC<Props> = ({ isOpen, onClose }
               Feedback &amp; Accessibility Assistance
             </h3>
             <p style={{ margin: 0, fontSize: '12px' }}>
-              If you experience any accessibility barriers while using Lantern, please contact our team at{' '}
-              <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--accent-amber)' }}>accessibility@surakshitpath.org</span>. We endeavor to resolve issues within 3 business days.
+              If you experience any accessibility barriers while using Lantern, please{' '}
+              {getSiteConfig().contactEmail ? (
+                <>email <a href={`mailto:${getSiteConfig().contactEmail}`} style={{ fontFamily: 'var(--font-mono)', color: 'var(--accent-amber)' }}>{getSiteConfig().contactEmail}</a>.</>
+              ) : (
+                <>open an issue on <a href={getSiteConfig().issuesUrl} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-amber)' }}>the project&apos;s GitHub page</a> (public).</>
+              )}
             </p>
           </section>
         </div>
