@@ -138,6 +138,12 @@ export const PrivacyPolicyModal: React.FC<Props> = ({ isOpen, onClose }) => {
               <li><strong>Map and data providers:</strong> loading the map contacts OpenStreetMap tile servers, CARTO's basemap servers (night map, and as a backup when OpenStreetMap tiles fail), and NASA GIBS if you pick the night-lights layer; nearby transit stops, closures and shelters are looked up via the OpenStreetMap Overpass API. These providers see your IP address and the map area you are viewing, as with any website.</li>
               <li><strong>Optional AI photo check:</strong> only if you tick the box on a hazard report, the photo, category and description are sent through Lantern's server to Google Gemini for that one check. Lantern does not store them for the check, and the result is only a suggestion. Google's own terms apply to that request.</li>
               <li><strong>Abuse protection:</strong> to rate-limit requests, Lantern's server briefly keeps a one-way keyed hash of your IP address with a timestamp (never the address itself); these entries are discarded after the limit window (minutes to an hour).</li>
+              <li><strong>Safe-arrival timer (optional):</strong> if you set a &quot;reach by&quot; time when sharing, the server stores that time with the share. If it passes and you have not tapped &quot;I&apos;ve arrived&quot; or stopped sharing, people with your link keep seeing your last position, battery level and short trail until the share record is deleted 24 hours later, because that is when they need it most. Tapping &quot;I&apos;ve arrived&quot; or &quot;Stop sharing&quot; deletes your position at once.</li>
+              <li><strong>Guardian alerts:</strong> if a guardian turns on alerts on their phone, their browser&apos;s push address is stored with your share (at most 5 devices) and deleted with it. Alerts are delivered by the guardian&apos;s browser maker (for example Google, Apple or Mozilla), which sees the alert text (your share name and &quot;late&quot;, &quot;SOS&quot; or &quot;arrived&quot;). The tracking link itself stays on the guardian&apos;s phone.</li>
+              <li><strong>SOS text messages:</strong> &quot;Text my guardians&quot; opens your phone&apos;s own SMS app with your location filled in; you send it. Lantern does not see or store the message.</li>
+              <li><strong>Trip feedback (optional):</strong> &quot;How did this trip feel?&quot; stores your answer, any tags and note, the hour, travel mode, route type and the route&apos;s predicted safety score. No name, account, IP address or location is stored with it. Summaries are visible only to Lantern&apos;s administrators.</li>
+              <li><strong>Saved on your device:</strong> the app itself, map tiles you viewed and night-map files for areas you used are stored in your browser so Lantern works offline. They contain map data, not personal data, and you can clear them in your browser settings.</li>
+              <li><strong>Organisation accounts (staff only):</strong> city staff and other organisation members sign in; we store their name, email, organisation, role and an audit log of changes they make (for example report status updates).</li>
               <li><strong>Sign-in (optional):</strong> handled by Google Firebase Authentication if you choose to log in.</li>
             </ul>
           </section>
@@ -147,7 +153,7 @@ export const PrivacyPolicyModal: React.FC<Props> = ({ isOpen, onClose }) => {
               <EyeOff size={14} color="var(--safe-emerald)" /> 2. Anti-Redlining &amp; Algorithmic Fairness
             </h3>
             <p style={{ margin: 0 }}>
-              Unlike commercial ride-hailing apps that stigmatize neighborhoods by training models on historical FIR arrest figures (which reflect police patrolling bias), Lantern scores roads from infrastructure data, not crime statistics: road type, limited city street-lighting data, nearby police stations, hospitals and shelters, and recent community reports. These are estimates, not measurements.
+              Lantern does not use crime statistics, which would label whole neighbourhoods. Roads are scored from open map data: road type, mapped lighting and streetlights (OpenStreetMap and Mapillary street photos), NASA satellite night-light measurements, EU built-up-area maps, places open at the hour you travel, nearby police stations, hospitals and transit, and community reports confirmed by several people. These are estimates, not measurements, and contain no personal data.
             </p>
           </section>
 
@@ -159,7 +165,7 @@ export const PrivacyPolicyModal: React.FC<Props> = ({ isOpen, onClose }) => {
               When activating Guardian Mode or triggering the National 112 emergency escalation:
             </p>
             <ul style={{ margin: '8px 0 0 18px', padding: 0 }}>
-              <li>Live sharing ends at the time you choose (30 minutes to 4 hours) or when you press Stop; the shared position is deleted immediately.</li>
+              <li>Live sharing ends at the time you choose (up to 12 hours with a safe-arrival timer), when you tap &quot;I&apos;ve arrived&quot;, or when you press Stop; the shared position is then deleted immediately (except after a missed arrival time, see above).</li>
               <li>The share link contains a secret key; Lantern stores only a one-way hash of it. Anyone you forward the link to can see your position while sharing is on.</li>
               <li>Route-deviation checks run on your device.</li>
               <li>Calling 112 uses your phone's dialler; Lantern does not contact emergency services on your behalf.</li>
@@ -171,7 +177,7 @@ export const PrivacyPolicyModal: React.FC<Props> = ({ isOpen, onClose }) => {
               4. Data Retention &amp; Erasure (Right to be Forgotten)
             </h3>
             <p style={{ margin: 0 }}>
-              Local cache entries in IndexedDB or LocalStorage can be purged at any moment via your browser settings or our one-click offline cache wipe in the application footer.
+              Live positions: deleted when sharing ends (missed arrival: within 24 hours). Share records and guardian alert addresses: 24 hours after the share ends. Hazard reports: shown for 24 hours, kept for city follow-up. Trip feedback: anonymous, kept to improve safety estimates. Rate-limit entries: minutes to an hour. Data on your device (app, map tiles, night maps, settings) can be cleared at any time in your browser settings or with the offline cache wipe in the footer.
             </p>
           </section>
 
@@ -209,7 +215,7 @@ export const PrivacyPolicyModal: React.FC<Props> = ({ isOpen, onClose }) => {
           }}
         >
           <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-            Effective Date: September 2026 · Version 1.2
+            Effective Date: December 2026 · Version 1.3
           </div>
           <button
             onClick={onClose}
