@@ -74,6 +74,18 @@ export async function fetchMapplsStatus(): Promise<MapplsStatusResponse> {
   }
 }
 
+// In-flight coalescing: the Safe and Fastest solvers (and React StrictMode double effects) issue the
+// same direct request concurrently. Share one network call per identical URL while it is pending.
+const inflightRouteRequests = new Map<string, Promise<MapplsRouteResult[]>>();
+
+function cloneRouteResults(results: MapplsRouteResult[]): MapplsRouteResult[] {
+  return results.map(r => ({
+    ...r,
+    coordinates: r.coordinates.map(c => [c[0], c[1]] as [number, number]),
+    maneuvers: [...r.maneuvers],
+  }));
+}
+
 /**
  * Queries backend Mappls proxy (/api/mappls/route) and returns all valid GeoJSON-decoded
  * road-aligned route candidates (primary + alternatives).
@@ -92,6 +104,15 @@ export async function fetchMapplsRoutes(
   );
   if (!url) return [];
 
+  let pending = inflightRouteRequests.get(url);
+  if (!pending) {
+    pending = requestMapplsRoutes(url).finally(() => inflightRouteRequests.delete(url));
+    inflightRouteRequests.set(url, pending);
+  }
+  return cloneRouteResults(await pending);
+}
+
+async function requestMapplsRoutes(url: string): Promise<MapplsRouteResult[]> {
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 5000);

@@ -15,7 +15,11 @@ COPY api/ ./api
 COPY db/ ./db
 
 ENV PYTHONPATH=/app
+# Behind a hosting load balancer (Render, Hugging Face, etc.) the socket peer is the proxy, so every
+# user would share ONE per-IP rate-limit bucket. Trust X-Forwarded-For from the platform proxy.
+# Only safe when the container is reachable solely through that proxy; narrow to the proxy's IPs if known.
+ENV FORWARDED_ALLOW_IPS="*"
 
 EXPOSE 8000
 
-CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]

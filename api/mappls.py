@@ -101,11 +101,14 @@ async def _cached_or_dedup(
     cache_key: str,
     ttl_sec: float,
     fetcher: Callable[[], Awaitable[Dict[str, Any]]],
+    before_upstream: Optional[Callable[[], None]] = None,
 ) -> Dict[str, Any]:
     """
     ToS-safe RAM-only short-TTL cache + in-flight request coalescing.
     - Identical concurrent requests share a single upstream asyncio.Task (1 upstream call).
     - Subsequent sequential requests within ttl_sec hit RAM cache (0 upstream calls, 0 quota).
+    - before_upstream (e.g. the per-IP rate limit) runs ONLY when a new upstream call is about to
+      start, so cache hits and coalesced requests never count against a client's limit.
     - Never persisted to disk or database.
     """
     now = time.time()
@@ -120,6 +123,9 @@ async def _cached_or_dedup(
     existing = _inflight_tasks.get(cache_key)
     if existing is not None and not existing.done():
         return await asyncio.shield(existing)
+
+    if before_upstream is not None:
+        before_upstream()
 
     task: asyncio.Task = asyncio.create_task(fetcher())
     _inflight_tasks[cache_key] = task
@@ -442,7 +448,6 @@ async def mappls_route(
     alternatives: bool = Query(True),
 ) -> Dict[str, Any]:
     """Proxies Mappls route_adv / route_eta with GeoJSON decoding, RAM-only short TTL cache, and in-flight dedup."""
-    _check_per_ip_rate_limit(request)
     clean_locs = _validate_locations_param(locations)
     cache_key = f"route:{resource}:{profile}:{int(alternatives)}:{_cache_key_locations(clean_locs)}"
 
@@ -494,7 +499,7 @@ async def mappls_route(
             "routes": normalized,
         }
 
-    return await _cached_or_dedup(cache_key, ROUTE_CACHE_TTL_SEC, _fetch_route)
+    return await _cached_or_dedup(cache_key, ROUTE_CACHE_TTL_SEC, _fetch_route, lambda: _check_per_ip_rate_limit(request))
 
 
 @router.get("/nearby")
@@ -511,7 +516,6 @@ async def mappls_nearby(
     police/hospital are marked 'likely' (Indian statutory 24h emergency services, unverified) and
     all others are marked 'unknown'. NEVER sets 'verified_24_7'. Never fabricates coordinates.
     """
-    _check_per_ip_rate_limit(request)
     if not (math.isfinite(lat) and math.isfinite(lon)):
         raise HTTPException(status_code=422, detail="lat and lon must be finite numbers.")
 
@@ -588,7 +592,7 @@ async def mappls_nearby(
             "havens": havens,
         }
 
-    return await _cached_or_dedup(cache_key, NEARBY_CACHE_TTL_SEC, _fetch_nearby)
+    return await _cached_or_dedup(cache_key, NEARBY_CACHE_TTL_SEC, _fetch_nearby, lambda: _check_per_ip_rate_limit(request))
 
 
 @router.get("/autosuggest")
@@ -599,7 +603,6 @@ async def mappls_autosuggest(
     lon: Optional[float] = Query(None, ge=68.0, le=98.0, allow_inf_nan=False),
 ) -> Dict[str, Any]:
     """Proxies Mappls India Autosuggest with RAM-only short TTL cache and in-flight dedup."""
-    _check_per_ip_rate_limit(request)
     clean_q = query.strip()
     params: Dict[str, str] = {"query": clean_q}
     loc_bucket = "none"
@@ -647,4 +650,4 @@ async def mappls_autosuggest(
             "suggestions": suggestions,
         }
 
-    return await _cached_or_dedup(cache_key, AUTOSUGGEST_CACHE_TTL_SEC, _fetch_autosuggest)
+    return await _cached_or_dedup(cache_key, AUTOSUGGEST_CACHE_TTL_SEC, _fetch_autosuggest, lambda: _check_per_ip_rate_limit(request))
