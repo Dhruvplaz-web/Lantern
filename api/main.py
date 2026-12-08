@@ -80,7 +80,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
     allow_credentials=False,
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
 )
 
@@ -751,10 +751,12 @@ async def get_live_footfall(
 from api.mappls import router as mappls_router
 from api.live_share import router as live_share_router
 from api.ai_assess import router as ai_assess_router
+from api.accounts import router as accounts_router
 from api import state_store
 app.include_router(mappls_router)
 app.include_router(live_share_router)
 app.include_router(ai_assess_router)
+app.include_router(accounts_router)
 
 if __name__ == "__main__":
     import uvicorn
