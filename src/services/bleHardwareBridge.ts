@@ -6,6 +6,8 @@
 
 export interface KavachTelemetry {
   isConnected: boolean;
+  isSimulated: boolean;
+  connectionError?: string;
   batteryPercent: number;
   ambientLux: number;
   lastHeartbeatTime: number;
@@ -26,10 +28,11 @@ export const KAVACH_CHAR_PANIC_UUID = '0000fa14-0000-1000-8000-00805f9b34fb';
 class BleHardwareBridge {
   private telemetry: KavachTelemetry = {
     isConnected: false,
-    batteryPercent: 94,
+    isSimulated: false,
+    batteryPercent: 0,
     ambientLux: 45,
     lastHeartbeatTime: 0,
-    rssiDbm: -58,
+    rssiDbm: 0,
     firmwareVersion: 'v1.0.4-PROD',
     isHostileDecoupled: false
   };
@@ -37,14 +40,6 @@ class BleHardwareBridge {
   private alertListeners: KavachAlertCallback[] = [];
   private heartbeatInterval: ReturnType<typeof setInterval> | null = null;
   private watchdogCheckInterval: ReturnType<typeof setInterval> | null = null;
-  private isSimulatedMode: boolean = true;
-
-  constructor() {
-    // Check if Web Bluetooth API is natively supported in user's browser
-    if (typeof navigator !== 'undefined' && 'bluetooth' in navigator) {
-      this.isSimulatedMode = false;
-    }
-  }
 
   public getTelemetry(): KavachTelemetry {
     return { ...this.telemetry };
@@ -64,30 +59,53 @@ class BleHardwareBridge {
   }
 
   /**
-   * Pair and establish encrypted connection to Surakshit-Kavach Smart Charm
+   * Pair and establish connection to Surakshit-Kavach Smart Charm via Web Bluetooth.
+   * Never silently falls back to simulation if pairing fails or Web Bluetooth is unsupported.
    */
   public async connectCharm(): Promise<boolean> {
-    if (!this.isSimulatedMode && typeof navigator !== 'undefined' && 'bluetooth' in navigator) {
-      try {
-        const device = await (navigator as any).bluetooth.requestDevice({
-          filters: [{ namePrefix: 'KAVACH-' }],
-          optionalServices: [KAVACH_SERVICE_UUID]
-        });
-        const server = await device.gatt?.connect();
-        if (server) {
-          this.telemetry.isConnected = true;
-          this.telemetry.lastHeartbeatTime = Date.now();
-          this.startHeartbeatWatchdog();
-          return true;
-        }
-      } catch (err) {
-        console.warn('[BleHardwareBridge] Web Bluetooth pairing failed or was cancelled. Engaging active simulator:', err);
-      }
+    if (typeof navigator === 'undefined' || !('bluetooth' in navigator)) {
+      this.telemetry.isConnected = false;
+      this.telemetry.isSimulated = false;
+      this.telemetry.connectionError = 'Not connected: Web Bluetooth is not supported on this browser or device.';
+      return false;
     }
 
-    // Connect via simulated local BLE peripheral
+    try {
+      const device = await (navigator as any).bluetooth.requestDevice({
+        filters: [{ namePrefix: 'KAVACH-' }],
+        optionalServices: [KAVACH_SERVICE_UUID]
+      });
+      const server = await device.gatt?.connect();
+      if (server) {
+        this.telemetry.isConnected = true;
+        this.telemetry.isSimulated = false;
+        this.telemetry.isHostileDecoupled = false;
+        this.telemetry.connectionError = undefined;
+        this.telemetry.lastHeartbeatTime = Date.now();
+        this.startHeartbeatWatchdog();
+        return true;
+      }
+      this.telemetry.isConnected = false;
+      this.telemetry.isSimulated = false;
+      this.telemetry.connectionError = 'Not connected: GATT server connection failed.';
+      return false;
+    } catch (err) {
+      this.telemetry.isConnected = false;
+      this.telemetry.isSimulated = false;
+      this.telemetry.connectionError =
+        err instanceof Error ? `Not connected: ${err.message}` : 'Not connected: Bluetooth pairing failed or was cancelled.';
+      return false;
+    }
+  }
+
+  /**
+   * Explicit opt-in demo simulation mode. Clearly flagged as isSimulated = true.
+   */
+  public connectSimulatedCharm(): boolean {
     this.telemetry.isConnected = true;
+    this.telemetry.isSimulated = true;
     this.telemetry.isHostileDecoupled = false;
+    this.telemetry.connectionError = undefined;
     this.telemetry.lastHeartbeatTime = Date.now();
     this.telemetry.batteryPercent = 92;
     this.telemetry.rssiDbm = -52;
@@ -100,6 +118,8 @@ class BleHardwareBridge {
    */
   public disconnectCharm(): void {
     this.telemetry.isConnected = false;
+    this.telemetry.isSimulated = false;
+    this.telemetry.connectionError = undefined;
     if (this.heartbeatInterval) clearInterval(this.heartbeatInterval);
     if (this.watchdogCheckInterval) clearInterval(this.watchdogCheckInterval);
     this.heartbeatInterval = null;

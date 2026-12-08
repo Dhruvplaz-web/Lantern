@@ -39,6 +39,7 @@ export const LocationSearchBox: React.FC<Props> = ({
   const [selectedIndex, setSelectedIndex] = useState<number>(-1);
   const [isLocatingGps, setIsLocatingGps] = useState(false);
   const [gpsError, setGpsError] = useState<string | null>(null);
+  const [havenNotice, setHavenNotice] = useState<{ type: 'police' | 'hospital'; message: string } | null>(null);
   const [isFallbackModalOpen, setIsFallbackModalOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   // Recent Searches stored in localStorage
@@ -101,24 +102,26 @@ export const LocationSearchBox: React.FC<Props> = ({
       return true;
     });
 
-    const fallbackHaven = {
-      id: type === 'police' ? 'haven_nearest_police' : 'haven_nearest_hospital',
-      name: type === 'police' ? 'Police Station & Emergency ERSS (112)' : 'Civil / District Trauma Hospital (108)',
-      address: '24/7 Verified Emergency Facility',
-      timing: '24/7 Active',
-      coordinates: [
-        Number((userCoords[0] + (type === 'police' ? 0.0028 : -0.0028)).toFixed(5)),
-        Number((userCoords[1] + 0.0025).toFixed(5))
-      ] as [number, number]
-    };
-
     const locatedFiltered = filtered.filter((h): h is typeof h & { coordinates: [number, number] } => Boolean(h.coordinates));
-    let closestHaven = locatedFiltered[0] || fallbackHaven;
+    if (locatedFiltered.length === 0) {
+      setHavenNotice({
+        type,
+        message:
+          type === 'police'
+            ? 'No verified police station found near your current origin.'
+            : 'No verified hospital found near your current origin.'
+      });
+      return;
+    }
+
+    setHavenNotice(null);
+    let closestHaven = locatedFiltered[0];
     let minD = Infinity;
+    const cosLat = Math.cos((userCoords[0] * Math.PI) / 180);
 
     locatedFiltered.forEach(haven => {
       const dLat = (haven.coordinates[0] - userCoords[0]) * 111139;
-      const dLng = (haven.coordinates[1] - userCoords[1]) * 105000;
+      const dLng = (haven.coordinates[1] - userCoords[1]) * 111320 * cosLat;
       const d = dLat * dLat + dLng * dLng;
       if (d < minD) {
         minD = d;
@@ -126,11 +129,18 @@ export const LocationSearchBox: React.FC<Props> = ({
       }
     });
 
+    const distanceMeters = Math.round(Math.sqrt(minD));
+    const distanceLabel =
+      distanceMeters >= 1000
+        ? `${(distanceMeters / 1000).toFixed(1)} km away`
+        : `${distanceMeters} m away`;
+    const farWarning = distanceMeters > 5000 ? ' (far from origin)' : '';
+
     const havenLoc: PuneLocation = {
       id: closestHaven.id,
       name: closestHaven.name,
-      subtitle: `${closestHaven.address} (${closestHaven.timing})`,
-      coordinates: closestHaven.coordinates!,
+      subtitle: `${distanceLabel}${farWarning} · ${closestHaven.address} (${closestHaven.timing})`,
+      coordinates: closestHaven.coordinates,
       category: 'landmark'
     };
     onSelectDestination(havenLoc);
@@ -836,6 +846,58 @@ export const LocationSearchBox: React.FC<Props> = ({
                   <span>Nearest 24/7 Hospital</span>
                 </button>
               </div>
+
+              {havenNotice && (
+                <div
+                  role="alert"
+                  style={{
+                    padding: '8px 10px',
+                    borderRadius: '8px',
+                    backgroundColor: 'rgba(239, 68, 68, 0.1)',
+                    border: '1px solid rgba(239, 68, 68, 0.35)',
+                    fontSize: '11px',
+                    color: '#fca5a5',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '6px'
+                  }}
+                >
+                  <span>{havenNotice.message}</span>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <a
+                      href="tel:112"
+                      style={{
+                        padding: '4px 10px',
+                        borderRadius: '6px',
+                        backgroundColor: '#ef4444',
+                        color: '#ffffff',
+                        fontWeight: 700,
+                        textDecoration: 'none',
+                        fontSize: '11px'
+                      }}
+                    >
+                      Call 112 (Emergency)
+                    </a>
+                    {havenNotice.type === 'hospital' && (
+                      <a
+                        href="tel:108"
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: '6px',
+                          backgroundColor: 'rgba(239, 68, 68, 0.25)',
+                          border: '1px solid rgba(239, 68, 68, 0.5)',
+                          color: '#fecaca',
+                          fontWeight: 700,
+                          textDecoration: 'none',
+                          fontSize: '11px'
+                        }}
+                      >
+                        Call 108 (Ambulance)
+                      </a>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* Recent Searches Section */}
               {recentSearches.length > 0 && (

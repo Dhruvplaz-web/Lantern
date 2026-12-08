@@ -66,14 +66,25 @@ export const SurakshitKavachCockpit: React.FC<Props> = ({
     if (telemetry.isConnected) {
       bleHardwareBridge.disconnectCharm();
       setTelemetry(bleHardwareBridge.getTelemetry());
-      showToast('Charm disconnected normally.');
+      showToast('Charm disconnected.');
     } else {
       setIsPairing(true);
-      await bleHardwareBridge.connectCharm();
+      const paired = await bleHardwareBridge.connectCharm();
       setIsPairing(false);
-      setTelemetry(bleHardwareBridge.getTelemetry());
-      showToast('Surakshit-Kavach Smart Charm paired over encrypted BLE 5.3.');
+      const nextTelemetry = bleHardwareBridge.getTelemetry();
+      setTelemetry(nextTelemetry);
+      if (paired) {
+        showToast('Surakshit-Kavach Smart Charm paired over BLE.');
+      } else {
+        showToast(nextTelemetry.connectionError || 'Not connected: Bluetooth pairing failed or unsupported.');
+      }
     }
+  };
+
+  const handleStartSimulation = () => {
+    bleHardwareBridge.connectSimulatedCharm();
+    setTelemetry(bleHardwareBridge.getTelemetry());
+    showToast('SIMULATED mode active. No real hardware is connected.');
   };
 
   if (!isOpen) return null;
@@ -173,56 +184,120 @@ export const SurakshitKavachCockpit: React.FC<Props> = ({
 
         {/* Content Body */}
         <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '16px', maxHeight: '78vh', overflowY: 'auto' }}>
+          {/* Permanent SIMULATED Warning Banner */}
+          {telemetry.isSimulated && (
+            <div style={{
+              padding: '8px 12px',
+              borderRadius: '8px',
+              backgroundColor: 'rgba(245, 158, 11, 0.16)',
+              border: '1px solid rgba(245, 158, 11, 0.5)',
+              color: '#fbbf24',
+              fontSize: '11px',
+              fontWeight: 700,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px'
+            }}>
+              <span>SIMULATED MODE — Demo telemetry only. Provides no real hardware protection.</span>
+              <span style={{
+                padding: '2px 6px',
+                borderRadius: '4px',
+                backgroundColor: '#f59e0b',
+                color: '#111827',
+                fontSize: '9px',
+                fontWeight: 800
+              }}>
+                SIMULATED
+              </span>
+            </div>
+          )}
+
           {/* Hardware Connection Card */}
           <div style={{
             backgroundColor: 'var(--surface-card)',
-            border: `1px solid ${telemetry.isConnected ? 'rgba(16, 185, 129, 0.4)' : 'var(--border-subtle)'}`,
+            border: `1px solid ${telemetry.isConnected ? (telemetry.isSimulated ? 'rgba(245, 158, 11, 0.5)' : 'rgba(16, 185, 129, 0.4)') : 'var(--border-subtle)'}`,
             borderRadius: '12px',
             padding: '16px',
             display: 'flex',
             alignItems: 'center',
-            justifyContent: 'space-between'
+            justifyContent: 'space-between',
+            gap: '12px',
+            flexWrap: 'wrap'
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
               <div style={{
                 width: '42px',
                 height: '42px',
                 borderRadius: '50%',
-                backgroundColor: telemetry.isConnected ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.12)',
+                backgroundColor: telemetry.isConnected ? (telemetry.isSimulated ? 'rgba(245, 158, 11, 0.15)' : 'rgba(16, 185, 129, 0.15)') : 'rgba(239, 68, 68, 0.12)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center'
               }}>
-                {telemetry.isConnected ? <BluetoothConnected size={20} color="var(--safe-emerald)" /> : <BluetoothOff size={20} color="#f87171" />}
+                {telemetry.isConnected ? <BluetoothConnected size={20} color={telemetry.isSimulated ? '#f59e0b' : 'var(--safe-emerald)'} /> : <BluetoothOff size={20} color="#f87171" />}
               </div>
               <div>
                 <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <span>{telemetry.isConnected ? 'Kavach-01 Linked' : 'Charm Disconnected'}</span>
-                  {telemetry.isConnected && <span style={{ fontSize: '10px', color: 'var(--safe-emerald)', fontWeight: 600 }}>• Active Sync</span>}
+                  <span>
+                    {telemetry.isConnected
+                      ? telemetry.isSimulated
+                        ? 'Kavach-01 (SIMULATED)'
+                        : 'Kavach-01 Linked'
+                      : 'Not connected'}
+                  </span>
+                  {telemetry.isConnected && !telemetry.isSimulated && (
+                    <span style={{ fontSize: '10px', color: 'var(--safe-emerald)', fontWeight: 600 }}>• Active Sync</span>
+                  )}
+                  {telemetry.isConnected && telemetry.isSimulated && (
+                    <span style={{ fontSize: '9px', padding: '1px 6px', borderRadius: '4px', backgroundColor: '#f59e0b', color: '#111827', fontWeight: 800 }}>
+                      SIMULATED
+                    </span>
+                  )}
                 </div>
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                  UUID: {KAVACH_SERVICE_UUID.slice(0, 18)}...
+                <div style={{ fontSize: '11px', color: telemetry.connectionError ? '#fca5a5' : 'var(--text-muted)' }}>
+                  {telemetry.connectionError || `UUID: ${KAVACH_SERVICE_UUID.slice(0, 18)}...`}
                 </div>
               </div>
             </div>
 
-            <button
-              onClick={handleToggleConnect}
-              disabled={isPairing}
-              className="btn-civic"
-              style={{
-                padding: '8px 14px',
-                fontSize: '11px',
-                fontWeight: 700,
-                borderRadius: '8px',
-                backgroundColor: telemetry.isConnected ? 'rgba(239, 68, 68, 0.15)' : 'rgba(16, 185, 129, 0.15)',
-                color: telemetry.isConnected ? '#f87171' : '#34d399',
-                borderColor: telemetry.isConnected ? '#ef4444' : '#10b981',
-                minHeight: '40px'
-              }}
-            >
-              {isPairing ? 'Pairing...' : telemetry.isConnected ? 'Disconnect' : 'Pair Charm'}
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              {!telemetry.isConnected && (
+                <button
+                  onClick={handleStartSimulation}
+                  className="btn-civic"
+                  style={{
+                    padding: '8px 12px',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    borderRadius: '8px',
+                    backgroundColor: 'rgba(245, 158, 11, 0.12)',
+                    color: '#fbbf24',
+                    borderColor: 'rgba(245, 158, 11, 0.45)',
+                    minHeight: '40px'
+                  }}
+                >
+                  Start Demo Simulation
+                </button>
+              )}
+              <button
+                onClick={handleToggleConnect}
+                disabled={isPairing}
+                className="btn-civic"
+                style={{
+                  padding: '8px 14px',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  borderRadius: '8px',
+                  backgroundColor: telemetry.isConnected ? 'rgba(239, 68, 68, 0.15)' : 'rgba(16, 185, 129, 0.15)',
+                  color: telemetry.isConnected ? '#f87171' : '#34d399',
+                  borderColor: telemetry.isConnected ? '#ef4444' : '#10b981',
+                  minHeight: '40px'
+                }}
+              >
+                {isPairing ? 'Pairing...' : telemetry.isConnected ? 'Disconnect' : 'Pair Charm'}
+              </button>
+            </div>
           </div>
 
           {/* Telemetry Metrics Grid */}
