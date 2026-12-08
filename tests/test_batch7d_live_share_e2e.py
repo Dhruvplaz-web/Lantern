@@ -100,6 +100,59 @@ class TestLiveShareE2E(unittest.TestCase):
             self.assertEqual(errors, [])
             browser.close()
 
+    def test_safe_arrival_timer_overdue_prompt_and_arrived(self):
+        import sqlite3
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            errors = []
+            ctx = browser.new_context(viewport={"width": 1280, "height": 900},
+                                      geolocation={"latitude": 18.52, "longitude": 73.85, "accuracy": 15},
+                                      permissions=["geolocation"])
+            c = ctx.new_page()
+            c.clock.install()
+            c.on("pageerror", lambda e: errors.append(str(e)))
+            c.route("**/*", self._local_only)
+            c.goto(BASE + "/", wait_until="domcontentloaded")
+            c.get_by_text("Share Location", exact=True).first.click(timeout=20000)
+            c.get_by_placeholder("e.g. Priya").fill("Asha")
+            c.get_by_role("button", name="Reach in 15 min").click()
+            c.get_by_role("button", name="Start sharing").click()
+            c.wait_for_selector("[data-testid='live-share-link']", timeout=20000)
+            link = c.locator("[data-testid='live-share-link']").inner_text().strip()
+            self.assertIn("Reach by", c.locator(".modal-dialog").inner_text())
+            c.get_by_role("button", name="Close").click()
+            self.assertIn("Live · by", c.locator("[data-testid='safe-arrival-bar']").inner_text())
+
+            g = browser.new_context(viewport={"width": 420, "height": 860}).new_page()
+            g.on("pageerror", lambda e: errors.append(str(e)))
+            g.route("**/*", self._local_only)
+            g.goto(link, wait_until="domcontentloaded")
+            g.wait_for_selector("[data-testid='guardian-status']", timeout=20000)
+            self.assertIn("Reach by", g.locator("[data-testid='guardian-status']").inner_text())
+            self.assertEqual(g.locator("[data-testid='guardian-overdue']").count(), 0)
+
+            # Server side: the reach-by time passes.
+            share_id = link.split("#")[1].split(".")[0]
+            db = sqlite3.connect(LOCAL_DB_PATH)
+            db.execute("UPDATE live_shares SET expected_by = ? WHERE share_id = ?", (time.time() - 300, share_id))
+            db.commit()
+            db.close()
+            g.wait_for_selector("[data-testid='guardian-overdue']", timeout=25000)
+            self.assertIn("Asha has not confirmed arriving", g.locator("[data-testid='guardian-overdue']").inner_text())
+            self.assertGreater(g.locator("[data-testid='guardian-map'] .leaflet-container, [data-testid='guardian-map'].leaflet-container").count(), 0)
+
+            # Phone side: 16 minutes later the app asks "Are you safe?"
+            c.clock.fast_forward("16:00")
+            c.wait_for_selector("[data-testid='checkin-prompt']", timeout=10000)
+            c.get_by_role("button", name="I've arrived safely").click()
+            c.wait_for_selector("[data-testid='arrived-toast']", timeout=15000)
+
+            g.wait_for_selector("[data-testid='guardian-arrived']", timeout=25000)
+            self.assertIn("Asha arrived safely", g.locator("[data-testid='guardian-arrived']").inner_text())
+            self.assertEqual(g.locator("[data-testid='guardian-overdue']").count(), 0)
+            self.assertEqual(errors, [])
+            browser.close()
+
 
 if __name__ == "__main__":
     unittest.main()

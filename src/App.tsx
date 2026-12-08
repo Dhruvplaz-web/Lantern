@@ -77,6 +77,7 @@ import { FloatingSosButton } from './components/Emergency/FloatingSosButton';
 import { EmergencyAssistCard } from './components/Emergency/EmergencyAssistCard';
 import { FakeCallModal } from './components/Emergency/FakeCallModal';
 import { LocationShareModal } from './components/Emergency/LocationShareModal';
+import { SafeArrivalBar } from './components/Emergency/SafeArrivalBar';
 import { TripFeedbackModal } from './components/Commuter/TripFeedbackModal';
 import { StreetViewData } from './components/Map/StreetViewModal';
 import { getStreetViewDataForSegment } from './data/streetViewData';
@@ -1804,7 +1805,10 @@ export const App: React.FC = () => {
       <LocationShareModal
         isOpen={isShareLocationModalOpen}
         onClose={() => setIsShareLocationModalOpen(false)}
+        suggestedReachByMinutes={destination && routes ? Math.min(480, Math.max(5, Math.ceil((activeRoute.durationMinutes + 10) / 5) * 5)) : undefined}
       />
+
+      {!isTrackingMode && <SafeArrivalBar onSos={() => setIsSosOpen(true)} />}
 
       {/* Lantern Kavach BLE safety charm */}
       <Suspense fallback={null}>

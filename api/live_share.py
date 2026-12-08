@@ -7,7 +7,14 @@ Flow
   3. Guardian opens  /?mode=track#<share_id>.<view_key>  and polls GET /api/live-share/<id>
      with the view key (X-View-Key header). The key lives in the URL fragment, so it is never
      sent in Referer headers or written to server access logs.
-  4. Commuter stops (POST /stop) or the share expires; the position data is wiped immediately.
+  4. Commuter stops (POST /stop), confirms arrival (POST /arrived) or the share expires; the
+     position data is wiped immediately.
+
+Safe-arrival timer (optional)
+  The commuter can say when they expect to arrive ("reach by"). If that time passes without
+  "I've arrived", the guardian page shows the trip as OVERDUE. If the share then ends without
+  arrival (for example the phone died), the last known position stays visible to guardians for
+  up to 24 hours, because that is exactly when they need it; it is deleted after that.
 
 Privacy
   - Only SHA-256 hashes of the owner token and view key are stored.
@@ -50,7 +57,9 @@ CREATE TABLE IF NOT EXISTS live_shares (
     battery INTEGER,
     route_name TEXT,
     sos INTEGER NOT NULL DEFAULT 0,
-    trail TEXT NOT NULL DEFAULT '[]'
+    trail TEXT NOT NULL DEFAULT '[]',
+    expected_by REAL,
+    arrived INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_live_shares_expires ON live_shares (expires_at);
 """
@@ -63,6 +72,12 @@ def _conn() -> sqlite3.Connection:
         init_database()
         c = sqlite3.connect(LOCAL_DB_PATH, timeout=10)
         c.executescript(_SCHEMA)
+        cols = {r[1] for r in c.execute("PRAGMA table_info(live_shares)")}
+        if "expected_by" not in cols:
+            c.execute("ALTER TABLE live_shares ADD COLUMN expected_by REAL")
+        if "arrived" not in cols:
+            c.execute("ALTER TABLE live_shares ADD COLUMN arrived INTEGER NOT NULL DEFAULT 0")
+        c.commit()
         c.close()
         _schema_ready_for = LOCAL_DB_PATH
     c = sqlite3.connect(LOCAL_DB_PATH, timeout=10)
@@ -79,12 +94,24 @@ def _h(secret: str) -> str:
     return hashlib.sha256(secret.encode()).hexdigest()
 
 
+MAX_SHARE_SEC = 12 * 3600.0
+OVERDUE_GRACE_SEC = 3600.0  # sharing keeps running at least this long after "reach by"
+
+
+def _missed(row: sqlite3.Row, now: float) -> bool:
+    """Reach-by time passed with no "I've arrived" and the share was not stopped on purpose."""
+    return row["expected_by"] is not None and now > row["expected_by"] and not row["arrived"] and row["stopped_at"] is None
+
+
 def _purge(conn: sqlite3.Connection, now: float) -> None:
     # Wipe location data from shares that have ended, and delete rows long after they ended.
+    # Exception: a share that ended after a missed reach-by time keeps its last position for
+    # guardians until the row is deleted (24 h).
     conn.execute(
         "UPDATE live_shares SET last_lat=NULL, last_lon=NULL, last_accuracy=NULL, last_at=NULL, trail='[]', battery=NULL "
-        "WHERE (expires_at < ? OR stopped_at IS NOT NULL) AND last_lat IS NOT NULL",
-        (now,),
+        "WHERE (stopped_at IS NOT NULL OR (expires_at < ? AND NOT (expected_by IS NOT NULL AND expected_by < ? AND arrived = 0))) "
+        "AND last_lat IS NOT NULL",
+        (now, now),
     )
     conn.execute(
         "DELETE FROM live_shares WHERE COALESCE(stopped_at, expires_at) < ?",
@@ -95,6 +122,11 @@ def _purge(conn: sqlite3.Connection, now: float) -> None:
 class StartRequest(BaseModel):
     display_name: str = Field(default="Lantern user", min_length=1, max_length=40)
     expires_in_minutes: int = Field(default=120, ge=15, le=480)
+    expected_in_minutes: Optional[int] = Field(default=None, ge=5, le=480)
+
+
+class ExtendRequest(BaseModel):
+    extra_minutes: int = Field(..., ge=5, le=240)
 
 
 class UpdateRequest(BaseModel):
@@ -124,17 +156,61 @@ async def start_share(req: StartRequest, request: Request) -> Dict[str, Any]:
     owner_token = secrets.token_urlsafe(32)
     view_key = secrets.token_urlsafe(18)
     expires_at = now + req.expires_in_minutes * 60
+    expected_by = None
+    if req.expected_in_minutes is not None:
+        expected_by = now + req.expected_in_minutes * 60
+        expires_at = min(now + MAX_SHARE_SEC, max(expires_at, expected_by + OVERDUE_GRACE_SEC))
     conn = _conn()
     try:
         _purge(conn, now)
         conn.execute(
-            "INSERT INTO live_shares (share_id, owner_hash, view_hash, display_name, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (share_id, _h(owner_token), _h(view_key), req.display_name.strip(), now, expires_at),
+            "INSERT INTO live_shares (share_id, owner_hash, view_hash, display_name, created_at, expires_at, expected_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (share_id, _h(owner_token), _h(view_key), req.display_name.strip(), now, expires_at, expected_by),
         )
         conn.commit()
     finally:
         conn.close()
-    return {"share_id": share_id, "owner_token": owner_token, "view_key": view_key, "expires_at": expires_at}
+    return {"share_id": share_id, "owner_token": owner_token, "view_key": view_key, "expires_at": expires_at, "expected_by": expected_by}
+
+
+@router.post("/{share_id}/extend")
+async def extend_share(share_id: str, req: ExtendRequest, authorization: Optional[str] = Header(default=None)) -> Dict[str, Any]:
+    """Moves the reach-by time later ("I need 15 more minutes"); clears an overdue state."""
+    now = time.time()
+    conn = _conn()
+    try:
+        row = _owner_row(conn, share_id, authorization)
+        if row["stopped_at"] is not None or row["expires_at"] < now:
+            raise HTTPException(status_code=410, detail="This share has ended.")
+        base = max(now, row["expected_by"] or now)
+        expected_by = base + req.extra_minutes * 60
+        expires_at = min(row["created_at"] + MAX_SHARE_SEC, max(row["expires_at"], expected_by + OVERDUE_GRACE_SEC))
+        if expected_by > row["created_at"] + MAX_SHARE_SEC - 15 * 60:
+            # Guardians need time after the reach-by moment to notice a missed check-in.
+            raise HTTPException(status_code=400, detail="A share can last at most 12 hours. Start a new one.")
+        conn.execute("UPDATE live_shares SET expected_by=?, expires_at=? WHERE share_id=?", (expected_by, expires_at, share_id))
+        conn.commit()
+    finally:
+        conn.close()
+    return {"ok": True, "expected_by": expected_by, "expires_at": expires_at}
+
+
+@router.post("/{share_id}/arrived")
+async def arrived_share(share_id: str, authorization: Optional[str] = Header(default=None)) -> Dict[str, Any]:
+    """'I've arrived safely': ends sharing, wipes the position, tells guardians the trip is done."""
+    now = time.time()
+    conn = _conn()
+    try:
+        _owner_row(conn, share_id, authorization)
+        conn.execute(
+            "UPDATE live_shares SET arrived=1, sos=0, stopped_at=COALESCE(stopped_at, ?), last_lat=NULL, last_lon=NULL, "
+            "last_accuracy=NULL, last_at=NULL, trail='[]', battery=NULL WHERE share_id=?",
+            (now, share_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return {"ok": True, "arrived_at": now}
 
 
 @router.post("/{share_id}/update")
@@ -194,10 +270,13 @@ async def view_share(share_id: str, request: Request, x_view_key: Optional[str] 
     if row is None or not x_view_key or not hmac.compare_digest(row["view_hash"], _h(x_view_key)):
         raise HTTPException(status_code=404, detail="Share not found or link is incomplete.")
 
-    if row["stopped_at"] is not None:
+    missed = _missed(row, now)
+    if row["arrived"]:
+        status = "arrived"
+    elif row["stopped_at"] is not None:
         status = "stopped"
     elif row["expires_at"] < now:
-        status = "expired"
+        status = "missed" if missed else "expired"
     else:
         status = "active"
     body: Dict[str, Any] = {
@@ -205,9 +284,13 @@ async def view_share(share_id: str, request: Request, x_view_key: Optional[str] 
         "display_name": row["display_name"],
         "started_at": row["created_at"],
         "expires_at": row["expires_at"],
+        "expected_by": row["expected_by"],
+        "overdue": missed,
+        "overdue_seconds": round(now - row["expected_by"]) if missed else 0,
+        "arrived_at": row["stopped_at"] if row["arrived"] else None,
         "server_time": now,
     }
-    if status == "active":
+    if status in ("active", "missed"):
         body.update({
             "sos": bool(row["sos"]),
             "route_name": row["route_name"],

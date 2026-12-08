@@ -120,3 +120,79 @@ describe('Batch 7D: commuter live sharing service', () => {
     expect(calls.length).toBe(0);
   });
 });
+
+describe('Safe-arrival timer and low battery (phone side)', () => {
+  const calls: { url: string; init: RequestInit }[] = [];
+  let battery = { level: 0.8, charging: false };
+  beforeEach(() => {
+    mem.clear();
+    calls.length = 0;
+    battery = { level: 0.8, charging: false };
+    vi.stubGlobal('navigator', {
+      geolocation: {
+        getCurrentPosition: (ok: (p: any) => void) => ok(pos(18.52, 73.85)),
+        watchPosition: () => 3,
+        clearWatch: vi.fn()
+      },
+      getBattery: async () => battery,
+      vibrate: vi.fn()
+    });
+    vi.stubGlobal('window', { location: { origin: 'https://lantern.example' } });
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
+      calls.push({ url: String(url), init });
+      const now = Date.now() / 1000;
+      if (String(url).endsWith('/start')) {
+        return new Response(JSON.stringify({ share_id: 'shareABCDEFGH', owner_token: 'tok', view_key: 'viewKEY12345678', expires_at: now + 7200, expected_by: now + 1200 }), { status: 200 });
+      }
+      if (String(url).endsWith('/extend')) return new Response(JSON.stringify({ ok: true, expected_by: now + 2100, expires_at: now + 7200 }), { status: 200 });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }));
+  });
+  afterEach(() => {
+    locationShareService.stopSharing();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('sends the reach-by time and asks "are you safe?" when it passes', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const s = await locationShareService.startSharing('Mom', '', { expectedInMinutes: 20 });
+    expect(JSON.parse(String(calls.find(c => c.url.endsWith('/start'))!.init.body)).expected_in_minutes).toBe(20);
+    expect(s.expectedBy).toBeGreaterThan(Date.now());
+    expect(locationShareService.getSession().checkInDue).toBe(false);
+    vi.advanceTimersByTime(20 * 60 * 1000 + 1000);
+    expect(locationShareService.getSession().checkInDue).toBe(true);
+  });
+
+  it('+15 min moves the time and clears the prompt; "arrived" ends sharing', async () => {
+    await locationShareService.startSharing('Mom', '', { expectedInMinutes: 20 });
+    expect(await locationShareService.extendCheckIn(15)).toBe(true);
+    const sess = locationShareService.getSession();
+    expect(sess.checkInDue).toBe(false);
+    expect(JSON.parse(String(calls.find(c => c.url.endsWith('/extend'))!.init.body))).toEqual({ extra_minutes: 15 });
+    expect(await locationShareService.confirmArrived()).toBe(true);
+    expect(calls.some(c => c.url.endsWith('/arrived'))).toBe(true);
+    expect(locationShareService.getSession().isActive).toBe(false);
+    expect(locationShareService.getSession().arrivedAt).toBeGreaterThan(0);
+    expect(mem.size).toBe(0);
+  });
+
+  it('if "arrived" cannot reach the server, sharing continues and says so', async () => {
+    await locationShareService.startSharing('Mom', '', { expectedInMinutes: 20 });
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline'); }));
+    expect(await locationShareService.confirmArrived()).toBe(false);
+    expect(locationShareService.getSession().isActive).toBe(true);
+    expect(locationShareService.getSession().error).toMatch(/not been told you arrived/);
+  });
+
+  it('marks low battery (not while charging)', async () => {
+    battery = { level: 0.12, charging: false };
+    await locationShareService.startSharing();
+    expect(locationShareService.getSession().lowBattery).toBe(true);
+    expect(locationShareService.getSession().batteryLevel).toBe(12);
+    locationShareService.stopSharing();
+    battery = { level: 0.12, charging: true };
+    await locationShareService.startSharing();
+    expect(locationShareService.getSession().lowBattery).toBe(false);
+  });
+});

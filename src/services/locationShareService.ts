@@ -8,6 +8,11 @@
  * - Positions are sent at most every 10 s (sooner after moving 25 m). Browsers may pause location
  *   while the screen is locked or the tab is in the background; the guardian page then shows how
  *   old the last position is rather than pretending it is live.
+ * - Safe-arrival timer (optional): "reach by" a time. When it passes, Lantern asks "Are you
+ *   safe?" here, and the guardian page shows the trip as overdue until "I've arrived" or "+15 min".
+ *   If the phone dies, guardians keep seeing the last known position (server side).
+ * - Low battery (15% or less): positions are sent every 30 s instead of 10 s to make the battery
+ *   last; guardians see the battery level.
  */
 import { apiUrl } from '../config/apiBase';
 
@@ -28,6 +33,14 @@ export interface LocationShareSession {
   sendStatus: 'idle' | 'ok' | 'retrying';
   sos: boolean;
   error: string | null;
+  /** Reach-by time (ms), or 0 when no safe-arrival timer is set. */
+  expectedBy: number;
+  /** The reach-by time has passed without "I've arrived". */
+  checkInDue: boolean;
+  batteryLevel: number | null;
+  lowBattery: boolean;
+  /** Set when the person confirmed arrival (ms). */
+  arrivedAt: number;
 }
 
 interface StoredShare {
@@ -38,12 +51,15 @@ interface StoredShare {
   startedAt: number;
   contactName: string;
   contactPhone: string;
+  expectedBy?: number | null; // seconds
 }
 
 type LocationListener = (session: LocationShareSession) => void;
 
 const STORAGE_KEY = 'lantern_live_share_v1';
 const SEND_INTERVAL_MS = 10_000;
+const LOW_BATTERY_SEND_INTERVAL_MS = 30_000;
+const LOW_BATTERY_PERCENT = 15;
 const SEND_DISTANCE_M = 25;
 
 const EMPTY: LocationShareSession = {
@@ -60,7 +76,12 @@ const EMPTY: LocationShareSession = {
   lastSentAt: 0,
   sendStatus: 'idle',
   sos: false,
-  error: null
+  error: null,
+  expectedBy: 0,
+  checkInDue: false,
+  batteryLevel: null,
+  lowBattery: false,
+  arrivedAt: 0
 };
 
 export function buildTrackingUrl(shareId: string, viewKey: string, origin?: string): string {
@@ -107,6 +128,7 @@ function writeStored(s: StoredShare | null) {
 class LocationShareService {
   private watchId: number | null = null;
   private expiryTimer: ReturnType<typeof setTimeout> | null = null;
+  private checkInTimer: ReturnType<typeof setTimeout> | null = null;
   private listeners: Set<LocationListener> = new Set();
   private share: StoredShare | null = null;
   private lastSentCoords: [number, number] | null = null;
@@ -151,7 +173,7 @@ class LocationShareService {
   public async startSharing(
     contactName = 'Guardian',
     contactPhone = '',
-    opts: { durationMinutes?: number; displayName?: string } = {}
+    opts: { durationMinutes?: number; displayName?: string; expectedInMinutes?: number | null } = {}
   ): Promise<LocationShareSession> {
     if (this.session.isActive) return this.getSession();
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -170,14 +192,15 @@ class LocationShareService {
       return this.fail(msg);
     });
 
-    let created: { share_id: string; owner_token: string; view_key: string; expires_at: number };
+    let created: { share_id: string; owner_token: string; view_key: string; expires_at: number; expected_by?: number | null };
     try {
       const res = await fetch(startUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           display_name: (opts.displayName || 'Lantern user').slice(0, 40),
-          expires_in_minutes: Math.min(480, Math.max(15, Math.round(opts.durationMinutes ?? 120)))
+          expires_in_minutes: Math.min(480, Math.max(15, Math.round(opts.durationMinutes ?? 120))),
+          ...(opts.expectedInMinutes ? { expected_in_minutes: Math.min(480, Math.max(5, Math.round(opts.expectedInMinutes))) } : {})
         })
       });
       if (!res.ok) {
@@ -195,7 +218,8 @@ class LocationShareService {
       expiresAt: created.expires_at,
       startedAt: Date.now(),
       contactName,
-      contactPhone
+      contactPhone,
+      expectedBy: created.expected_by ?? null
     };
     writeStored(stored);
     this.activate(stored);
@@ -219,9 +243,11 @@ class LocationShareService {
       trustedContactPhone: stored.contactPhone,
       startedAt: stored.startedAt,
       shareUrl: buildTrackingUrl(stored.shareId, stored.viewKey),
-      expiresAt: stored.expiresAt * 1000
+      expiresAt: stored.expiresAt * 1000,
+      expectedBy: stored.expectedBy ? stored.expectedBy * 1000 : 0
     };
     this.notify();
+    this.armCheckIn();
 
     this.watchId = navigator.geolocation.watchPosition(
       pos => { void this.handlePosition(pos, false); },
@@ -240,10 +266,11 @@ class LocationShareService {
     const coords: [number, number] = [pos.coords.latitude, pos.coords.longitude];
     this.set({ coordinates: coords, accuracyMeters: Math.round(pos.coords.accuracy), lastUpdatedAt: Date.now() });
 
+    const interval = this.session.lowBattery ? LOW_BATTERY_SEND_INTERVAL_MS : SEND_INTERVAL_MS;
     const due =
       force || sos !== undefined ||
       !this.lastSentCoords ||
-      Date.now() - this.session.lastSentAt >= SEND_INTERVAL_MS ||
+      Date.now() - this.session.lastSentAt >= interval ||
       metersBetween(this.lastSentCoords, coords) >= SEND_DISTANCE_M;
     if (!due || (this.sending && sos === undefined)) return;
     await this.send(coords, pos.coords.accuracy, sos);
@@ -257,7 +284,11 @@ class LocationShareService {
     let battery: number | undefined;
     try {
       const b = await (navigator as any).getBattery?.();
-      if (b && typeof b.level === 'number') battery = Math.round(b.level * 100);
+      if (b && typeof b.level === 'number') {
+        battery = Math.round(b.level * 100);
+        const charging = Boolean(b.charging);
+        this.set({ batteryLevel: battery, lowBattery: !charging && battery <= LOW_BATTERY_PERCENT });
+      }
     } catch {
       // battery API unavailable
     }
@@ -291,7 +322,81 @@ class LocationShareService {
     return this.session.sos === active && this.session.sendStatus === 'ok';
   }
 
+  private armCheckIn() {
+    if (this.checkInTimer) clearTimeout(this.checkInTimer);
+    this.checkInTimer = null;
+    const at = this.session.expectedBy;
+    if (!at || !this.session.isActive) return;
+    const fire = () => {
+      if (!this.session.isActive) return;
+      this.set({ checkInDue: true });
+      try {
+        navigator.vibrate?.([400, 200, 400, 200, 800]);
+      } catch {
+        // vibration unavailable
+      }
+    };
+    const wait = at - Date.now();
+    if (wait <= 0) fire();
+    else this.checkInTimer = setTimeout(fire, Math.min(wait, 2_147_000_000));
+  }
+
+  /** Moves the reach-by time later ("I need more time"). */
+  public async extendCheckIn(extraMinutes = 15): Promise<boolean> {
+    if (!this.share) return false;
+    const url = apiUrl(`/api/live-share/${encodeURIComponent(this.share.shareId)}/extend`);
+    if (!url) return false;
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.share.ownerToken}` },
+        body: JSON.stringify({ extra_minutes: extraMinutes })
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        this.set({ error: body?.detail || 'Could not add time. Your guardian may see you as late.' });
+        return false;
+      }
+      const data = await res.json();
+      this.share = { ...this.share, expectedBy: data.expected_by, expiresAt: data.expires_at };
+      writeStored(this.share);
+      this.set({ expectedBy: data.expected_by * 1000, expiresAt: data.expires_at * 1000, checkInDue: false, error: null });
+      if (this.expiryTimer) clearTimeout(this.expiryTimer);
+      this.expiryTimer = setTimeout(() => this.endLocally('Sharing ended at the time you chose.'), Math.max(0, data.expires_at * 1000 - Date.now()));
+      this.armCheckIn();
+      return true;
+    } catch {
+      this.set({ error: 'No connection: could not add time. Your guardian may see you as late.' });
+      return false;
+    }
+  }
+
+  /** "I've arrived safely": tells guardians, stops sharing and deletes the shared position. */
+  public async confirmArrived(): Promise<boolean> {
+    const share = this.share;
+    if (!share) return false;
+    const url = apiUrl(`/api/live-share/${encodeURIComponent(share.shareId)}/arrived`);
+    let ok = false;
+    if (url) {
+      try {
+        const res = await fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${share.ownerToken}` }, keepalive: true });
+        ok = res.ok;
+      } catch {
+        ok = false;
+      }
+    }
+    if (!ok) {
+      this.set({ error: 'No connection: your guardian has not been told you arrived. Try again, or call them.' });
+      return false;
+    }
+    this.endLocally(null);
+    this.set({ arrivedAt: Date.now() });
+    return true;
+  }
+
   private endLocally(message: string | null) {
+    if (this.checkInTimer) clearTimeout(this.checkInTimer);
+    this.checkInTimer = null;
     if (this.watchId !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
       navigator.geolocation.clearWatch(this.watchId);
     }
@@ -300,7 +405,7 @@ class LocationShareService {
     this.expiryTimer = null;
     this.share = null;
     writeStored(null);
-    this.session = { ...this.session, isActive: false, sendStatus: 'idle', sos: false, error: message };
+    this.session = { ...this.session, isActive: false, sendStatus: 'idle', sos: false, checkInDue: false, error: message };
     this.notify();
   }
 

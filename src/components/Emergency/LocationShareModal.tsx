@@ -14,6 +14,8 @@ interface Props {
   isOpen: boolean;
   onClose: () => void;
   onSharingStarted?: (session: LocationShareSession) => void;
+  /** Minutes to suggest for "reach by" (e.g. the route's travel time + 10). */
+  suggestedReachByMinutes?: number;
 }
 
 const DURATIONS = [
@@ -27,7 +29,7 @@ function digitsOnly(phone: string): string {
   return phone.replace(/[^0-9+]/g, '');
 }
 
-export const LocationShareModal: React.FC<Props> = ({ isOpen, onClose, onSharingStarted }) => {
+export const LocationShareModal: React.FC<Props> = ({ isOpen, onClose, onSharingStarted, suggestedReachByMinutes }) => {
   const { user } = useAuth();
   const guardians = user?.trustedGuardians || [];
 
@@ -36,6 +38,11 @@ export const LocationShareModal: React.FC<Props> = ({ isOpen, onClose, onSharing
   );
   const [displayName, setDisplayName] = useState(user?.displayName?.split(' ')[0] || '');
   const [duration, setDuration] = useState(120);
+  const [reachBy, setReachBy] = useState<number | null>(suggestedReachByMinutes ?? null);
+  React.useEffect(() => {
+    if (isOpen && !locationShareService.getSession().isActive) setReachBy(suggestedReachByMinutes ?? null);
+  }, [isOpen, suggestedReachByMinutes]);
+  const reachOptions = Array.from(new Set([...(suggestedReachByMinutes ? [suggestedReachByMinutes] : []), 15, 30, 60])).sort((a, b) => a - b);
   const [isStarting, setIsStarting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [session, setSession] = useState<LocationShareSession>(locationShareService.getSession());
@@ -51,7 +58,8 @@ export const LocationShareModal: React.FC<Props> = ({ isOpen, onClose, onSharing
     try {
       const s = await locationShareService.startSharing(selected.name, selected.phone, {
         durationMinutes: duration,
-        displayName: displayName.trim() || 'Lantern user'
+        displayName: displayName.trim() || 'Lantern user',
+        expectedInMinutes: reachBy
       });
       onSharingStarted?.(s);
     } catch (err: any) {
@@ -61,9 +69,10 @@ export const LocationShareModal: React.FC<Props> = ({ isOpen, onClose, onSharing
     }
   };
 
-  const message = `I'm sharing my live location with you on Lantern until ${
-    session.expiresAt ? new Date(session.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'later'
-  }. Open: ${session.shareUrl}`;
+  const at = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const message = session.expectedBy
+    ? `I'm on my way and sharing my live location on Lantern. I should reach by ${at(session.expectedBy)}; if I don't confirm I've arrived, the page will show me as late. Open: ${session.shareUrl}`
+    : `I'm sharing my live location with you on Lantern until ${session.expiresAt ? at(session.expiresAt) : 'later'}. Open: ${session.shareUrl}`;
   const phone = digitsOnly(selected.phone);
   const whatsappHref = `https://wa.me/${phone.replace(/^\+/, '')}?text=${encodeURIComponent(message)}`;
   const smsHref = `sms:${phone}?body=${encodeURIComponent(message)}`;
@@ -141,6 +150,23 @@ export const LocationShareModal: React.FC<Props> = ({ isOpen, onClose, onSharing
               </div>
             </div>
 
+            <div style={{ marginBottom: '16px' }} data-testid="reach-by-options">
+              <div style={{ fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '6px' }}>Safe-arrival timer</div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                <button type="button" style={pill(reachBy === null)} aria-pressed={reachBy === null} onClick={() => setReachBy(null)}>No timer</button>
+                {reachOptions.map(m => (
+                  <button key={m} type="button" style={pill(reachBy === m)} aria-pressed={reachBy === m} onClick={() => setReachBy(m)}>
+                    {m === suggestedReachByMinutes ? `Reach in ${m} min (your route)` : m >= 60 ? `Reach in ${m / 60} h` : `Reach in ${m} min`}
+                  </button>
+                ))}
+              </div>
+              <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '6px', lineHeight: 1.4 }}>
+                {reachBy
+                  ? `If you haven't tapped "I've arrived" by then, Lantern asks if you're safe and your guardian sees you as late. If your phone dies, they still see your last position.`
+                  : 'Your guardian sees where you are, but is not told if you are late.'}
+              </div>
+            </div>
+
             {errorMessage && (
               <div role="alert" style={{ display: 'flex', gap: '8px', alignItems: 'flex-start', padding: '10px', borderRadius: '10px', backgroundColor: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.4)', color: '#fecaca', fontSize: '12px', marginBottom: '12px' }}>
                 <AlertCircle size={16} style={{ flexShrink: 0 }} /> <span>{errorMessage}</span>
@@ -158,7 +184,8 @@ export const LocationShareModal: React.FC<Props> = ({ isOpen, onClose, onSharing
           <>
             <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '10px' }}>
               Send this link to {session.trustedContactName || 'your guardian'}. It works until{' '}
-              <strong>{new Date(session.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</strong>.
+              <strong>{at(session.expiresAt)}</strong>.
+              {session.expectedBy > 0 && <> Reach by <strong>{at(session.expectedBy)}</strong>, then tap &quot;I&apos;ve arrived&quot;.</>}
             </div>
             <div data-testid="live-share-link" style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', wordBreak: 'break-all', padding: '10px', borderRadius: '8px', backgroundColor: 'var(--surface-elevated)', border: '1px solid var(--border-subtle)', marginBottom: '10px', userSelect: 'all' }}>
               {session.shareUrl}
@@ -184,6 +211,9 @@ export const LocationShareModal: React.FC<Props> = ({ isOpen, onClose, onSharing
                 : 'Sending your first position…'}
               {' '}Keep Lantern open for regular updates.
             </div>
+            <button type="button" onClick={() => { void locationShareService.confirmArrived(); }} className="btn-civic" style={{ width: '100%', padding: '12px', justifyContent: 'center', fontWeight: 800, marginBottom: '8px', backgroundColor: 'rgba(16,185,129,0.2)', color: '#6ee7b7' }}>
+              <CheckCircle size={15} /> I&apos;ve arrived safely
+            </button>
             <button type="button" onClick={() => locationShareService.stopSharing()} className="btn-civic btn-danger-crimson" style={{ width: '100%', padding: '12px', justifyContent: 'center', fontWeight: 800 }}>
               <StopCircle size={15} /> Stop sharing now
             </button>
