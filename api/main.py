@@ -272,7 +272,8 @@ def _with_quorum(report: Dict[str, Any], now: float) -> Dict[str, Any]:
     within_window = isinstance(created_ms, (int, float)) and (now - created_ms / 1000.0) <= _REPORT_EXPIRY_SEC
     report["quorum_count"] = count
     report["quorum_required"] = _REPORT_QUORUM_REQUIRED
-    report["affects_routing"] = bool(within_window and count >= _REPORT_QUORUM_REQUIRED)
+    closed = report.get("status") in ("fixed", "not_reproducible", "duplicate")
+    report["affects_routing"] = bool(within_window and not closed and count >= _REPORT_QUORUM_REQUIRED)
     return report
 
 @app.get("/api/reports")
@@ -752,11 +753,13 @@ from api.mappls import router as mappls_router
 from api.live_share import router as live_share_router
 from api.ai_assess import router as ai_assess_router
 from api.accounts import router as accounts_router
+from api.civic import router as civic_router
 from api import state_store
 app.include_router(mappls_router)
 app.include_router(live_share_router)
 app.include_router(ai_assess_router)
 app.include_router(accounts_router)
+app.include_router(civic_router)
 
 if __name__ == "__main__":
     import uvicorn

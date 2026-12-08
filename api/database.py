@@ -93,6 +93,10 @@ def init_database(db_path: Optional[str] = None):
         cursor.execute("ALTER TABLE citizen_reports ADD COLUMN reporter_hash TEXT")
     if "created_ts" not in existing_cols:
         cursor.execute("ALTER TABLE citizen_reports ADD COLUMN created_ts REAL")
+    if "status_updated_at" not in existing_cols:
+        cursor.execute("ALTER TABLE citizen_reports ADD COLUMN status_updated_at REAL")
+    if "public_note" not in existing_cols:
+        cursor.execute("ALTER TABLE citizen_reports ADD COLUMN public_note TEXT")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_citizen_reports_ts ON citizen_reports (created_ts);")
 
     cursor.execute("""
@@ -321,7 +325,9 @@ def count_distinct_reporters_nearby(lat: float, lon: float, radius_m: float, sin
     lat0, lat1, lon0, lon1 = _bbox_for_radius(lat, lon, radius_m)
     conn = get_db_connection()
     rows = conn.execute(
-        "SELECT reporter_hash, lat, lon FROM citizen_reports WHERE created_ts >= ? AND reporter_hash IS NOT NULL AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?",
+        "SELECT reporter_hash, lat, lon FROM citizen_reports WHERE created_ts >= ? AND reporter_hash IS NOT NULL "
+        "AND COALESCE(status, 'pending') NOT IN ('fixed', 'not_reproducible', 'duplicate') "
+        "AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?",
         (since_ts, lat0, lat1, lon0, lon1),
     ).fetchall()
     conn.close()
@@ -383,7 +389,8 @@ def _report_row_to_dict(r) -> Dict[str, Any]:
         "description": r["description"],
         "photoUrl": r["photo_url"],
         "coordinates": [r["lat"], r["lon"]],
-        "status": r["status"],
+        "status": r["status"] or "pending",
+        "public_note": r["public_note"] if "public_note" in r.keys() else None,
         "upvotes": r["upvotes"],
         "reportedAt": int(created * 1000) if created is not None else r["reported_at"],
     }
