@@ -8,7 +8,9 @@ import httpx
 from fastapi.testclient import TestClient
 import api.main as main
 from api import state_store
-from api.database import LOCAL_DB_PATH
+from api import database as _database  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from db_sandbox import TempDatabase  # noqa: E402
 
 PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
 BODY = {"category": "broken_lamp", "description": "Lamp out near gate", "photo": PNG, "consent": True}
@@ -24,10 +26,8 @@ class _Resp:
 
 class TestBatch7EAiAssess(unittest.TestCase):
     def setUp(self):
-        self.bak = LOCAL_DB_PATH + ".b7ebak"
-        self.had = os.path.exists(LOCAL_DB_PATH)
-        if self.had:
-            shutil.move(LOCAL_DB_PATH, self.bak)
+        self._tmpdb = TempDatabase()
+        self._tmpdb.start()
         state_store.reset_for_tests(bucket_prefix="ai_assess")
         self.c = TestClient(main.app)
         self.c.__enter__()
@@ -35,10 +35,7 @@ class TestBatch7EAiAssess(unittest.TestCase):
     def tearDown(self):
         self.c.__exit__(None, None, None)
         state_store.reset_for_tests()
-        if os.path.exists(LOCAL_DB_PATH):
-            os.remove(LOCAL_DB_PATH)
-        if self.had:
-            shutil.move(self.bak, LOCAL_DB_PATH)
+        self._tmpdb.stop()
 
     def test_without_key_feature_is_off(self):
         with mock.patch.dict(os.environ, {"GEMINI_API_KEY": ""}):

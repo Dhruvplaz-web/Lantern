@@ -4,25 +4,20 @@ sys.path.insert(0, REPO)
 
 from fastapi.testclient import TestClient
 from api.main import app
-from api.database import LOCAL_DB_PATH
+from api import database as _database  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from db_sandbox import TempDatabase  # noqa: E402
 
 class TestF14SpatialStoreAndCoverage(unittest.TestCase):
     def setUp(self):
-        self.db_path = LOCAL_DB_PATH
-        self.db_bak = self.db_path + ".f14bak"
-        self.had_db = os.path.exists(self.db_path)
-        if self.had_db:
-            shutil.copy2(self.db_path, self.db_bak)
+        self._tmpdb = TempDatabase()
+        self._tmpdb.start()
         self.client = TestClient(app)
         self.client.__enter__()
 
     def tearDown(self):
         self.client.__exit__(None, None, None)
-        if self.had_db and os.path.exists(self.db_bak):
-            shutil.copy2(self.db_bak, self.db_path)
-            os.remove(self.db_bak)
-        elif not self.had_db and os.path.exists(self.db_path):
-            os.remove(self.db_path)
+        self._tmpdb.stop()
 
     def test_non_pune_query_does_not_return_pune_havens_and_reports_limited_coverage(self):
         # Query Ahmedabad (outside Pune) with 6500m radius
@@ -60,7 +55,7 @@ class TestF14SpatialStoreAndCoverage(unittest.TestCase):
             tf.write(sample_xml)
             tmp_xml = tf.name
         try:
-            count = ingest_osm_xml(tmp_xml, db_path=self.db_path)
+            count = ingest_osm_xml(tmp_xml, db_path=_database.LOCAL_DB_PATH)
             self.assertGreaterEqual(count, 2)
             r = self.client.get("/api/safe-havens?lat=23.0285&lon=72.5075&radius_meters=3000")
             self.assertEqual(r.status_code, 200)

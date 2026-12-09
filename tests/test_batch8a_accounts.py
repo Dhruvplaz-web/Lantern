@@ -9,8 +9,24 @@ from accounts_testkit import AccountsTestMixin, USERS  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 import api.main as main  # noqa: E402
 from api import accounts  # noqa: E402
-from api.database import LOCAL_DB_PATH  # noqa: E402
+from api import database as _database  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from db_sandbox import TempDatabase  # noqa: E402
 
+
+
+_MODULE_DB = None
+
+
+def setUpModule():
+    """Use a throwaway database for this whole file (never api/lantern_local.db)."""
+    global _MODULE_DB
+    _MODULE_DB = TempDatabase()
+    _MODULE_DB.start()
+
+
+def tearDownModule():
+    _MODULE_DB.stop()
 
 class TestAccountsUnconfigured(unittest.TestCase):
     def test_without_firebase_credentials_accounts_are_off(self):
@@ -54,7 +70,7 @@ class TestAccounts(AccountsTestMixin, unittest.TestCase):
         self.assertEqual(self.client.post("/api/invites/accept", json={"token": inv["token"]}, headers=self.as_("bob")).status_code, 404)
         me = self.client.get("/api/me", headers=self.as_("bob")).json()
         self.assertEqual([(m["name"], m["role"]) for m in me["memberships"]], [("Demo City", "admin")])
-        dump = "\n".join(sqlite3.connect(LOCAL_DB_PATH).iterdump())
+        dump = "\n".join(sqlite3.connect(_database.LOCAL_DB_PATH).iterdump())
         self.assertNotIn(inv["token"], dump)
 
     def test_role_rules(self):
@@ -87,7 +103,7 @@ class TestAccounts(AccountsTestMixin, unittest.TestCase):
         self.assertEqual(self.client.delete(f"/api/orgs/{org['id']}/invites/{inv['id']}", headers=self.as_("platform")).status_code, 200)
         self.assertEqual(self.client.post("/api/invites/accept", json={"token": inv["token"]}, headers=self.as_("bob")).status_code, 404)
         inv2 = self.client.post(f"/api/orgs/{org['id']}/invites", json={"email": "bob@city.test"}, headers=self.as_("platform")).json()
-        conn = sqlite3.connect(LOCAL_DB_PATH); conn.execute("UPDATE invites SET expires_at = 1"); conn.commit()
+        conn = sqlite3.connect(_database.LOCAL_DB_PATH); conn.execute("UPDATE invites SET expires_at = 1"); conn.commit()
         self.assertEqual(self.client.post("/api/invites/accept", json={"token": inv2["token"]}, headers=self.as_("bob")).status_code, 404)
 
 

@@ -1,11 +1,14 @@
 """Test helpers: stand in for Firebase token verification with explicit test users."""
+import sys
 import os, shutil
 from fastapi import Header, HTTPException
 from fastapi.testclient import TestClient
 
 import api.main as main
 from api import accounts, state_store
-from api.database import LOCAL_DB_PATH
+from api import database as _database  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from db_sandbox import TempDatabase  # noqa: E402
 
 USERS = {
     "platform": dict(uid="u_platform", email="admin@lantern.test", email_verified=True, name="Platform Admin"),
@@ -27,10 +30,8 @@ async def fake_current_user(authorization: str = Header(default=None)):
 
 class AccountsTestMixin:
     def setUp(self):
-        self._bak = LOCAL_DB_PATH + ".acctbak"
-        self._had = os.path.exists(LOCAL_DB_PATH)
-        if self._had:
-            shutil.move(LOCAL_DB_PATH, self._bak)
+        self._tmpdb = TempDatabase()
+        self._tmpdb.start()
         accounts.reset_for_tests()
         state_store.reset_for_tests()
         self._env = os.environ.get("LANTERN_PLATFORM_ADMIN_EMAILS")
@@ -48,10 +49,7 @@ class AccountsTestMixin:
             os.environ["LANTERN_PLATFORM_ADMIN_EMAILS"] = self._env
         accounts.reset_for_tests()
         state_store.reset_for_tests()
-        if os.path.exists(LOCAL_DB_PATH):
-            os.remove(LOCAL_DB_PATH)
-        if self._had:
-            shutil.move(self._bak, LOCAL_DB_PATH)
+        self._tmpdb.stop()
 
     def as_(self, who):
         return {"Authorization": f"Bearer {who}"}

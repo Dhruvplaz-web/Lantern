@@ -4,25 +4,20 @@ sys.path.insert(0, REPO)
 
 from fastapi.testclient import TestClient
 from api.main import app
-from api.database import LOCAL_DB_PATH
+from api import database as _database  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from db_sandbox import TempDatabase  # noqa: E402
 
 class TestF05F10F12ApiSecurity(unittest.TestCase):
     def setUp(self):
-        self.db_path = LOCAL_DB_PATH
-        self.db_bak = self.db_path + ".testbak"
-        self.had_db = os.path.exists(self.db_path)
-        if self.had_db:
-            shutil.copy2(self.db_path, self.db_bak)
+        self._tmpdb = TempDatabase()
+        self._tmpdb.start()
         self.client = TestClient(app, raise_server_exceptions=False)
         self.client.__enter__()
 
     def tearDown(self):
         self.client.__exit__(None, None, None)
-        if self.had_db and os.path.exists(self.db_bak):
-            shutil.copy2(self.db_bak, self.db_path)
-            os.remove(self.db_bak)
-        elif not self.had_db and os.path.exists(self.db_path):
-            os.remove(self.db_path)
+        self._tmpdb.stop()
 
     def test_cors_does_not_reflect_evil_origin_with_credentials(self):
         r = self.client.options("/api/reports", headers={

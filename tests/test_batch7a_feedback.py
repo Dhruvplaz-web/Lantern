@@ -4,16 +4,16 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, REPO)
 from fastapi.testclient import TestClient
 import api.main as main
-from api.database import LOCAL_DB_PATH
+from api import database as _database  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from db_sandbox import TempDatabase  # noqa: E402
 from api import state_store
 
 
 class TestBatch7AFeedback(unittest.TestCase):
     def setUp(self):
-        self.bak = LOCAL_DB_PATH + ".b7abak"
-        self.had = os.path.exists(LOCAL_DB_PATH)
-        if self.had:
-            shutil.move(LOCAL_DB_PATH, self.bak)
+        self._tmpdb = TempDatabase()
+        self._tmpdb.start()
         state_store.reset_for_tests(bucket_prefix="feedback_ip")
         self.c = TestClient(main.app, client=("192.0.2.10", 1234))
         self.c.__enter__()
@@ -21,17 +21,14 @@ class TestBatch7AFeedback(unittest.TestCase):
     def tearDown(self):
         self.c.__exit__(None, None, None)
         state_store.reset_for_tests()
-        if os.path.exists(LOCAL_DB_PATH):
-            os.remove(LOCAL_DB_PATH)
-        if self.had:
-            shutil.move(self.bak, LOCAL_DB_PATH)
+        self._tmpdb.stop()
 
     def test_feedback_is_stored_anonymously(self):
         r = self.c.post("/api/feedback", json={"route_type": "safe", "rating": 2, "tags": ["dark", "dogs"], "comment": "<b>dark</b> near gate"})
         self.assertEqual(r.status_code, 200, r.text)
-        rows = sqlite3.connect(LOCAL_DB_PATH).execute("SELECT route_type, rating, tags, comment FROM trip_feedback").fetchall()
+        rows = sqlite3.connect(_database.LOCAL_DB_PATH).execute("SELECT route_type, rating, tags, comment FROM trip_feedback").fetchall()
         self.assertEqual(rows, [("safe", 2, '["dark", "dogs"]', "&lt;b&gt;dark&lt;/b&gt; near gate")])
-        dump = "\n".join(sqlite3.connect(LOCAL_DB_PATH).iterdump())
+        dump = "\n".join(sqlite3.connect(_database.LOCAL_DB_PATH).iterdump())
         self.assertNotIn("192.0.2.10", dump)
 
     def test_feedback_validation_and_rate_limit(self):

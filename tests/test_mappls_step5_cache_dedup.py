@@ -4,6 +4,7 @@ Behavioral TDD tests for Step 5: Mappls RAM-Only Cache & In-Flight Deduplication
 - 10 identical concurrent requests to /api/mappls/nearby -> EXACTLY 1 upstream call.
 - Sequential request within TTL hits RAM cache (0 new upstream calls, 0 extra quota).
 """
+import sys
 
 import asyncio
 import os
@@ -15,6 +16,9 @@ import httpx
 from api.main import app
 from api import mappls
 
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from db_sandbox import TempDatabase  # noqa: E402
 
 def _mock_route_response() -> httpx.Response:
     return httpx.Response(
@@ -55,6 +59,20 @@ def _mock_nearby_response() -> httpx.Response:
         },
     )
 
+
+
+_MODULE_DB = None
+
+
+def setUpModule():
+    """Use a throwaway database for this whole file (never api/lantern_local.db)."""
+    global _MODULE_DB
+    _MODULE_DB = TempDatabase()
+    _MODULE_DB.start()
+
+
+def tearDownModule():
+    _MODULE_DB.stop()
 
 class TestMapplsStep5CacheAndDedup(unittest.TestCase):
     def setUp(self):

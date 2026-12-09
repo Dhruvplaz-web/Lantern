@@ -12,7 +12,13 @@ from datetime import datetime
 
 DATABASE_URL = os.getenv("DATABASE_URL", "")
 IS_POSTGRES = bool(DATABASE_URL and DATABASE_URL.startswith("postgres"))
-LOCAL_DB_PATH = os.path.join(os.path.dirname(__file__), "lantern_local.db")
+# Set LANTERN_DB_PATH to use another file (tests use a throwaway one).
+LOCAL_DB_PATH = os.environ.get("LANTERN_DB_PATH") or os.path.join(os.path.dirname(__file__), "lantern_local.db")
+
+
+def db_path() -> str:
+    """Current database file (read at call time, so tests can point it elsewhere)."""
+    return LOCAL_DB_PATH
 
 def haversine_distance_meters(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     """Computes great-circle distance in meters between two WGS-84 points."""

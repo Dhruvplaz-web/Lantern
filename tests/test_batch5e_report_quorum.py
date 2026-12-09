@@ -6,7 +6,9 @@ sys.path.insert(0, REPO)
 
 from fastapi.testclient import TestClient
 import api.main as main
-from api.database import LOCAL_DB_PATH
+from api import database as _database  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from db_sandbox import TempDatabase  # noqa: E402
 
 BASE = {"title": "Streetlight out", "category": "broken_lamp", "urgency": "high",
         "description": "Three poles dark near the gate", "coordinates": [28.6315, 77.2167]}
@@ -15,10 +17,8 @@ TINY_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAA
 
 class TestBatch5EReportQuorum(unittest.TestCase):
     def setUp(self):
-        self.bak = LOCAL_DB_PATH + ".b5ebak"
-        self.had_db = os.path.exists(LOCAL_DB_PATH)
-        if self.had_db:
-            shutil.move(LOCAL_DB_PATH, self.bak)  # start from an empty DB
+        self._tmpdb = TempDatabase()
+        self._tmpdb.start()
         main.state_store.reset_for_tests(bucket_prefix="reports_ip")
         main._REPORTER_SALT = None
         self.clients = []
@@ -32,11 +32,8 @@ class TestBatch5EReportQuorum(unittest.TestCase):
     def tearDown(self):
         for c in self.clients:
             c.__exit__(None, None, None)
-        if os.path.exists(LOCAL_DB_PATH):
-            os.remove(LOCAL_DB_PATH)
-        if self.had_db:
-            shutil.move(self.bak, LOCAL_DB_PATH)
         main._REPORTER_SALT = None
+        self._tmpdb.stop()
 
     def test_one_reporter_cannot_reach_quorum(self):
         a = self.client("10.0.0.1")
@@ -77,7 +74,7 @@ class TestBatch5EReportQuorum(unittest.TestCase):
 
     def test_raw_ip_is_never_stored(self):
         self.client("203.0.113.77").post("/api/reports", json=BASE)
-        dump = "\n".join(sqlite3.connect(LOCAL_DB_PATH).iterdump())
+        dump = "\n".join(sqlite3.connect(_database.LOCAL_DB_PATH).iterdump())
         self.assertNotIn("203.0.113.77", dump)
 
     def test_photo_url_must_be_inline_raster_image(self):

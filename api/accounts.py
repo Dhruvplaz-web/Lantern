@@ -28,7 +28,8 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
-from api.database import LOCAL_DB_PATH, init_database
+from api import database as _database
+from api.database import init_database
 
 router = APIRouter(prefix="/api", tags=["accounts"])
 
@@ -90,13 +91,13 @@ _schema_ready_for: Optional[str] = None
 
 def db() -> sqlite3.Connection:
     global _schema_ready_for
-    if _schema_ready_for != LOCAL_DB_PATH or not os.path.exists(LOCAL_DB_PATH):
+    if _schema_ready_for != _database.db_path() or not os.path.exists(_database.db_path()):
         init_database()
-        c = sqlite3.connect(LOCAL_DB_PATH, timeout=10)
+        c = sqlite3.connect(_database.db_path(), timeout=10)
         c.executescript(_SCHEMA)
         c.close()
-        _schema_ready_for = LOCAL_DB_PATH
-    c = sqlite3.connect(LOCAL_DB_PATH, timeout=10)
+        _schema_ready_for = _database.db_path()
+    c = sqlite3.connect(_database.db_path(), timeout=10)
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA foreign_keys = ON")
     return c

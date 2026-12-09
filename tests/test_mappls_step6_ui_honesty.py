@@ -11,6 +11,7 @@ Behavioral Playwright TDD test for Step 6: UI Honesty & Per-Route Mappls Attribu
 
 import json
 import os
+import sys
 import subprocess
 import time
 import unittest
@@ -67,16 +68,8 @@ VITE_PORT = 5179
 BASE_URL = f"http://127.0.0.1:{VITE_PORT}"
 
 
-def _wait_for_server(url: str, timeout_sec: float = 20.0) -> None:
-    deadline = time.time() + timeout_sec
-    while time.time() < deadline:
-        try:
-            with urllib.request.urlopen(url, timeout=1.5) as resp:
-                if resp.status == 200:
-                    return
-        except Exception:
-            time.sleep(0.3)
-    raise RuntimeError(f"Vite server did not become ready at {url} within {timeout_sec}s")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from local_servers import start_vite, stop, wait_ready  # noqa: E402
 
 
 class TestMapplsStep6UIHonesty(unittest.TestCase):
@@ -84,31 +77,16 @@ class TestMapplsStep6UIHonesty(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cmd = ["pnpm", "exec", "vite", "--host", "127.0.0.1", "--port", str(VITE_PORT), "--strictPort"]
-        cls.vite_proc = subprocess.Popen(
-            cmd,
-            cwd=str(ROOT),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            shell=(os.name == "nt"),
-        )
-        _wait_for_server(BASE_URL)
+        cls.vite_proc = start_vite(ROOT, VITE_PORT)
+        try:
+            wait_ready(BASE_URL)
+        except Exception:
+            stop(cls.vite_proc)
+            raise
 
     @classmethod
     def tearDownClass(cls):
-        if cls.vite_proc is not None:
-            try:
-                if os.name == "nt":
-                    subprocess.run(
-                        ["taskkill", "/F", "/T", "/PID", str(cls.vite_proc.pid)],
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        check=False,
-                    )
-                else:
-                    cls.vite_proc.terminate()
-            except Exception:
-                pass
+        stop(cls.vite_proc)
 
     def _stub_common_background(self, page):
         # Prevent any live external network calls during UI tests

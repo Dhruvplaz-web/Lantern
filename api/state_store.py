@@ -16,7 +16,8 @@ import sqlite3
 import time
 from typing import Optional
 
-from api.database import LOCAL_DB_PATH, get_or_create_meta_secret, init_database
+from api import database as _database
+from api.database import get_or_create_meta_secret, init_database
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS daily_counters (
@@ -38,7 +39,7 @@ _schema_ready_for: Optional[str] = None
 
 
 def _db_path() -> str:
-    return LOCAL_DB_PATH
+    return _database.db_path()
 
 
 def _connect() -> sqlite3.Connection:

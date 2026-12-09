@@ -7,7 +7,9 @@ sys.path.insert(0, REPO)
 from fastapi.testclient import TestClient
 import api.main as main
 from api import live_share, push, state_store
-from api.database import LOCAL_DB_PATH
+from api import database as _database  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from db_sandbox import TempDatabase  # noqa: E402
 
 KEYS = dict(line.split("=", 1) for line in subprocess.run([sys.executable, os.path.join(REPO, "scripts", "make_vapid_keys.py")],
                                                            capture_output=True, text=True).stdout.splitlines()[:2])
@@ -17,10 +19,8 @@ POS = {"lat": 18.52, "lon": 73.85, "accuracy_m": 10}
 
 class TestGuardianPush(unittest.TestCase):
     def setUp(self):
-        self.bak = LOCAL_DB_PATH + ".pushbak"
-        self.had = os.path.exists(LOCAL_DB_PATH)
-        if self.had:
-            shutil.move(LOCAL_DB_PATH, self.bak)
+        self._tmpdb = TempDatabase()
+        self._tmpdb.start()
         self.env = mock.patch.dict(os.environ, {"LANTERN_VAPID_PUBLIC_KEY": KEYS["LANTERN_VAPID_PUBLIC_KEY"],
                                                 "LANTERN_VAPID_PRIVATE_KEY": KEYS["LANTERN_VAPID_PRIVATE_KEY"],
                                                 "LANTERN_VAPID_SUBJECT": "mailto:test@example.invalid"})
@@ -40,10 +40,7 @@ class TestGuardianPush(unittest.TestCase):
         self.env.stop()
         state_store.reset_for_tests()
         live_share.reset_for_tests()
-        if os.path.exists(LOCAL_DB_PATH):
-            os.remove(LOCAL_DB_PATH)
-        if self.had:
-            shutil.move(self.bak, LOCAL_DB_PATH)
+        self._tmpdb.stop()
 
     def start(self, **kw):
         r = self.c.post("/api/live-share/start", json={"display_name": "Asha", "expires_in_minutes": 60, **kw})
@@ -108,13 +105,13 @@ class TestGuardianPush(unittest.TestCase):
         self.subscribe(s)
         self.status = 410
         self.c.post(f"/api/live-share/{s['share_id']}/update", json={**POS, "sos": True}, headers=self.owner(s))
-        n = sqlite3.connect(LOCAL_DB_PATH).execute("SELECT COUNT(*) FROM push_subscriptions").fetchone()[0]
+        n = sqlite3.connect(_database.LOCAL_DB_PATH).execute("SELECT COUNT(*) FROM push_subscriptions").fetchone()[0]
         self.assertEqual(n, 0)
 
     def test_subscriptions_are_deleted_with_the_share(self):
         s = self.start()
         self.subscribe(s)
-        conn = sqlite3.connect(LOCAL_DB_PATH)
+        conn = sqlite3.connect(_database.LOCAL_DB_PATH)
         conn.execute("UPDATE live_shares SET stopped_at = ?", (time.time() - 2 * 86400,))
         conn.commit()
         self.c.get(f"/api/live-share/{s['share_id']}", headers={"X-View-Key": s["view_key"]})

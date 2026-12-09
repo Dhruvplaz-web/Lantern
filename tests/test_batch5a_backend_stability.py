@@ -8,7 +8,9 @@ sys.path.insert(0, REPO)
 import httpx
 from fastapi.testclient import TestClient
 from api.main import app
-from api.database import LOCAL_DB_PATH
+from api import database as _database  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from db_sandbox import TempDatabase  # noqa: E402
 
 
 async def _offline_get(self, url, *args, **kwargs):
@@ -32,20 +34,14 @@ VALID_RIDE = {
 
 class TestBatch5ABackendStability(unittest.TestCase):
     def setUp(self):
-        self.db_bak = LOCAL_DB_PATH + ".b5abak"
-        self.had_db = os.path.exists(LOCAL_DB_PATH)
-        if self.had_db:
-            shutil.copy2(LOCAL_DB_PATH, self.db_bak)
+        self._tmpdb = TempDatabase()
+        self._tmpdb.start()
         self.client = TestClient(app, raise_server_exceptions=False)
         self.client.__enter__()
 
     def tearDown(self):
         self.client.__exit__(None, None, None)
-        if self.had_db and os.path.exists(self.db_bak):
-            shutil.copy2(self.db_bak, LOCAL_DB_PATH)
-            os.remove(self.db_bak)
-        elif not self.had_db and os.path.exists(LOCAL_DB_PATH):
-            os.remove(LOCAL_DB_PATH)
+        self._tmpdb.stop()
 
     def test_routes_calculate_valid_request_no_longer_500s(self):
         body = {"origin": {"lat": 18.5204, "lon": 73.8567}, "destination": {"lat": 18.5590, "lon": 73.7868}, "mode": "two_wheeler"}
@@ -110,10 +106,14 @@ class TestBatch5ABackendStability(unittest.TestCase):
     def test_init_database_honours_custom_path(self):
         import tempfile, sqlite3
         from api.database import init_database
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
             p = os.path.join(d, "custom.db")
             init_database(p)
-            tables = {r[0] for r in sqlite3.connect(p).execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            conn = sqlite3.connect(p)
+            try:
+                tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            finally:
+                conn.close()
             self.assertIn("spatial_pois", tables)
 
 

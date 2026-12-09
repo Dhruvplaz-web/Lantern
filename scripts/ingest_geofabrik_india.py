@@ -227,6 +227,13 @@ def write_snapshot(rows: List[Row], source_file: str, db_path: str = LOCAL_DB_PA
     init_database(db_path)
     conn = sqlite3.connect(db_path, timeout=30, isolation_level=None)
     try:
+        return _write_rows(conn, rows, source_file)
+    finally:
+        conn.close()  # also on errors, so the file is never left locked (matters on Windows)
+
+
+def _write_rows(conn: sqlite3.Connection, rows: List[Row], source_file: str) -> int:
+    try:
         conn.execute("BEGIN IMMEDIATE")
         conn.execute("DELETE FROM spatial_pois WHERE source = ?", (SOURCE,))
         conn.executemany(
@@ -242,7 +249,6 @@ def write_snapshot(rows: List[Row], source_file: str, db_path: str = LOCAL_DB_PA
         conn.execute("ROLLBACK")
         raise
     (count,) = conn.execute("SELECT COUNT(*) FROM spatial_pois WHERE source = ?", (SOURCE,)).fetchone()
-    conn.close()
     return int(count)
 
 

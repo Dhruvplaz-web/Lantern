@@ -1,4 +1,5 @@
 """Batch 5B: the per-IP Mappls rate limit counts only real upstream calls, never cache hits."""
+import sys
 import asyncio
 import os
 import unittest
@@ -10,6 +11,9 @@ from api.main import app
 from api import mappls
 
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from db_sandbox import TempDatabase  # noqa: E402
+
 def _route_response() -> httpx.Response:
     return httpx.Response(200, json={"routes": [{
         "distance": 1000, "duration": 120,
@@ -17,6 +21,20 @@ def _route_response() -> httpx.Response:
         "legs": [{"steps": []}],
     }]})
 
+
+
+_MODULE_DB = None
+
+
+def setUpModule():
+    """Use a throwaway database for this whole file (never api/lantern_local.db)."""
+    global _MODULE_DB
+    _MODULE_DB = TempDatabase()
+    _MODULE_DB.start()
+
+
+def tearDownModule():
+    _MODULE_DB.stop()
 
 class TestBatch5BRateLimitAfterCache(unittest.TestCase):
     def setUp(self):

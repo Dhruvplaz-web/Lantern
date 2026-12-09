@@ -2,12 +2,29 @@ import os, sys, unittest
 from unittest.mock import patch, AsyncMock
 import httpx
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from db_sandbox import TempDatabase  # noqa: E402
+
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, REPO)
 
 from fastapi.testclient import TestClient
 from api.main import app
 
+
+
+_MODULE_DB = None
+
+
+def setUpModule():
+    """Use a throwaway database for this whole file (never api/lantern_local.db)."""
+    global _MODULE_DB
+    _MODULE_DB = TempDatabase()
+    _MODULE_DB.start()
+
+
+def tearDownModule():
+    _MODULE_DB.stop()
 
 class TestMapplsStep1Proxy(unittest.TestCase):
     def setUp(self):

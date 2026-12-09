@@ -30,11 +30,13 @@ def osm(nodes_extra=""):
 
 class TestBatch7COsmImport(unittest.TestCase):
     def setUp(self):
-        self.dir = tempfile.TemporaryDirectory()
+        self.dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.db = os.path.join(self.dir.name, "t.db")
         self.xml = os.path.join(self.dir.name, "sample.osm")
 
     def tearDown(self):
+        import gc
+        gc.collect()  # close any test connections before deleting the folder (Windows)
         self.dir.cleanup()
 
     def rows(self):

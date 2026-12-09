@@ -5,7 +5,9 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.dirname(__file__))
 from accounts_testkit import AccountsTestMixin  # noqa: E402
-from api.database import LOCAL_DB_PATH  # noqa: E402
+from api import database as _database  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from db_sandbox import TempDatabase  # noqa: E402
 
 
 class TestFeedbackCalibration(AccountsTestMixin, unittest.TestCase):
@@ -16,8 +18,8 @@ class TestFeedbackCalibration(AccountsTestMixin, unittest.TestCase):
 
     def test_context_is_stored_without_identity_or_location(self):
         self.send(route_type="safe", rating=1, tags=["dark"], hour=23, travel_mode="pedestrian", predicted_score=82, engine="lantern_city_graph")
-        cols = [c[1] for c in sqlite3.connect(LOCAL_DB_PATH).execute("PRAGMA table_info(trip_feedback)")]
-        row = dict(zip(cols, sqlite3.connect(LOCAL_DB_PATH).execute("SELECT * FROM trip_feedback").fetchone()))
+        cols = [c[1] for c in sqlite3.connect(_database.LOCAL_DB_PATH).execute("PRAGMA table_info(trip_feedback)")]
+        row = dict(zip(cols, sqlite3.connect(_database.LOCAL_DB_PATH).execute("SELECT * FROM trip_feedback").fetchone()))
         self.assertEqual((row["hour"], row["travel_mode"], row["predicted_score"], row["engine"]), (23, "pedestrian", 82, "lantern_city_graph"))
         for col in cols:
             self.assertNotIn(col, ("lat", "lon", "user_id", "ip", "uid"))

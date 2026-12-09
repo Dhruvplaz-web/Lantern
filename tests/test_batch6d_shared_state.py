@@ -4,7 +4,9 @@ import os, sys, shutil, sqlite3, subprocess, unittest
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, REPO)
 
-from api.database import LOCAL_DB_PATH
+from api import database as _database  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from db_sandbox import TempDatabase  # noqa: E402
 from api import state_store
 
 WORKER = r'''
@@ -22,21 +24,16 @@ print(ok)
 
 class TestBatch6DSharedState(unittest.TestCase):
     def setUp(self):
-        self.bak = LOCAL_DB_PATH + ".b6dbak"
-        self.had = os.path.exists(LOCAL_DB_PATH)
-        if self.had:
-            shutil.move(LOCAL_DB_PATH, self.bak)
+        self._tmpdb = TempDatabase()
+        self._tmpdb.start()
         state_store.reset_for_tests()
 
     def tearDown(self):
         state_store.reset_for_tests()
-        if os.path.exists(LOCAL_DB_PATH):
-            os.remove(LOCAL_DB_PATH)
-        if self.had:
-            shutil.move(self.bak, LOCAL_DB_PATH)
+        self._tmpdb.stop()
 
     def test_daily_counter_is_atomic_across_processes(self):
-        procs = [subprocess.Popen([sys.executable, "-c", WORKER], stdout=subprocess.PIPE, text=True) for _ in range(4)]
+        procs = [subprocess.Popen([sys.executable, "-c", WORKER], stdout=subprocess.PIPE, text=True, env=self._tmpdb.env()) for _ in range(4)]
         granted = sum(int(p.communicate(timeout=120)[0].strip()) for p in procs)
         self.assertEqual(granted, 150)  # 4 x 60 attempts, cutoff 150: never over-granted
         self.assertEqual(state_store.get_daily("t6d_counter"), 150)
@@ -52,7 +49,7 @@ class TestBatch6DSharedState(unittest.TestCase):
         allowed = [state_store.rate_limit_hit("t6d_rl", "203.0.113.99", 60, 3) for _ in range(5)]
         self.assertEqual(allowed, [True, True, True, False, False])
         self.assertTrue(state_store.rate_limit_hit("t6d_rl", "203.0.113.100", 60, 3))
-        dump = "\n".join(sqlite3.connect(LOCAL_DB_PATH).iterdump())
+        dump = "\n".join(sqlite3.connect(_database.LOCAL_DB_PATH).iterdump())
         self.assertNotIn("203.0.113.99", dump)
 
     def test_mappls_quota_uses_shared_store(self):

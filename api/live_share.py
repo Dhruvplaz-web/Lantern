@@ -34,7 +34,8 @@ from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from api import push, state_store
-from api.database import LOCAL_DB_PATH, init_database
+from api import database as _database
+from api.database import init_database
 
 router = APIRouter(prefix="/api/live-share", tags=["live-share"])
 
@@ -69,9 +70,9 @@ _schema_ready_for: Optional[str] = None
 
 def _conn() -> sqlite3.Connection:
     global _schema_ready_for
-    if _schema_ready_for != LOCAL_DB_PATH:
+    if _schema_ready_for != _database.db_path():
         init_database()
-        c = sqlite3.connect(LOCAL_DB_PATH, timeout=10)
+        c = sqlite3.connect(_database.db_path(), timeout=10)
         c.executescript(_SCHEMA)
         cols = {r[1] for r in c.execute("PRAGMA table_info(live_shares)")}
         if "expected_by" not in cols:
@@ -83,8 +84,8 @@ def _conn() -> sqlite3.Connection:
         push.ensure_schema(c)
         c.commit()
         c.close()
-        _schema_ready_for = LOCAL_DB_PATH
-    c = sqlite3.connect(LOCAL_DB_PATH, timeout=10)
+        _schema_ready_for = _database.db_path()
+    c = sqlite3.connect(_database.db_path(), timeout=10)
     c.row_factory = sqlite3.Row
     return c
 
@@ -235,7 +236,7 @@ async def arrived_share(share_id: str, authorization: Optional[str] = Header(def
     finally:
         conn.close()
     if not already:
-        await push.notify_async(LOCAL_DB_PATH, share_id, push.payload_for("arrived", share_id, row["display_name"]))
+        await push.notify_async(_database.db_path(), share_id, push.payload_for("arrived", share_id, row["display_name"]))
     return {"ok": True, "arrived_at": now}
 
 
@@ -284,7 +285,7 @@ async def check_late_shares(now: Optional[float] = None) -> int:
         conn.close()
     for r in rows:
         late_min = max(1, round((now - r["expected_by"]) / 60))
-        await push.notify_async(LOCAL_DB_PATH, r["share_id"], push.payload_for(
+        await push.notify_async(_database.db_path(), r["share_id"], push.payload_for(
             "late", r["share_id"], r["display_name"], f"They planned to arrive {late_min} min ago."))
     return len(rows)
 
@@ -322,7 +323,7 @@ async def update_share(share_id: str, req: UpdateRequest, authorization: Optiona
     finally:
         conn.close()
     if sos_started:
-        await push.notify_async(LOCAL_DB_PATH, share_id, push.payload_for("sos", share_id, name))
+        await push.notify_async(_database.db_path(), share_id, push.payload_for("sos", share_id, name))
     return {"ok": True, "received_at": now}
 
 

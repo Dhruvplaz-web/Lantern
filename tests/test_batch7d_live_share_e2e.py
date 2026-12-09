@@ -10,49 +10,34 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from api.database import LOCAL_DB_PATH  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from db_sandbox import TempDatabase  # noqa: E402
+from local_servers import start_api, start_vite, stop, wait_ready  # noqa: E402
 
 API_PORT, VITE_PORT = 8011, 5183
 BASE = f"http://127.0.0.1:{VITE_PORT}"
 
 
-def _wait(url, timeout=30):
-    end = time.time() + timeout
-    while time.time() < end:
-        try:
-            with urllib.request.urlopen(url, timeout=1.5) as r:
-                if r.status == 200:
-                    return
-        except Exception:
-            time.sleep(0.3)
-    raise RuntimeError(f"{url} not ready")
-
-
 class TestLiveShareE2E(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.bak = LOCAL_DB_PATH + ".e2ebak"
-        cls.had = os.path.exists(LOCAL_DB_PATH)
-        if cls.had:
-            shutil.copy2(LOCAL_DB_PATH, cls.bak)
-        env = {**os.environ, "LANTERN_API_PROXY_TARGET": f"http://127.0.0.1:{API_PORT}"}
-        cls.api = subprocess.Popen([sys.executable, "-m", "uvicorn", "api.main:app", "--port", str(API_PORT)], cwd=ROOT,
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        cls.vite = subprocess.Popen(["pnpm", "exec", "vite", "--host", "127.0.0.1", "--port", str(VITE_PORT), "--strictPort"],
-                                    cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        _wait(f"http://127.0.0.1:{API_PORT}/api/health")
-        _wait(BASE)
+        # The API server (a separate process) uses a throwaway database, never api/lantern_local.db.
+        cls.db = TempDatabase()
+        cls.db_path = cls.db.path
+        cls.api = start_api(ROOT, API_PORT, cls.db.env())
+        cls.vite = start_vite(ROOT, VITE_PORT, {**os.environ, "LANTERN_API_PROXY_TARGET": f"http://127.0.0.1:{API_PORT}"})
+        try:
+            wait_ready(f"http://127.0.0.1:{API_PORT}/api/health")
+            wait_ready(BASE)
+        except Exception:
+            cls.tearDownClass()
+            raise
 
     @classmethod
     def tearDownClass(cls):
-        cls.api.terminate()
-        try:
-            os.killpg(cls.vite.pid, 15)
-        except Exception:
-            cls.vite.terminate()
-        if cls.had:
-            shutil.copy2(cls.bak, LOCAL_DB_PATH)
-            os.remove(cls.bak)
+        stop(cls.api)
+        stop(cls.vite)
+        cls.db.stop()
 
     @staticmethod
     def _local_only(route):
@@ -133,7 +118,7 @@ class TestLiveShareE2E(unittest.TestCase):
 
             # Server side: the reach-by time passes.
             share_id = link.split("#")[1].split(".")[0]
-            db = sqlite3.connect(LOCAL_DB_PATH)
+            db = sqlite3.connect(self.db_path)
             db.execute("UPDATE live_shares SET expected_by = ? WHERE share_id = ?", (time.time() - 300, share_id))
             db.commit()
             db.close()
@@ -153,7 +138,7 @@ class TestLiveShareE2E(unittest.TestCase):
             c.locator("[data-testid='feedback-fbUneasy']").click()
             c.get_by_role("button", name="Send").click()
             c.wait_for_selector("text=Thank you", timeout=10000)
-            db = sqlite3.connect(LOCAL_DB_PATH)
+            db = sqlite3.connect(self.db_path)
             row = db.execute("SELECT rating, hour FROM trip_feedback ORDER BY id DESC LIMIT 1").fetchone()
             db.close()
             self.assertEqual(row[0], 1)

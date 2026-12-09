@@ -7,17 +7,17 @@ sys.path.insert(0, REPO)
 from fastapi.testclient import TestClient
 import api.main as main
 from api import live_share, state_store
-from api.database import LOCAL_DB_PATH
+from api import database as _database  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from db_sandbox import TempDatabase  # noqa: E402
 
 POS = {"lat": 28.6315, "lon": 77.2167, "accuracy_m": 12, "battery": 64, "route_name": "Safer Route"}
 
 
 class TestBatch7DLiveShare(unittest.TestCase):
     def setUp(self):
-        self.bak = LOCAL_DB_PATH + ".b7dbak"
-        self.had = os.path.exists(LOCAL_DB_PATH)
-        if self.had:
-            shutil.move(LOCAL_DB_PATH, self.bak)
+        self._tmpdb = TempDatabase()
+        self._tmpdb.start()
         state_store.reset_for_tests(bucket_prefix="live_share")
         live_share.reset_for_tests()
         self.c = TestClient(main.app)
@@ -27,10 +27,7 @@ class TestBatch7DLiveShare(unittest.TestCase):
         self.c.__exit__(None, None, None)
         state_store.reset_for_tests()
         live_share.reset_for_tests()
-        if os.path.exists(LOCAL_DB_PATH):
-            os.remove(LOCAL_DB_PATH)
-        if self.had:
-            shutil.move(self.bak, LOCAL_DB_PATH)
+        self._tmpdb.stop()
 
     def start(self, **kw):
         r = self.c.post("/api/live-share/start", json={"display_name": "Priya", "expires_in_minutes": 60, **kw})
@@ -67,14 +64,14 @@ class TestBatch7DLiveShare(unittest.TestCase):
     def test_secrets_are_hashed_and_stop_wipes_location(self):
         s = self.start()
         self.update(s)
-        dump = "\n".join(sqlite3.connect(LOCAL_DB_PATH).iterdump())
+        dump = "\n".join(sqlite3.connect(_database.LOCAL_DB_PATH).iterdump())
         self.assertNotIn(s["owner_token"], dump)
         self.assertNotIn(s["view_key"], dump)
         self.assertEqual(self.c.post(f"/api/live-share/{s['share_id']}/stop", headers={"Authorization": f"Bearer {s['owner_token']}"}).status_code, 200)
         v = self.view(s).json()
         self.assertEqual(v["status"], "stopped")
         self.assertNotIn("last", v)
-        row = sqlite3.connect(LOCAL_DB_PATH).execute("SELECT last_lat, trail FROM live_shares").fetchone()
+        row = sqlite3.connect(_database.LOCAL_DB_PATH).execute("SELECT last_lat, trail FROM live_shares").fetchone()
         self.assertEqual(row, (None, "[]"))
         self.assertEqual(self.update(s).status_code, 410)
 
@@ -85,7 +82,7 @@ class TestBatch7DLiveShare(unittest.TestCase):
             v = self.view(s).json()
         self.assertEqual(v["status"], "expired")
         self.assertNotIn("last", v)
-        self.assertEqual(sqlite3.connect(LOCAL_DB_PATH).execute("SELECT last_lat FROM live_shares").fetchone(), (None,))
+        self.assertEqual(sqlite3.connect(_database.LOCAL_DB_PATH).execute("SELECT last_lat FROM live_shares").fetchone(), (None,))
 
     def test_sos_flag_trail_cap_and_update_throttle(self):
         s = self.start()
@@ -93,7 +90,7 @@ class TestBatch7DLiveShare(unittest.TestCase):
         self.assertEqual(self.update(s).status_code, 429)  # too soon
         self.assertEqual(self.update(s, {**POS, "sos": True}).status_code, 200)  # SOS always goes through
         self.assertTrue(self.view(s).json()["sos"])
-        row = sqlite3.connect(LOCAL_DB_PATH)
+        row = sqlite3.connect(_database.LOCAL_DB_PATH)
         trail = [[28.6, 77.2, float(i)] for i in range(40)]
         row.execute("UPDATE live_shares SET trail=?, last_at=0", (json.dumps(trail),)); row.commit()
         self.update(s)

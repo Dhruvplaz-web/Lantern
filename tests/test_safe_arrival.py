@@ -7,17 +7,17 @@ sys.path.insert(0, REPO)
 from fastapi.testclient import TestClient
 import api.main as main
 from api import live_share, state_store
-from api.database import LOCAL_DB_PATH
+from api import database as _database  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from db_sandbox import TempDatabase  # noqa: E402
 
 POS = {"lat": 18.52, "lon": 73.85, "accuracy_m": 10, "battery": 41}
 
 
 class TestSafeArrival(unittest.TestCase):
     def setUp(self):
-        self.bak = LOCAL_DB_PATH + ".sabak"
-        self.had = os.path.exists(LOCAL_DB_PATH)
-        if self.had:
-            shutil.move(LOCAL_DB_PATH, self.bak)
+        self._tmpdb = TempDatabase()
+        self._tmpdb.start()
         state_store.reset_for_tests(bucket_prefix="live_share")
         live_share.reset_for_tests()
         self.c = TestClient(main.app)
@@ -28,10 +28,7 @@ class TestSafeArrival(unittest.TestCase):
         self.c.__exit__(None, None, None)
         state_store.reset_for_tests()
         live_share.reset_for_tests()
-        if os.path.exists(LOCAL_DB_PATH):
-            os.remove(LOCAL_DB_PATH)
-        if self.had:
-            shutil.move(self.bak, LOCAL_DB_PATH)
+        self._tmpdb.stop()
 
     def at(self, offset_sec):
         return mock.patch.object(live_share.time, "time", return_value=self.now + offset_sec)
@@ -75,7 +72,7 @@ class TestSafeArrival(unittest.TestCase):
         self.assertEqual((v["status"], v["overdue"]), ("arrived", False))
         self.assertNotIn("last", v)
         self.assertIsNotNone(v["arrived_at"])
-        row = sqlite3.connect(LOCAL_DB_PATH).execute("SELECT last_lat, trail FROM live_shares").fetchone()
+        row = sqlite3.connect(_database.LOCAL_DB_PATH).execute("SELECT last_lat, trail FROM live_shares").fetchone()
         self.assertEqual(row, (None, "[]"))
 
     def test_extend_clears_overdue(self):
