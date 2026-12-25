@@ -1,9 +1,10 @@
 import {
-  SegmentDetail, FactorBreakdown, DynamicEvent, RoadClass, RouteManeuver, RouteDivergenceAnalysis, TravelProfile
+  SegmentDetail, FactorBreakdown, DynamicEvent, RoadClass, RouteManeuver, RouteDivergenceAnalysis, TravelProfile, SafeHaven
 } from '../../types/routing';
 import { PUNE_SAFE_HAVENS } from '../../data/safeHavens';
 import { getKnownSafeHavensSync } from '../../services/liveShelterService';
 import { PAN_INDIA_LANDMARKS } from '../../services/geocodingService';
+import { BoundedTtlCache } from '../../utils/boundedCache';
 
 /**
  * Canonical OSRM routing profile resolver shared identically by ALL solvers.
@@ -314,6 +315,12 @@ export function calculateLateralCorridorWaypoint(
   ];
 }
 
+function getHavenFacilityBonus(type: SafeHaven['type']): number {
+  if (type === 'police' || type === 'hospital') return 12;
+  if (type === 'pharmacy_247' || type === 'women_shelter') return 8;
+  return 4;
+}
+
 /**
  * Selects an intermediate waypoint between origin and destination ONLY from real verified places
  * (safe havens or known landmarks). Returns null when no real place qualifies (never invents lateral offsets).
@@ -321,11 +328,14 @@ export function calculateLateralCorridorWaypoint(
 export function findCorridorWaypoint(
   origin: [number, number],
   dest: [number, number],
-  strategy: 'safe_haven' | 'necessity' | 'transit'
+  strategy: 'safe_haven' | 'necessity' | 'transit',
+  havensOverride?: SafeHaven[]
 ): [number, number] | null {
   const directDist = getDistanceMeters(origin, dest);
-  const liveHavens = getKnownSafeHavensSync(origin);
-  const candidateHavens = liveHavens.length > 0 ? liveHavens : PUNE_SAFE_HAVENS;
+  const candidateHavens = havensOverride ?? (() => {
+    const liveHavens = getKnownSafeHavensSync(origin);
+    return liveHavens.length > 0 ? liveHavens : PUNE_SAFE_HAVENS;
+  })();
 
   // Micro trips under 120m do not need an intermediate waypoint
   if (directDist < 120) {
@@ -344,7 +354,8 @@ export function findCorridorWaypoint(
       const ratio = totalDetour / directDist;
 
       if (ratio >= 1.05 && ratio <= 1.55 && dOrigin >= directDist * 0.10 && dDest >= directDist * 0.10) {
-        const score = (h.trustScore || 85) - ratio * 15;
+        // Rank strictly by facility type and minimal detour (never unverified trustScore)
+        const score = getHavenFacilityBonus(h.type) - ratio * 15;
         if (score > bestScore) {
           bestScore = score;
           bestHaven = h.coordinates;
@@ -431,13 +442,16 @@ export function findCorridorWaypoint(
 export function findCorridorWaypoints(
   origin: [number, number],
   dest: [number, number],
-  maxCount: number = 5
+  maxCount: number = 5,
+  havensOverride?: SafeHaven[]
 ): [number, number][] {
   const directDist = getDistanceMeters(origin, dest);
   if (directDist < 120 || maxCount <= 0) return [];
 
-  const liveHavens = getKnownSafeHavensSync(origin);
-  const candidateHavens = liveHavens.length > 0 ? liveHavens : PUNE_SAFE_HAVENS;
+  const candidateHavens = havensOverride ?? (() => {
+    const liveHavens = getKnownSafeHavensSync(origin);
+    return liveHavens.length > 0 ? liveHavens : PUNE_SAFE_HAVENS;
+  })();
 
   const scored: Array<{ coords: [number, number]; priority: number }> = [];
   const seenCells = new Set<string>();
@@ -457,8 +471,8 @@ export function findCorridorWaypoints(
 
   for (const h of candidateHavens) {
     if (!h.coordinates) continue;
-    const typeBonus = h.type === 'police' || h.type === 'hospital' ? 12 : h.type === 'pharmacy_247' ? 8 : 4;
-    tryAdd(h.coordinates, (h.trustScore || 80) + typeBonus, 1.45);
+    // Rank strictly by facility type and minimal detour (never unverified trustScore)
+    tryAdd(h.coordinates, 80 + getHavenFacilityBonus(h.type), 1.45);
   }
 
   for (const lm of PAN_INDIA_LANDMARKS) {
@@ -932,9 +946,10 @@ export function parseOsrmSteps(route: any): RouteManeuver[] {
   return maneuvers;
 }
 
-const OSRM_ROUTE_CACHE = new Map<string, { ts: number; data: OsrmRouteResult[] }>();
-const OSRM_IN_FLIGHT = new Map<string, Promise<OsrmRouteResult[]>>();
+const MAX_OSRM_CACHE_ENTRIES = 64;
 const OSRM_CACHE_TTL_MS = 5 * 60 * 1000;
+const OSRM_ROUTE_CACHE = new BoundedTtlCache<string, OsrmRouteResult[]>(MAX_OSRM_CACHE_ENTRIES, OSRM_CACHE_TTL_MS);
+const OSRM_IN_FLIGHT = new Map<string, Promise<OsrmRouteResult[]>>();
 let osrmBackoffUntil = 0;
 let osrmBackoffMs = 5000;
 
@@ -943,6 +958,10 @@ export function clearOsrmRouteCache(): void {
   OSRM_IN_FLIGHT.clear();
   osrmBackoffUntil = 0;
   osrmBackoffMs = 5000;
+}
+
+export function getOsrmRouteCacheSizeForTests(): number {
+  return OSRM_ROUTE_CACHE.size;
 }
 
 /**
@@ -964,8 +983,8 @@ export async function fetchOsrmRoutes(
   const now = Date.now();
 
   const cached = OSRM_ROUTE_CACHE.get(cacheKey);
-  if (cached && now - cached.ts < OSRM_CACHE_TTL_MS) {
-    return cached.data;
+  if (cached) {
+    return cached;
   }
 
   const inflight = OSRM_IN_FLIGHT.get(cacheKey);
@@ -1021,7 +1040,7 @@ export async function fetchOsrmRoutes(
           maneuvers: parseOsrmSteps(r),
           source: 'osrm'
         }));
-        OSRM_ROUTE_CACHE.set(cacheKey, { ts: Date.now(), data: parsed });
+        OSRM_ROUTE_CACHE.set(cacheKey, parsed);
         return parsed;
       } catch {
         continue;

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { overpassQuery } from './overpassClient';
+import { BoundedTtlCache } from '../utils/boundedCache';
 
 export interface LiveTransitNode {
   id: string;
@@ -180,9 +181,18 @@ export const PUNE_KEY_TRANSIT_STATIONS: LiveTransitNode[] = [
   }
 ];
 
-// Memory cache
-const transitCache = new Map<string, { timestamp: number; stops: LiveTransitNode[] }>();
+// Bounded memory cache
+const MAX_TRANSIT_CACHE_ENTRIES = 40;
 const CACHE_TTL_MS = 15 * 60 * 1000;
+const transitCache = new BoundedTtlCache<string, LiveTransitNode[]>(MAX_TRANSIT_CACHE_ENTRIES, CACHE_TTL_MS);
+
+export function clearLiveTransitCacheForTests(): void {
+  transitCache.clear();
+}
+
+export function getLiveTransitCacheSizeForTests(): number {
+  return transitCache.size;
+}
 
 function calculateDistanceMeters(c1: [number, number], c2: [number, number]): number {
   const dLat = (c2[0] - c1[0]) * 111000;
@@ -199,10 +209,9 @@ export async function fetchLiveTransitNodes(
 ): Promise<LiveTransitNode[]> {
   const cacheKey = `${center[0].toFixed(2)}_${center[1].toFixed(2)}_${radiusMeters}`;
   const now = Date.now();
-
-  const cached = transitCache.get(cacheKey);
-  if (cached && (now - cached.timestamp < CACHE_TTL_MS)) {
-    return cached.stops;
+  const cached = transitCache.get(cacheKey, now);
+  if (cached) {
+    return cached;
   }
 
   const query = `
@@ -248,7 +257,7 @@ export async function fetchLiveTransitNodes(
     }
   }
 
-  transitCache.set(cacheKey, { timestamp: now, stops: consolidated });
+  transitCache.set(cacheKey, consolidated, now);
   return consolidated;
 }
 

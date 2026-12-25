@@ -5,6 +5,7 @@ import PAN_INDIA_OPEN_DATA from '../data/panIndiaOpenData.json';
 import { fetchMapplsNearbySafeHavens } from './mapplsRoutingService';
 import { apiUrl } from '../config/apiBase';
 import { overpassQuery } from './overpassClient';
+import { BoundedTtlCache } from '../utils/boundedCache';
 
 interface OsmElement {
   id: number;
@@ -36,15 +37,19 @@ interface OsmElement {
   };
 }
 
-// In-memory cache with timestamp
-interface CachedShelters {
-  timestamp: number;
-  havens: SafeHaven[];
+const MAX_SHELTER_CACHE_ENTRIES = 40;
+const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
+const shelterMemoryCache = new BoundedTtlCache<string, SafeHaven[]>(MAX_SHELTER_CACHE_ENTRIES, CACHE_TTL_MS);
+const inFlightShelterRequests = new Map<string, Promise<SafeHaven[]>>();
+
+export function clearLiveShelterCacheForTests(): void {
+  shelterMemoryCache.clear();
+  inFlightShelterRequests.clear();
 }
 
-const shelterMemoryCache = new Map<string, CachedShelters>();
-const inFlightShelterRequests = new Map<string, Promise<SafeHaven[]>>();
-const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
+export function getLiveShelterCacheSizeForTests(): number {
+  return shelterMemoryCache.size;
+}
 
 // Subscribers for real-time updates
 type ShelterSubscriber = (havens: SafeHaven[]) => void;
@@ -151,8 +156,6 @@ function normalizeOsmNodeToSafeHaven(node: OsmElement): SafeHaven | null {
   if (node.tags?.wheelchair === 'yes') facilities.push('Wheelchair Accessible');
   if (is24x7) facilities.push('OSM opening_hours=24/7');
 
-  const trustScore = hoursConfidence === 'verified_24_7' ? 92 : hoursConfidence === 'likely' ? 78 : 65;
-
   return {
     id: `osm_${node.id}`,
     name: rawName,
@@ -164,7 +167,6 @@ function normalizeOsmNodeToSafeHaven(node: OsmElement): SafeHaven | null {
     source: 'overpass',
     is24x7,
     contact,
-    trustScore,
     verifiedBy: 'OpenStreetMap (Overpass)',
     facilities
   };
@@ -254,7 +256,6 @@ function normalizeMapplsHaven(raw: {
     hoursConfidence,
     is24x7: false,
     source: 'mappls',
-    trustScore: hoursConfidence === 'likely' ? 76 : 64,
     verifiedBy: 'Mappls (MapmyIndia) Nearby',
     facilities: raw.eLoc ? [`Mappls eLoc: ${raw.eLoc}`] : ['Mappls Nearby POI'],
   };
@@ -293,7 +294,6 @@ function mergeWithCuratedHavens(liveHavens: SafeHaven[], center?: [number, numbe
       hoursConfidence: (p.hoursConfidence || 'unknown') as 'verified_24_7' | 'likely' | 'unknown',
       source: 'curated' as const,
       is24x7: p.hoursConfidence === 'verified_24_7',
-      trustScore: p.trustScore || 75,
       verifiedBy: 'PMBJP Registry'
     }));
 
@@ -318,11 +318,9 @@ export async function fetchLiveSafeHavens(
   radiusMeters: number = 6500
 ): Promise<SafeHaven[]> {
   const cacheKey = `${center[0].toFixed(2)}_${center[1].toFixed(2)}_${radiusMeters}`;
-  const now = Date.now();
-
   const cached = shelterMemoryCache.get(cacheKey);
-  if (cached && (now - cached.timestamp < CACHE_TTL_MS)) {
-    return cached.havens;
+  if (cached) {
+    return cached;
   }
 
   const inflight = inFlightShelterRequests.get(cacheKey);
@@ -385,7 +383,7 @@ export async function fetchLiveSafeHavens(
     if (spatialHavens.length > 0 || mapplsHavens.length > 0) {
       // Spatial store first (exact OSM coords + verified opening_hours), then deduplicated Mappls POIs
       const mergedBackend = dedupeHavens(spatialHavens, mapplsHavens);
-      shelterMemoryCache.set(cacheKey, { timestamp: Date.now(), havens: mergedBackend });
+      shelterMemoryCache.set(cacheKey, mergedBackend);
       notifySubscribers(mergedBackend);
       return mergedBackend;
     }
@@ -417,7 +415,7 @@ export async function fetchLiveSafeHavens(
       }
 
       const consolidated = mergeWithCuratedHavens(normalizedLive, center);
-      shelterMemoryCache.set(cacheKey, { timestamp: Date.now(), havens: consolidated });
+      shelterMemoryCache.set(cacheKey, consolidated);
 
       try {
         localStorage.setItem(`surakshit_shelters_${cacheKey}`, JSON.stringify({ timestamp: Date.now(), havens: consolidated }));
@@ -459,7 +457,7 @@ export function getKnownSafeHavensSync(center?: [number, number]): SafeHaven[] {
   if (center) {
     const key = `${center[0].toFixed(2)}_${center[1].toFixed(2)}_6500`;
     const cached = shelterMemoryCache.get(key);
-    if (cached) return cached.havens;
+    if (cached) return cached;
 
     try {
       const rawLocal = localStorage.getItem(`surakshit_shelters_${key}`);

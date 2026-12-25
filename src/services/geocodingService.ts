@@ -1,5 +1,6 @@
 import { fetchMapplsAutosuggest } from './mapplsRoutingService';
 import { readCachedGps, writeCachedGps } from './gpsCache';
+import { BoundedTtlCache } from '../utils/boundedCache';
 
 export const INDIA_NEUTRAL_CENTER: [number, number] = [22.5937, 78.9629];
 export const INDIA_NEUTRAL_ZOOM = 5;
@@ -859,9 +860,26 @@ export const STRATEGIC_CORRIDORS: StrategicCorridor[] = [
   }
 ];
 
-// High-performance In-Memory Spatial & Geocoding Caches (10-minute TTL)
-const searchMemoryCache = new Map<string, { timestamp: number; results: PuneLocation[] }>();
-const reverseMemoryCache = new Map<string, PuneLocation>();
+// Bounded in-memory spatial & geocoding caches (LRU + TTL)
+const MAX_SEARCH_CACHE_ENTRIES = 100;
+const MAX_REVERSE_CACHE_ENTRIES = 200;
+const SEARCH_CACHE_TTL_MS = 10 * 60 * 1000;
+const REVERSE_CACHE_TTL_MS = 30 * 60 * 1000;
+
+const searchMemoryCache = new BoundedTtlCache<string, PuneLocation[]>(MAX_SEARCH_CACHE_ENTRIES, SEARCH_CACHE_TTL_MS);
+const reverseMemoryCache = new BoundedTtlCache<string, PuneLocation>(MAX_REVERSE_CACHE_ENTRIES, REVERSE_CACHE_TTL_MS);
+
+export function clearGeocodingCachesForTests(): void {
+  searchMemoryCache.clear();
+  reverseMemoryCache.clear();
+}
+
+export function getGeocodingCacheSizesForTests(): { search: number; reverse: number } {
+  return {
+    search: searchMemoryCache.size,
+    reverse: reverseMemoryCache.size,
+  };
+}
 
 /**
  * Searches locations across India via local index, Mappls autosuggest, and Photon (never Nominatim search-as-you-type)
@@ -895,8 +913,8 @@ export async function searchPuneLocations(
   // Check in-memory search cache to eliminate duplicate network calls
   const cacheKey = `${trimmed}_${regionFilter}_${userCoords ? `${userCoords[0].toFixed(2)}_${userCoords[1].toFixed(2)}` : 'all'}`;
   const cached = searchMemoryCache.get(cacheKey);
-  if (cached && (Date.now() - cached.timestamp < 600000)) {
-    return cached.results;
+  if (cached) {
+    return cached;
   }
 
   // 1. Instant local search across curated landmarks
@@ -987,7 +1005,7 @@ export async function searchPuneLocations(
 
       if (mapplsResolved.length > 0) {
         const combined = [...mapplsResolved, ...localMatches.filter(lm => !mapplsResolved.some(m => m.name.toLowerCase() === lm.name.toLowerCase()))].slice(0, 8);
-        searchMemoryCache.set(cacheKey, { timestamp: Date.now(), results: combined });
+        searchMemoryCache.set(cacheKey, combined);
         return combined;
       }
     } catch {
@@ -1047,7 +1065,7 @@ export async function searchPuneLocations(
 
         if (photonLocations.length > 0 || localMatches.length > 0) {
           const combined = [...localMatches.slice(0, 2), ...photonLocations].slice(0, 8);
-          searchMemoryCache.set(cacheKey, { timestamp: Date.now(), results: combined });
+          searchMemoryCache.set(cacheKey, combined);
           return combined;
         }
       }
@@ -1057,7 +1075,7 @@ export async function searchPuneLocations(
   }
 
   const finalLocal = localMatches.slice(0, 8);
-  searchMemoryCache.set(cacheKey, { timestamp: Date.now(), results: finalLocal });
+  searchMemoryCache.set(cacheKey, finalLocal);
   return finalLocal;
 }
 

@@ -18,7 +18,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'Pune City Police Verified',
-    trustScore: 98,
     verifiedBy: 'Pune Police Commissionerate'
   },
   {
@@ -35,7 +34,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'Pink Safety Chowki Accredited',
-    trustScore: 96,
     verifiedBy: 'Pimpri-Chinchwad Police'
   },
   {
@@ -52,7 +50,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'Pune City Police Verified',
-    trustScore: 95,
     verifiedBy: 'Pune City Police'
   },
   {
@@ -69,7 +66,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'Damini Squad Base',
-    trustScore: 97,
     verifiedBy: 'Pune City Police'
   },
   {
@@ -86,7 +82,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'Pune Police HQ Verified',
-    trustScore: 99,
     verifiedBy: 'Pune City Police'
   },
   {
@@ -103,7 +98,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'Transit Hub Safe Haven',
-    trustScore: 96,
     verifiedBy: 'MSRTC & City Police'
   },
   {
@@ -119,7 +113,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'Govt Medical College Verified',
-    trustScore: 99,
     verifiedBy: 'Govt of Maharashtra'
   },
   {
@@ -136,7 +129,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'Ministry of WCD Govt Verified',
-    trustScore: 100,
     verifiedBy: 'Govt of Maharashtra Women & Child Dept'
   },
 
@@ -157,7 +149,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'Central Railway RPF Safe Zone',
-    trustScore: 99,
     verifiedBy: 'Central Railway Police'
   },
   {
@@ -174,7 +165,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'Mumbai City Police Verified',
-    trustScore: 98,
     verifiedBy: 'Mumbai Police'
   },
   {
@@ -191,7 +181,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'Mumbai Police Pink Desk',
-    trustScore: 97,
     verifiedBy: 'Mumbai Police'
   },
   {
@@ -208,7 +197,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'BKC Smart Safe Corridor',
-    trustScore: 98,
     verifiedBy: 'Mumbai Police'
   },
   {
@@ -225,7 +213,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'Transit Hub Safe Outpost',
-    trustScore: 96,
     verifiedBy: 'Mumbai Police'
   },
   {
@@ -242,7 +229,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'Mumbai Police Verified',
-    trustScore: 95,
     verifiedBy: 'Mumbai Police'
   },
   {
@@ -259,7 +245,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'Navi Mumbai Police Accredited',
-    trustScore: 97,
     verifiedBy: 'Navi Mumbai Police'
   },
   {
@@ -276,7 +261,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'Thane City Police HQ',
-    trustScore: 97,
     verifiedBy: 'Thane Police'
   },
   {
@@ -292,7 +276,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'MCGM Apex Hospital',
-    trustScore: 99,
     verifiedBy: 'Brihanmumbai Municipal Corporation'
   },
   {
@@ -309,7 +292,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'GoI Ministry of WCD Verified',
-    trustScore: 100,
     verifiedBy: 'Govt of Maharashtra'
   },
 
@@ -330,7 +312,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'Nashik City Police Verified',
-    trustScore: 96,
     verifiedBy: 'Nashik Police'
   },
   {
@@ -347,7 +328,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'Railway Police & City Outpost',
-    trustScore: 95,
     verifiedBy: 'Nashik Police'
   },
   {
@@ -363,7 +343,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'Govt District Hospital',
-    trustScore: 98,
     verifiedBy: 'Health Dept Maharashtra'
   },
   {
@@ -380,7 +359,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'Sakhi Centre Accredited',
-    trustScore: 100,
     verifiedBy: 'Govt of Maharashtra'
   },
 
@@ -401,7 +379,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'City Commissionerate Verified',
-    trustScore: 97,
     verifiedBy: 'Sambhajinagar Police'
   },
   {
@@ -418,7 +395,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'Sambhajinagar Police Outpost',
-    trustScore: 95,
     verifiedBy: 'Sambhajinagar Police'
   },
   {
@@ -434,7 +410,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'Govt Medical College Verified',
-    trustScore: 98,
     verifiedBy: 'Govt of Maharashtra'
   },
   {
@@ -451,7 +426,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'Sakhi WCD Govt Verified',
-    trustScore: 100,
     verifiedBy: 'Govt of Maharashtra'
   },
 
@@ -472,7 +446,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'Nagpur Police Verified',
-    trustScore: 98,
     verifiedBy: 'Nagpur City Police'
   },
   {
@@ -489,7 +462,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'Nagpur City Police Verified',
-    trustScore: 97,
     verifiedBy: 'Nagpur Police'
   },
   {
@@ -505,7 +477,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'National Apex Institute Verified',
-    trustScore: 100,
     verifiedBy: 'AIIMS & Ministry of Health'
   },
   {
@@ -522,7 +493,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'WCD Govt of Maharashtra',
-    trustScore: 100,
     verifiedBy: 'Govt of Maharashtra'
   },
 
@@ -543,7 +513,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'Kolhapur Police Verified',
-    trustScore: 96,
     verifiedBy: 'Kolhapur Police'
   },
   {
@@ -559,7 +528,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'District Civil Hospital',
-    trustScore: 97,
     verifiedBy: 'Govt of Maharashtra'
   },
   {
@@ -576,7 +544,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'WCD Ministry Verified',
-    trustScore: 100,
     verifiedBy: 'Govt of Maharashtra'
   },
   {
@@ -593,7 +560,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'Solapur City Police',
-    trustScore: 95,
     verifiedBy: 'Solapur Police'
   },
   {
@@ -610,7 +576,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'Satara District Police',
-    trustScore: 95,
     verifiedBy: 'Satara Police'
   },
   {
@@ -627,7 +592,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'Amravati City Police',
-    trustScore: 96,
     verifiedBy: 'Amravati Police'
   },
   {
@@ -644,7 +608,6 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     safeWaitingArea: true,
     securityStaffOnDuty: true,
     accreditationBadge: 'Nanded Police Verified',
-    trustScore: 97,
     verifiedBy: 'Nanded Police'
   }
 ];

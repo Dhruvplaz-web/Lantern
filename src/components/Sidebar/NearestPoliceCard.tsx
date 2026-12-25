@@ -21,7 +21,6 @@ const VERIFIED_PUNE_POLICE_STATIONS: SafeHaven[] = [
     address: 'Near Shivaji Chowk, Hinjawadi Phase 1 IT Park, Pune',
     timing: '24/7 Active Beat Patrol & Pink Chowki',
     contact: '020-22934200 / 112',
-    trustScore: 99,
     verifiedBy: 'Maharashtra Police',
     facilities: ['Armed Beat Guard', 'CCTV Network', 'Women Helpdesk', 'Wireless PCR Link']
   },
@@ -33,7 +32,6 @@ const VERIFIED_PUNE_POLICE_STATIONS: SafeHaven[] = [
     address: 'Near Bhujbal Chowk Flyover, Wakad, Pimpri-Chinchwad',
     timing: '24/7 Active Patrol & Damini Squad Link',
     contact: '020-27278100 / 112',
-    trustScore: 99,
     verifiedBy: 'PCMC Police Commissionerate',
     facilities: ['Dedicated Damini Squad Unit', 'Pink Women Helpdesk', '24/7 Patrol PCR Vans', 'Safe Hold Area']
   },
@@ -45,7 +43,6 @@ const VERIFIED_PUNE_POLICE_STATIONS: SafeHaven[] = [
     address: 'Baner High Street, near Balewadi Phata, Pune',
     timing: '24/7 Police Outpost & Night Beat',
     contact: '020-25652835 / 112',
-    trustScore: 98,
     verifiedBy: 'Pune City Police',
     facilities: ['24/7 PCR Patrol', 'Emergency Women Desk', 'Direct Wireless Dispatch']
   },
@@ -57,7 +54,6 @@ const VERIFIED_PUNE_POLICE_STATIONS: SafeHaven[] = [
     address: 'Senapati Bapat Road, Near Pune University Circle, Pune',
     timing: '24/7 Police Station',
     contact: '020-25652835 / 112',
-    trustScore: 98,
     verifiedBy: 'Pune City Police',
     facilities: ['24/7 Control Room', 'Armed Sentries', 'Perimeter Floodlights', 'Women Assistance Cell']
   },
@@ -69,7 +65,6 @@ const VERIFIED_PUNE_POLICE_STATIONS: SafeHaven[] = [
     address: 'Prabhat Road / FC Road Junction, Deccan, Pune',
     timing: '24/7 Women Safety Helpdesk & Rapid PCR',
     contact: '020-25675005 / 112',
-    trustScore: 99,
     verifiedBy: 'Pune City Police',
     facilities: ['24/7 Lady Police Officer', 'Damini Squad Patrol', 'CCTV Monitoring Room']
   },
@@ -81,7 +76,6 @@ const VERIFIED_PUNE_POLICE_STATIONS: SafeHaven[] = [
     address: 'Near Kothrud Stand, Paud Road, Pune',
     timing: '24/7 Police Station',
     contact: '020-25383500 / 112',
-    trustScore: 98,
     verifiedBy: 'Pune City Police',
     facilities: ['24/7 Active Officers', 'Beat Van Dispatch', 'Lit Compound', 'Emergency Triage']
   },
@@ -93,7 +87,6 @@ const VERIFIED_PUNE_POLICE_STATIONS: SafeHaven[] = [
     address: 'Old Mumbai-Pune Highway, Pimpri Chowk',
     timing: '24/7 Police Station',
     contact: '020-27412323 / 112',
-    trustScore: 98,
     verifiedBy: 'PCMC Police Commissionerate',
     facilities: ['24/7 Armed Sentry', 'Damini Patrol', 'CCTV Network']
   },
@@ -105,7 +98,6 @@ const VERIFIED_PUNE_POLICE_STATIONS: SafeHaven[] = [
     address: 'Near Mukai Chowk, Ravet, Pune',
     timing: '24/7 Highway Patrol Chowki',
     contact: '020-27650100 / 112',
-    trustScore: 97,
     verifiedBy: 'PCMC Police',
     facilities: ['Highway Patrol PCR', '24/7 Lighting', 'Emergency First Response']
   },
@@ -117,7 +109,6 @@ const VERIFIED_PUNE_POLICE_STATIONS: SafeHaven[] = [
     address: 'Near Swargate Bus Stand & Metro Station, Pune',
     timing: '24/7 Police Station',
     contact: '020-24440100 / 112',
-    trustScore: 98,
     verifiedBy: 'Pune City Police',
     facilities: ['Transit Beat Patrol', 'Women Helpdesk', '24/7 Sentry']
   }
