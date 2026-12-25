@@ -9,6 +9,8 @@
  * - Never requests microphone or audio recording permissions
  */
 
+import { safeVibrate } from '../utils/haptics';
+
 class FakeCallAudioService {
   private audioCtx: AudioContext | null = null;
   private ringInterval: ReturnType<typeof setInterval> | null = null;
@@ -64,14 +66,8 @@ class FakeCallAudioService {
       console.warn('Web Audio synthesis error:', err);
     }
 
-    // Trigger subtle phone vibration where supported
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      try {
-        navigator.vibrate([400, 200, 400, 1000]);
-      } catch {
-        // Ignore vibration errors
-      }
-    }
+    // Trigger phone vibration strictly after user tap
+    safeVibrate([400, 200, 400, 1000]);
   }
 
   /**
@@ -102,13 +98,7 @@ class FakeCallAudioService {
       clearInterval(this.ringInterval);
       this.ringInterval = null;
     }
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      try {
-        navigator.vibrate(0);
-      } catch {
-        // Ignore
-      }
-    }
+    safeVibrate(0);
   }
 }
 

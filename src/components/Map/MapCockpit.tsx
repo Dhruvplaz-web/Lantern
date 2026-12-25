@@ -15,6 +15,7 @@ import {
 } from '../../data/maharashtraBoundaries';
 import { Layers, ChevronDown, Check, Compass, Navigation, X } from 'lucide-react';
 import { NavigationCockpitHud } from '../Navigation/NavigationCockpitHud';
+import { getRouteVisualStyle } from '../../utils/routeVisuals';
 
 interface Props {
   userRole: UserRole;
@@ -486,12 +487,17 @@ export const MapCockpit: React.FC<Props> = ({
     // 1. Draw Inactive Alternative Routes faint and underneath the active route
     alternativeRoutes.forEach((alt) => {
       if (!alt.coordinates || alt.coordinates.length < 2) return;
-      const isUnrec = alt.isRecommendedNightRoute === false;
+      const altStyle = getRouteVisualStyle(alt);
+      const altScoreText = alt.isOfflineSynthetic
+        ? 'no score (offline estimate)'
+        : altStyle.isUnrated
+          ? 'Safety unknown'
+          : `safety estimate ${alt.safetyScore}/100`;
       const altPolyline = L.polyline(alt.coordinates, {
-        color: isUnrec ? '#f87171' : '#94a3b8',
+        color: altStyle.altColor,
         weight: 3.5,
         dashArray: '5, 7',
-        opacity: 0.35,
+        opacity: 0.45,
         lineCap: 'round',
         lineJoin: 'round'
       });
@@ -501,7 +507,7 @@ export const MapCockpit: React.FC<Props> = ({
       altPolyline.bindTooltip(`
         <div style="font-family:'Inter',sans-serif; font-size:12px;">
           <strong>${alt.name}</strong><br/>
-          <span style="font-size:11px; opacity:0.8;">${alt.durationMinutes} min · ${alt.isOfflineSynthetic ? 'no score (offline estimate)' : `safety estimate ${alt.safetyScore}/100`}</span><br/>
+          <span style="font-size:11px; opacity:0.8;">${alt.durationMinutes} min · ${altScoreText}</span><br/>
           <span style="font-size:10px; color:#38bdf8; font-weight:700;">👆 Click to switch to this route</span>
         </div>
       `, { direction: 'top', offset: [0, -6], sticky: true, interactive: false, className: 'safe-route-tooltip' });
@@ -520,24 +526,14 @@ export const MapCockpit: React.FC<Props> = ({
           durationMinutes: activeRoute.durationMinutes
         });
       }
-      const isUnrecommended = activeRoute.isRecommendedNightRoute === false;
-      const isHighSafety = activeRoute.safetyScore >= 70;
-      
-      let glowColor = '#10b981';
-      let mainColor = '#10b981';
-      if (isUnrecommended) {
-        glowColor = '#ef4444';
-        mainColor = '#ef4444';
-      } else if (!isHighSafety) {
-        glowColor = '#f59e0b';
-        mainColor = '#3b82f6';
-      }
+      const routeStyle = getRouteVisualStyle(activeRoute);
+      const { glowColor, mainColor, isUnrated, isLowSafety } = routeStyle;
 
       // Glow Polyline (Visual ambient aura - non-interactive so dragging never blocks)
       const glowPolyline = L.polyline(activeRoute.coordinates, {
         color: glowColor,
-        weight: isUnrecommended ? 14 : 16,
-        opacity: isUnrecommended ? 0.35 : 0.30,
+        weight: isLowSafety ? 14 : 15,
+        opacity: isUnrated ? 0.25 : isLowSafety ? 0.35 : 0.30,
         lineCap: 'round',
         lineJoin: 'round',
         interactive: false
@@ -560,16 +556,22 @@ export const MapCockpit: React.FC<Props> = ({
         color: mainColor,
         weight: 6,
         opacity: 1.0,
-        dashArray: isUnrecommended ? '8, 8' : undefined,
+        dashArray: routeStyle.dashArray,
         lineCap: 'round',
         lineJoin: 'round'
       });
+
+      const activeScoreText = activeRoute.isOfflineSynthetic
+        ? 'none (offline estimate)'
+        : isUnrated
+          ? 'Safety unknown'
+          : `${activeRoute.safetyScore}/100`;
 
       corePolyline.bindTooltip(`
         <div style="font-family:'Inter',sans-serif; font-size:12px; line-height:1.4;">
           <strong>${activeRoute.name}</strong><br/>
           <span>Duration: <strong>${activeRoute.durationMinutes} min</strong> (${(activeRoute.distanceMeters/1000).toFixed(1)} km)</span><br/>
-          <span>Safety estimate: <strong>${activeRoute.isOfflineSynthetic ? 'none (offline estimate)' : `${activeRoute.safetyScore}/100`}</strong></span>
+          <span>Safety estimate: <strong>${activeScoreText}</strong></span>
         </div>
       `, { direction: 'top', offset: [0, -8], sticky: true, interactive: false, className: 'safe-route-tooltip' });
       routesGroup.addLayer(corePolyline);
@@ -1253,7 +1255,7 @@ export const MapCockpit: React.FC<Props> = ({
             onClick={handleStartNavigation}
             className="btn-civic"
             style={{
-              backgroundColor: activeRoute.isRecommendedNightRoute === false ? '#dc2626' : '#059669',
+              backgroundColor: getRouteVisualStyle(activeRoute).navButtonBg,
               color: '#ffffff',
               padding: '12px 24px',
               borderRadius: '9999px',
@@ -1262,9 +1264,7 @@ export const MapCockpit: React.FC<Props> = ({
               display: 'flex',
               alignItems: 'center',
               gap: '10px',
-              boxShadow: activeRoute.isRecommendedNightRoute === false 
-                ? '0 8px 30px rgba(220, 38, 38, 0.55), 0 4px 12px rgba(0,0,0,0.4)'
-                : '0 8px 30px rgba(5, 150, 105, 0.55), 0 4px 12px rgba(0,0,0,0.4)',
+              boxShadow: getRouteVisualStyle(activeRoute).navButtonShadow,
               border: '2px solid rgba(255, 255, 255, 0.4)',
               cursor: 'pointer',
               transition: 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)'

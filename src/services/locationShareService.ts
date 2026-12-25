@@ -16,6 +16,7 @@
  */
 import { apiUrl } from '../config/apiBase';
 import { getSafetyLanguage } from '../i18n/safetyText';
+import { safeVibrate } from '../utils/haptics';
 
 export interface LocationShareSession {
   sessionId: string;
@@ -332,11 +333,7 @@ class LocationShareService {
     const fire = () => {
       if (!this.session.isActive) return;
       this.set({ checkInDue: true });
-      try {
-        navigator.vibrate?.([400, 200, 400, 200, 800]);
-      } catch {
-        // vibration unavailable
-      }
+      safeVibrate([400, 200, 400, 200, 800]);
     };
     const wait = at - Date.now();
     if (wait <= 0) fire();

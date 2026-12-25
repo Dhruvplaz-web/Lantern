@@ -7,6 +7,7 @@ import { getStreetTileSources } from '../../config/mapTiles';
 import { initiateDirectCall } from '../../services/directActionService';
 import { enableGuardianAlerts, AlertMode } from '../../services/guardianPush';
 import { useSafetyText, getSafetyLanguage } from '../../i18n/safetyText';
+import { safeVibrate } from '../../utils/haptics';
 
 /**
  * Guardian live tracking page (no install, no account): opened from a link like
@@ -122,11 +123,7 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({ onExitTracking, hash 
     if (!view) return;
     const name = view.display_name;
     const fire = (title: string, body: string) => {
-      try {
-        navigator.vibrate?.([300, 150, 300]);
-      } catch {
-        // no vibration
-      }
+      safeVibrate([300, 150, 300]);
       if (alertsOn && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
         try {
           new Notification(title, { body, tag: `lantern-${link?.shareId}`, requireInteraction: true });

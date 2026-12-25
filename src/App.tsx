@@ -20,6 +20,7 @@ import { audioGuidance } from './services/audioGuidance';
 import { offlineStore, saveOfflineCorridor } from './services/offlineRoutingStore';
 import { DynamicEvent, TelemetryState, AnomalyCheckState, RouteOption, SafeHaven, UserRole, CitizenReport, AppLanguage, TravelProfile, RouteCollection } from './types/routing';
 import { createDynamicEventFromReport } from './services/hazardService';
+import { getClosureDetourAction } from './utils/routeVisuals';
 import { getOverpassStatus, subscribeOverpassStatus } from './services/overpassClient';
 import { submitCitizenReport, fetchNearbyReports, ReportSubmitOutcome } from './services/reportService';
 import { locationShareService } from './services/locationShareService';
@@ -1279,35 +1280,38 @@ export const App: React.FC = () => {
                         {activeRouteClosures[0].reason}
                       </div>
                     </div>
-                    <button
-                      onClick={() => {
-                        setActiveRouteId('route_safe');
-                        setBeta(1.6);
-                        audioGuidance.speakSafetyCue(
-                          `Roadwork detected on ${activeRouteClosures[0].name}. Rerouting via illuminated arterial bypass.`,
-                          true
-                        );
-                      }}
-                      className="btn-civic"
-                      style={{
-                        padding: '6px 10px',
-                        fontSize: '11px',
-                        fontWeight: 800,
-                        backgroundColor: '#ea580c',
-                        color: '#ffffff',
-                        border: 'none',
-                        borderRadius: '6px',
-                        cursor: 'pointer',
-                        flexShrink: 0,
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '4px'
-                      }}
-                      title="Detour around active roadwork and construction"
-                    >
-                      <span>Safe Detour</span>
-                      <ArrowRight size={11} />
-                    </button>
+                    {(() => {
+                      const closureAction = getClosureDetourAction(routes, activeRoute.id);
+                      if (!closureAction) return null;
+                      return (
+                        <button
+                          data-testid="closure-detour-btn"
+                          onClick={() => {
+                            setActiveRouteId(closureAction.targetRouteId);
+                            audioGuidance.speakSafetyCue(closureAction.speechCue, true);
+                          }}
+                          className="btn-civic"
+                          style={{
+                            padding: '6px 10px',
+                            fontSize: '11px',
+                            fontWeight: 800,
+                            backgroundColor: '#ea580c',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '6px',
+                            cursor: 'pointer',
+                            flexShrink: 0,
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '4px'
+                          }}
+                          title={closureAction.title}
+                        >
+                          <span>{closureAction.label}</span>
+                          <ArrowRight size={11} />
+                        </button>
+                      );
+                    })()}
                   </div>
                 </div>
               )}

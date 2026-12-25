@@ -33,24 +33,9 @@ export const ConsentBanner: React.FC<Props> = ({ onOpenCookiePolicy, onOpenPriva
 
   return (
     <aside
+      className="consent-banner-card"
+      data-testid="privacy-consent-banner"
       aria-label="Privacy and Storage Consent"
-      style={{
-        position: 'fixed',
-        bottom: '50px',
-        right: '16px',
-        maxWidth: '420px',
-        backgroundColor: 'rgba(22, 24, 29, 0.95)',
-        backdropFilter: 'blur(12px)',
-        border: '1px solid var(--accent-amber)',
-        borderRadius: '10px',
-        boxShadow: '0 16px 36px rgba(0, 0, 0, 0.85)',
-        padding: '12px 14px',
-        zIndex: 5000,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '10px',
-        animation: 'slideUp 0.3s ease-out'
-      }}
     >
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>

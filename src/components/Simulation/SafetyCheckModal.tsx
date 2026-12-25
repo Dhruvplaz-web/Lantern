@@ -4,6 +4,7 @@ import { dispatchEmergencyAlert } from '../../engine/telemetryWatchdog';
 import { realtimeTelemetry } from '../../services/realtimeTelemetryBridge';
 import { initiateDirectCall, dispatchInstantWhatsApp } from '../../services/directActionService';
 import { useAuth } from '../../context/AuthContext';
+import { safeVibrate } from '../../utils/haptics';
 import { AlertTriangle, ShieldCheck, PhoneCall, KeyRound } from 'lucide-react';
 
 export const DURESS_DISMISSAL_ENABLED = false;
@@ -97,12 +98,8 @@ export const SafetyCheckModal: React.FC<Props> = ({
       return;
     }
 
-    if (countdown <= 10 && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      try {
-        navigator.vibrate([200, 100, 200]);
-      } catch {
-        // ignore
-      }
+    if (countdown <= 10) {
+      safeVibrate([200, 100, 200]);
     }
 
     const timer = setInterval(() => {
