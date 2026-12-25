@@ -13,8 +13,8 @@
   --border-glass: rgba(255, 255, 255, 0.12);
 
   --text-primary: #f8fafc;
-  --text-secondary: #94a3b8;
-  --text-muted: #64748b;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
   --text-inverse: #0f172a;
 
   /* Safety & Civic Semantic Tokens */
@@ -89,8 +89,8 @@
   --border-glass: rgba(0, 0, 0, 0.08);
 
   --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-muted: #64748b;
+  --text-secondary: #334155;
+  --text-muted: #475569;
   --text-inverse: #f8fafc;
 
   /* High-Contrast Tuned Semantics */
@@ -477,7 +477,11 @@ body {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
 }
 
-.gmaps-mode-tab:focus-visible {
+.gmaps-mode-tab:focus-visible,
+.gmaps-route-card:focus-visible,
+.btn-civic:focus-visible,
+.accordion-toggle-btn:focus-visible,
+.custom-range-slider:focus-visible {
   outline: 2px solid var(--accent-amber);
   outline-offset: 2px;
 }

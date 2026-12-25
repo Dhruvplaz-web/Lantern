@@ -11,7 +11,7 @@ import { QuickSafeHavenButton } from './components/Sidebar/QuickSafeHavenButton'
 import type { FilterCategory } from './components/Sidebar/SafeSheltersModal';
 import { NearestPoliceCard } from './components/Sidebar/NearestPoliceCard';
 import { ExplainabilityRadar } from './components/Sidebar/ExplainabilityRadar';
-import { RouteShareModal } from './components/Sidebar/RouteShareModal';
+const RouteShareModal = React.lazy(() => import('./components/Sidebar/RouteShareModal').then(m => ({ default: m.RouteShareModal })));
 import { MapCockpit } from './components/Map/MapCockpit';
 import { getRoadAlignedRoutes } from './services/roadRoutingService';
 import { calculateCrossTrackDistance, evaluateTelemetryAnomaly } from './engine/telemetryWatchdog';
@@ -30,6 +30,7 @@ import { realtimeTelemetry, LiveTelemetryPacket } from './services/realtimeTelem
 import { PUNE_LANDMARKS, PAN_INDIA_LANDMARKS, PuneLocation, getUserCurrentLocation, reverseGeocode, watchUserLiveLocation } from './services/geocodingService';
 import { readCachedGps, computeDwellSeconds } from './services/gpsCache';
 import { applyWeatherAdjustment } from './engine/routing/applyWeatherAdjustment';
+import { installGlobalDialogA11y } from './utils/dialogA11y';
 
 const isGpsDerivedOriginId = (id?: string | null): boolean => {
   if (!id) return false;
@@ -286,6 +287,9 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (!initialParams.isTracking) locationShareService.resumeIfActive();
   }, [initialParams.isTracking]);
+
+  // Accessible focus-trap, focus restoration, and Escape handling for open modal dialogs
+  useEffect(() => installGlobalDialogA11y(), []);
 
   // Real reports from the server only (previously seeded with hardcoded Pune sample reports shown as real).
   const [citizenReports, setCitizenReports] = useState<CitizenReport[]>([]);
@@ -1708,15 +1712,19 @@ export const App: React.FC = () => {
         />
       </Suspense>
 
-      {/* Share Safe Route Pass Modal */}
-      <RouteShareModal
-        isOpen={isShareModalOpen}
-        activeRoute={activeRoute}
-        origin={origin}
-        destination={destination || origin}
-        tripId={trackingTripId}
-        onClose={() => setIsShareModalOpen(false)}
-      />
+      {/* Share Safe Route Pass Modal (lazy-loaded) */}
+      {isShareModalOpen && (
+        <Suspense fallback={null}>
+          <RouteShareModal
+            isOpen={isShareModalOpen}
+            activeRoute={activeRoute}
+            origin={origin}
+            destination={destination || origin}
+            tripId={trackingTripId}
+            onClose={() => setIsShareModalOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {/* Zero-Install Guardian Live Tracking Interface */}
       {isTrackingMode && (

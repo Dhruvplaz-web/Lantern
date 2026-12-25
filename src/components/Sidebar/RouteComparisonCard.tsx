@@ -334,8 +334,13 @@ export const RouteComparisonCard: React.FC<Props> = ({
             className={`gmaps-route-card ${isActive ? 'active' : ''}`}
             role="button"
             tabIndex={0}
+            aria-pressed={isActive}
+            aria-label={`${mergedRoleBadges.map(b => b.label).join(' / ') || route.name}: ${route.durationMinutes} ${t.minutes}, ${(route.distanceMeters / 1000).toFixed(1)} km, ${hasScore ? `safety score ${route.safetyScore} out of 100` : 'safety score not available'}`}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') onSelectRoute(route.id);
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onSelectRoute(route.id);
+              }
             }}
           >
             {/* Top Row: Big Travel Time + Distance + Radial Safety Index */}
@@ -720,7 +725,7 @@ export const RouteComparisonCard: React.FC<Props> = ({
                     </div>
                   </div>
                 )}
-                {route.engineSource === 'lantern_city_graph' && route.reasons.length > 0 && (
+                {route.reasons.length > 0 && (
                   <ul
                     data-testid={`route-reasons-${route.id}`}
                     aria-label="Why this route"

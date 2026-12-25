@@ -54,7 +54,11 @@ def start_api(root, port: int, env: dict = None):
 
 
 def start_vite(root, port: int, env: dict = None):
-    pnpm = shutil.which("pnpm") or shutil.which("pnpm.cmd")
+    vite_js = os.path.join(str(root), "node_modules", "vite", "bin", "vite.js")
+    node = shutil.which("node")
+    if node and os.path.exists(vite_js):
+        return _spawn([node, vite_js, "--host", "127.0.0.1", "--port", str(port), "--strictPort"], root, env or os.environ)
+    pnpm = shutil.which("pnpm.cmd") or shutil.which("pnpm")
     if not pnpm:
         raise RuntimeError("pnpm was not found on PATH")
     return _spawn([pnpm, "exec", "vite", "--host", "127.0.0.1", "--port", str(port), "--strictPort"], root, env or os.environ)

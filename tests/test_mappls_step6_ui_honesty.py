@@ -204,15 +204,15 @@ class TestMapplsStep6UIHonesty(unittest.TestCase):
             )
 
             page.goto(f"{BASE_URL}/?origin=28.6315,77.2167&dest=28.5562,77.1000", wait_until="domcontentloaded")
-            page.wait_for_selector("[data-testid='route-card-route_safe']", timeout=15000)
+            page.wait_for_selector("[data-testid^='route-card-']", timeout=15000)
             page.wait_for_timeout(1200)
 
-            safe_card_text = page.locator("[data-testid='route-card-route_safe']").first.inner_text()
+            primary_card_text = page.locator("[data-testid^='route-card-']").first.inner_text()
             # P4 hid the fake Transit route card; verify it does not render
             self.assertEqual(page.locator("[data-testid='route-card-route_transit']").count(), 0)
 
-            self.assertIn("Mappls", safe_card_text, f"Safe card must show Mappls pill when sourced from Mappls; got: {safe_card_text}")
-            self.assertIn("Powered by Mappls", safe_card_text, "Mappls-sourced route must display attribution")
+            self.assertIn("Mappls", primary_card_text, f"Route card must show Mappls pill when sourced from Mappls; got: {primary_card_text}")
+            self.assertIn("Powered by Mappls", primary_card_text, "Mappls-sourced route must display attribution")
 
             # Every card that mentions Mappls must carry the attribution; no card may claim both engines.
             for card in page.locator("[data-testid^='route-card-']").all():

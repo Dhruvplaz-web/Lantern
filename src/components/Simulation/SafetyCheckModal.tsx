@@ -211,7 +211,7 @@ export const SafetyCheckModal: React.FC<Props> = ({
   if (!anomalyState.isOpen) return null;
 
   return (
-    <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="safety-check-title">
+    <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="safety-check-title" data-no-escape="true">
       <div className="modal-dialog">
         {!isDispatched && !isDuressAcknowledged && !isStoppedNotice ? (
           <>
