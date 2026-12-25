@@ -165,10 +165,8 @@ export function createSemanticSegments(
     const segCoords = coords.slice(startIdx, endIdx);
     const segDist = Math.round(totalDistance / numSegments);
 
-    let segName = `${routeName} · Section ${s + 1}`;
-    if (s === 0) segName = 'Origin Road Access → Arterial Feeder';
-    else if (s === numSegments - 1) segName = 'Transit Corridor → Destination Arrival';
-    else segName = 'Main Road Carriageway & Overpass Stretch';
+    const segName = numSegments > 1 ? `${routeName} · Section ${s + 1} of ${numSegments}` : routeName;
+    const lightingPct = Math.round(baseFactors.lighting * 100);
 
     segments.push({
       edgeId: `${routeId}_seg_${s + 1}`,
@@ -180,12 +178,9 @@ export function createSemanticSegments(
         compositeScore: baseFactors.compositeScore
       },
       coordinates: segCoords,
-      illuminationSource: 'Direct OSM Tag',
+      illuminationSource: 'OSM & Facility Coverage Estimate',
       keySafetyNotes: [
-        'Continuous asphalt road alignment verified via OpenStreetMap',
-        baseFactors.lighting >= 0.75 
-          ? 'High continuous street lighting along carriageway' 
-          : 'Moderate to low night visibility stretch'
+        `Estimated lighting sub-score: ${lightingPct}% (computed from tagged OSM ways where mapped; does not verify working street lights)`
       ]
     });
   }

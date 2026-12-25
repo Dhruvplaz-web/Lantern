@@ -152,7 +152,7 @@ export const SegmentInspector: React.FC<Props> = ({
               gap: '6px',
               marginTop: '12px'
             }}
-            title="Inspect SafetiPin ground photos and Google Street View 360°"
+            title="Open external street-level imagery where available"
           >
             <Camera size={13} />
             <span>{streetViewBtnLabel}</span>

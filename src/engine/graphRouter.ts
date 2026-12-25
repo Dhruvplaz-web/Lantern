@@ -172,11 +172,11 @@ export function buildRouteOption(
     const { factors, illuminationSource } = calculateSegmentSafety(edge, activeEvents);
 
     const keySafetyNotes: string[] = [];
-    if (factors.lighting >= 0.75) keySafetyNotes.push('High continuous street lighting');
+    if (factors.lighting >= 0.75) keySafetyNotes.push(`Estimated lighting factor: ${Math.round(factors.lighting * 100)}% (graph model estimate)`);
     else if (factors.lighting <= 0.25) keySafetyNotes.push('Low/Absent lighting along this stretch');
 
     if (edge.spilloverPoiCount >= 3) keySafetyNotes.push('Active commercial frontage & 24/7 petrol pumps');
-    if (edge.emergencyDistanceMeters <= 350) keySafetyNotes.push('Within 350m of verified emergency facility');
+    if (edge.emergencyDistanceMeters <= 350) keySafetyNotes.push(`Within ~350 m of mapped emergency point (${Math.round(edge.emergencyDistanceMeters)} m)`);
     if (edge.roadClass === 'alley' || edge.roadClass === 'service') keySafetyNotes.push('Narrow unmonitored lane');
 
     // Determine correct forward traversal orientation to completely eliminate backward zigzags
@@ -383,7 +383,7 @@ export function calculateStatewideRoutes(
   const safeWp = findCorridorWaypoint(origin, dest, 'safe_haven');
   const transitWp = findCorridorWaypoint(origin, dest, 'transit');
 
-  // 1. Safe Route: 6-Lane Expressway & National Arterials (Continuous High-Mast Lighting)
+  // 1. Highway corridor option (legacy heuristic template)
   const safeCoords = generateWaypointCorridorPath(origin, safeWp, dest, 24);
   const safeDistance = Math.round(baseRoadDistance * 1.08); // Slight detour for lighted expressway
   const safeDuration = calculateModeDurationMinutes(safeDistance, profile);
@@ -404,7 +404,7 @@ export function calculateStatewideRoutes(
       lengthMeters: Math.round(safeDistance * 0.15),
       factors: { ...safeFactors, lighting: 0.82, compositeScore: 84 },
       coordinates: safeCoords.slice(0, 7),
-      illuminationSource: 'Direct OSM Tag',
+      illuminationSource: 'OSM Lit Tag (Static)',
       keySafetyNotes: ['Continuous illuminated multi-lane carriageway', 'Within 400m of police outpost']
     },
     {
@@ -414,7 +414,7 @@ export function calculateStatewideRoutes(
       lengthMeters: Math.round(safeDistance * 0.55),
       factors: { ...safeFactors, lighting: 0.92, compositeScore: 91 },
       coordinates: safeCoords.slice(6, 18),
-      illuminationSource: 'Direct OSM Tag',
+      illuminationSource: 'OSM Lit Tag (Static)',
       keySafetyNotes: ['24/7 Highway Police Patrols (ERSS 112)', 'Lighted fuel plazas & CCTV toll gates every 10-15 km']
     },
     {
@@ -424,7 +424,7 @@ export function calculateStatewideRoutes(
       lengthMeters: Math.round(safeDistance * 0.30),
       factors: { ...safeFactors, lighting: 0.84, compositeScore: 85 },
       coordinates: safeCoords.slice(17),
-      illuminationSource: 'Direct OSM Tag',
+      illuminationSource: 'OSM Lit Tag (Static)',
       keySafetyNotes: ['Active 24/7 commercial activity', 'Near emergency hospital network']
     }
   ];
@@ -527,7 +527,7 @@ export function calculateStatewideRoutes(
       lengthMeters: balancedDistance,
       factors: balancedFactors,
       coordinates: balancedCoords,
-      illuminationSource: 'Direct OSM Tag',
+      illuminationSource: 'OSM Lit Tag (Static)',
       keySafetyNotes: ['Frequent public transport bus services and illuminated fuel plazas']
     }
   ];
@@ -626,7 +626,7 @@ export function calculateLocalDirectRoutes(
       lengthMeters: roadDistance,
       factors: safeFactors,
       coordinates: directCoords,
-      illuminationSource: 'Direct OSM Tag',
+      illuminationSource: 'OSM Lit Tag (Static)',
       keySafetyNotes: ['Active storefront illumination', 'Continuous sidewalk access']
     }
   ];

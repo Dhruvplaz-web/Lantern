@@ -431,7 +431,6 @@ export const MapCockpit: React.FC<Props> = ({
             <span style="font-size:10px; font-weight:800; text-transform:uppercase; color:${borderColor}; background:rgba(0,0,0,0.06); padding:2px 6px; border-radius:4px;">
               ${iconSymbol} ${typeLabel}
             </span>
-            ${haven.trustScore ? `<span style="font-size:10px; font-weight:800; color:#059669; background:#ecfdf5; border:1px solid #a7f3d0; padding:1px 5px; border-radius:4px;">⭐ ${haven.trustScore}% Trust</span>` : ''}
           </div>
           <div style="font-weight:700; font-size:13px; color:#0f172a; margin-bottom:2px;">${escapeHtml(haven.name)}</div>
           <div style="font-size:11px; color:#475569; margin-bottom:4px;">${escapeHtml(haven.address)}</div>

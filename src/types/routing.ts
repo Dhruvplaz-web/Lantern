@@ -44,7 +44,7 @@ export interface SegmentDetail {
   lengthMeters: number;
   factors: FactorBreakdown;
   coordinates: [number, number][];
-  illuminationSource: 'Direct OSM Tag' | 'Hierarchical Baseline & Spillover Proxy';
+  illuminationSource: 'OSM Lit Tag (Static)' | 'OSM & Facility Coverage Estimate' | 'Hierarchical Baseline & Spillover Proxy';
   keySafetyNotes: string[];
 }
 

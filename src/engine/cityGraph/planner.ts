@@ -204,7 +204,7 @@ function buildSegments(g: CityGraph, s: EdgeScores, path: GraphPath): SegmentDet
       lengthMeters: Math.round(st.meters),
       factors: st.factors,
       coordinates: pathCoordinates(g, fake),
-      illuminationSource: s.lightingMapped[e0] ? 'Direct OSM Tag' : 'Hierarchical Baseline & Spillover Proxy',
+      illuminationSource: s.lightingMapped[e0] ? 'OSM Lit Tag (Static)' : 'Hierarchical Baseline & Spillover Proxy',
       keySafetyNotes: notes,
     });
     cur = null;

@@ -531,20 +531,24 @@ export const SafeSheltersModal: React.FC<Props> = ({
                             <span style={{ fontSize: '13px', fontWeight: 800, color: '#ffffff' }}>
                               {haven.name}
                             </span>
-                            {haven.trustScore && (
-                              <span
-                                style={{
-                                  fontSize: '10px',
-                                  fontWeight: 800,
-                                  backgroundColor: 'rgba(16, 185, 129, 0.15)',
-                                  color: 'var(--safe-emerald, #34d399)',
-                                  padding: '1px 6px',
-                                  borderRadius: '4px'
-                                }}
-                              >
-                                ⭐ {haven.trustScore}% Trust
-                              </span>
-                            )}
+                            <span
+                              style={{
+                                fontSize: '10px',
+                                fontWeight: 700,
+                                backgroundColor: 'rgba(148, 163, 184, 0.15)',
+                                color: 'var(--text-muted, #cbd5e1)',
+                                padding: '1px 6px',
+                                borderRadius: '4px'
+                              }}
+                            >
+                              {haven.source === 'overpass'
+                                ? 'Source: OpenStreetMap'
+                                : haven.source === 'mappls'
+                                  ? 'Source: Mappls'
+                                  : haven.source === 'spatial_store'
+                                    ? 'Source: Indexed OSM Store'
+                                    : 'Indexed directory'}
+                            </span>
                           </div>
                           <div style={{ fontSize: '10px', color: 'var(--text-muted, #94a3b8)', marginTop: '2px' }}>
                             {getTypeName(haven.type)} · {haven.address}

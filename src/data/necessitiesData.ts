@@ -269,7 +269,7 @@ export function generateLocalNecessities(center: [number, number]): EmergencyNec
       contactNumber: '112 / Station Desk',
       services: ['Petrol (Speed)', 'Diesel', '24x7 Free Nitrogen & Air', 'Clean Restrooms', 'UPI / Card Accepted', 'ATM'],
       rating: 4.6,
-      landmarkNear: 'Main Road Carriageway'
+      landmarkNear: 'Estimated nearby road point (verify location)'
     },
     {
       id: `local_ioc_ev_${lat.toFixed(3)}_${lng.toFixed(3)}`,
@@ -328,12 +328,12 @@ export function generateLocalNecessities(center: [number, number]): EmergencyNec
       coordinates: [Number((lat + 0.0062).toFixed(5)), Number((lng + 0.0050).toFixed(5))],
       address: `Within 900m of your location (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
       area: 'Expressway Interchange',
-      timing: 'Open 24 Hours · High-Lumen Illumination',
+      timing: 'Reported 24h fuel stop (verify hours locally)',
       isOpen24x7: true,
       contactNumber: '080-4000-1234',
-      services: ['Shell V-Power', 'Fresh Coffee & Snacks', 'Clean Sanitized Restrooms', 'Well-Lit Safe Stop'],
+      services: ['Shell V-Power', 'Coffee & Snacks', 'Restrooms'],
       rating: 4.8,
-      landmarkNear: 'High-Mast Light Junction'
+      landmarkNear: 'Estimated nearby road point (verify location)'
     }
   ];
 }

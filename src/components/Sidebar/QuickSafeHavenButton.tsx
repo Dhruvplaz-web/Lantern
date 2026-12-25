@@ -187,7 +187,7 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
                   borderRadius: '9999px'
                 }}
               >
-                {isLiveOverpass ? 'LIVE OSM' : `⭐ ${closestHaven.trustScore || 98}% TRUST`}
+                {isLiveOverpass ? 'LIVE OSM' : 'INDEXED DIRECTORY'}
               </span>
             </div>
           </div>

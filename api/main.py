@@ -6,7 +6,7 @@ Implements Enterprise Spatial Endpoints:
   - Safety Scoring API (/api/safety/score)
   - Safety Check API (/api/telemetry/check)
   - Live Night Weather & Visibility API (/api/weather/pune)
-  - "Ask for Angela" Verified Safe Haven Refuges API (/api/safe-havens)
+  - Indexed Safe Haven Refuges API (/api/safe-havens)
   - Citizen Crowdsourced Audit Reports API (/api/reports)
   - Municipal Dark Spots API (/api/dark-spots)
   - PMC SCADA Streetlight Feeders & Grievance Bridge (/api/scada/feeders & /api/scada/grievance)
@@ -241,7 +241,7 @@ async def health_check():
     }
 
 # ------------------------------------------------------------------------------
-# "Ask for Angela" Verified Safe Haven Refuges API
+# Indexed Safe Haven Refuges API
 # ------------------------------------------------------------------------------
 
 @app.get("/api/safe-havens")
@@ -409,8 +409,8 @@ async def calculate_safety_score(req: SafetyScoreRequest):
             "incident_penalty": round(R, 2)
         },
         "explainability": {
-            "primary_safety_driver": "Continuous high street lighting" if L >= 0.7 else "Active commercial frontage",
-            "audit_standard": "SafetiPin Empirical Benchmark + Overpass QL"
+            "primary_safety_driver": f"Input lighting factor ({round(L, 2)})" if L >= 0.7 else f"Input commercial factor ({round(A, 2)})",
+            "audit_standard": "Weighted arithmetic combination of client-provided parameters (not an external safety audit)"
         }
     }
 
@@ -778,7 +778,7 @@ async def feedback_summary(days: int = 90, user=Depends(_accounts_current_user))
 async def analyze_hazard_risk():
     """
     No server-side hazard risk model exists yet. Previously this endpoint invented a score from
-    default "lighting" inputs and claimed "Continuous street lighting verified". It now refuses
+    default "lighting" inputs and claimed street lighting was verified. It now refuses
     honestly so clients use their local, keyword-based assessment instead.
     """
     raise HTTPException(status_code=501, detail="Server-side hazard risk analysis is not available.")

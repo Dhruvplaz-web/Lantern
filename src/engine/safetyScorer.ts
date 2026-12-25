@@ -2,7 +2,7 @@ import { GraphEdge, FactorBreakdown, DynamicEvent, RoadClass } from '../types/ro
 
 // Road classification baseline illumination priors for Pune
 const ROAD_CLASS_BASELINE: Record<RoadClass, number> = {
-  trunk: 0.80,      // NH-48 Expressway / Katraj-Dehu Bypass (Continuous high-mast lights)
+  trunk: 0.80,      // NH-48 Expressway / Katraj-Dehu Bypass (heuristic road-class prior)
   primary: 0.70,    // Baner Road, Ganeshkhind Road (Municipal LED)
   secondary: 0.50,  // Pashan-Sus Road, Wakad Link Road
   tertiary: 0.35,   // DP Road, connecting residential collector
@@ -18,7 +18,7 @@ const ROAD_CLASS_BASELINE: Record<RoadClass, number> = {
 export function calculateLightingFactor(
   edge: GraphEdge,
   activeEvents: DynamicEvent[]
-): { score: number; source: 'Direct OSM Tag' | 'Hierarchical Baseline & Spillover Proxy' } {
+): { score: number; source: 'OSM Lit Tag (Static)' | 'Hierarchical Baseline & Spillover Proxy' } {
   // Check if an active streetlight outage event affects this edge
   const outageEvent = activeEvents.find(
     e => e.active && e.type === 'streetlight_outage' && e.affectedEdgeIds.includes(edge.id)
@@ -28,7 +28,7 @@ export function calculateLightingFactor(
     // Streetlight grid failure degrades illumination to emergency minimum
     return {
       score: 0.10,
-      source: 'Direct OSM Tag'
+      source: 'OSM Lit Tag (Static)'
     };
   }
 
@@ -38,13 +38,13 @@ export function calculateLightingFactor(
       const boost = Math.min(0.20, edge.spilloverPoiCount * 0.05);
       return {
         score: Math.min(1.0, 0.85 + boost),
-        source: 'Direct OSM Tag'
+        source: 'OSM Lit Tag (Static)'
       };
     } else {
       // Explicitly tagged as unlit in OSM
       return {
         score: 0.10,
-        source: 'Direct OSM Tag'
+        source: 'OSM Lit Tag (Static)'
       };
     }
   }
@@ -122,7 +122,7 @@ export function calculateIncidentPenalty(edge: GraphEdge, activeEvents: DynamicE
 export function calculateSegmentSafety(
   edge: GraphEdge,
   activeEvents: DynamicEvent[] = []
-): { factors: FactorBreakdown; illuminationSource: 'Direct OSM Tag' | 'Hierarchical Baseline & Spillover Proxy' } {
+): { factors: FactorBreakdown; illuminationSource: 'OSM Lit Tag (Static)' | 'Hierarchical Baseline & Spillover Proxy' } {
   const { score: L_e, source: illuminationSource } = calculateLightingFactor(edge, activeEvents);
   const A_e = calculateActivityFactor(edge);
   const T_e = calculateTransitFactor(edge);
