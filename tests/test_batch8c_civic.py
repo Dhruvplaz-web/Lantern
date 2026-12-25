@@ -12,9 +12,9 @@ REPORT = {"title": "Streetlight out", "category": "broken_lamp", "urgency": "hig
 
 
 class TestCivic(AccountsTestMixin, unittest.TestCase):
-    def report(self, ip, coords=DELHI):
+    def report(self, ip, coords=DELHI, who="alice"):
         with TestClient(main.app, client=(ip, 1)) as c:
-            r = c.post("/api/reports", json={**REPORT, "coordinates": coords})
+            r = c.post("/api/reports", json={**REPORT, "coordinates": coords}, headers=self.as_(who))
         self.assertEqual(r.status_code, 200, r.text)
         return r.json()["report"]
 
@@ -51,7 +51,7 @@ class TestCivic(AccountsTestMixin, unittest.TestCase):
         self.assertEqual(self.client.get(f"/api/civic/{self.oid}/reports?status=closed", headers=self.as_("alice")).json()["count"], 1)
 
     def test_closed_reports_stop_affecting_routing(self):
-        reps = [self.report(f"10.3.0.{i}", coords=[28.6315 + i * 0.0002, 77.2167]) for i in range(3)]
+        reps = [self.report(f"10.3.0.{i}", coords=[28.6315 + i * 0.0002, 77.2167], who=who) for i, who in enumerate(("alice", "bob", "carol"))]
         public = TestClient(main.app).get("/api/reports?lat=28.6315&lon=77.2167&radius_meters=2000").json()["reports"]
         self.assertTrue(all(r["affects_routing"] for r in public))
         for r in reps:
@@ -73,7 +73,7 @@ class TestCivic(AccountsTestMixin, unittest.TestCase):
 
     def test_csv_neutralises_formula_injection(self):
         with TestClient(main.app, client=("10.5.0.1", 1)) as c:
-            c.post("/api/reports", json={**REPORT, "title": "=HYPERLINK(\"http://evil\")", "coordinates": DELHI})
+            c.post("/api/reports", json={**REPORT, "title": "=HYPERLINK(\"http://evil\")", "coordinates": DELHI}, headers=self.as_("alice"))
         text = self.client.get(f"/api/civic/{self.oid}/reports.csv", headers=self.as_("alice")).text
         self.assertNotIn(",=HYPERLINK", text)
 

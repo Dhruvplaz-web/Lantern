@@ -73,6 +73,7 @@ def _distinct_reporters_near(conn: sqlite3.Connection, lat: float, lon: float, s
     d = 200.0 / 111320.0
     rows = conn.execute(
         "SELECT reporter_hash, lat, lon FROM citizen_reports WHERE created_ts >= ? AND reporter_hash IS NOT NULL "
+        "AND COALESCE(verified_account, 0) = 1 "
         "AND COALESCE(status, 'pending') NOT IN ('fixed', 'not_reproducible', 'duplicate') "
         "AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?",
         (since_ts, lat - d, lat + d, lon - d * 1.2, lon + d * 1.2),

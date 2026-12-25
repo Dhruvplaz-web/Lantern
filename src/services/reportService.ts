@@ -1,15 +1,25 @@
 import { apiUrl } from '../config/apiBase';
+import { auth, isFirebaseConfigured } from '../config/firebase';
 import { CitizenReport } from '../types/routing';
 
 /**
- * Crowdsourced hazard reports go through the backend (/api/reports), which validates input,
- * rate-limits, and only lets a report affect routing once several DIFFERENT people report the
- * same spot (quorum). Nothing here pretends a report was saved or verified when it was not.
+ * Crowdsourced hazard reports go through the backend (/api/reports), which verifies the user's
+ * login token, rate-limits per account and IP, and only lets a report affect routing once several
+ * DIFFERENT verified accounts report the same spot (quorum).
  */
 
 export type ReportSubmitOutcome =
   | { ok: true; report: CitizenReport; affectsRouting: boolean; quorumCount: number; quorumRequired: number; message: string }
-  | { ok: false; reason: 'offline' | 'rate_limited' | 'duplicate' | 'invalid' | 'server_error'; message: string };
+  | { ok: false; reason: 'offline' | 'rate_limited' | 'duplicate' | 'invalid' | 'auth_required' | 'server_error'; message: string };
+
+async function getVerifiedIdToken(): Promise<string | null> {
+  if (!isFirebaseConfigured || !auth?.currentUser) return null;
+  try {
+    return await auth.currentUser.getIdToken();
+  } catch {
+    return null;
+  }
+}
 
 const HTML_ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#x27;': "'", '&#39;': "'" };
 
@@ -79,15 +89,27 @@ export async function submitCitizenReport(report: CitizenReport): Promise<Report
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
+    const token = await getVerifiedIdToken();
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
     const res = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(body),
       signal: controller.signal
     });
     clearTimeout(timer);
     const data = await res.json().catch(() => ({}));
-    if (res.status === 429) return { ok: false, reason: 'rate_limited', message: 'Too many reports from your connection. Please wait a minute and try again.' };
+    if (res.status === 401 || res.status === 403 || res.status === 503) {
+      return {
+        ok: false,
+        reason: 'auth_required',
+        message: typeof data?.detail === 'string' && /sign in|verify|account|expired/i.test(data.detail)
+          ? data.detail
+          : 'Sign in with a verified account (e.g. Google) to submit hazard reports.'
+      };
+    }
+    if (res.status === 429) return { ok: false, reason: 'rate_limited', message: 'Too many reports from your account or connection. Please wait and try again.' };
     if (res.status === 409) return { ok: false, reason: 'duplicate', message: typeof data?.detail === 'string' ? data.detail : 'You already reported this spot recently.' };
     if (res.status === 422) return { ok: false, reason: 'invalid', message: 'The report could not be accepted (check the location is in India and the photo is a normal image).' };
     if (!res.ok) return { ok: false, reason: 'server_error', message: 'The server could not save your report. Nothing was saved; please try again.' };

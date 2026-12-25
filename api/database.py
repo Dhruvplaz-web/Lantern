@@ -103,6 +103,8 @@ def init_database(db_path: Optional[str] = None):
         cursor.execute("ALTER TABLE citizen_reports ADD COLUMN status_updated_at REAL")
     if "public_note" not in existing_cols:
         cursor.execute("ALTER TABLE citizen_reports ADD COLUMN public_note TEXT")
+    if "verified_account" not in existing_cols:
+        cursor.execute("ALTER TABLE citizen_reports ADD COLUMN verified_account INTEGER NOT NULL DEFAULT 0")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_citizen_reports_ts ON citizen_reports (created_ts);")
 
     cursor.execute("""
@@ -331,7 +333,9 @@ def reporter_has_recent_report_nearby(reporter_hash: str, lat: float, lon: float
     lat0, lat1, lon0, lon1 = _bbox_for_radius(lat, lon, radius_m)
     conn = get_db_connection()
     rows = conn.execute(
-        "SELECT lat, lon FROM citizen_reports WHERE reporter_hash = ? AND created_ts >= ? AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?",
+        "SELECT lat, lon FROM citizen_reports WHERE reporter_hash = ? AND created_ts >= ? "
+        "AND COALESCE(verified_account, 0) = 1 "
+        "AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?",
         (reporter_hash, since_ts, lat0, lat1, lon0, lon1),
     ).fetchall()
     conn.close()
@@ -339,11 +343,12 @@ def reporter_has_recent_report_nearby(reporter_hash: str, lat: float, lon: float
 
 
 def count_distinct_reporters_nearby(lat: float, lon: float, radius_m: float, since_ts: float) -> int:
-    """Distinct reporters (not reports) within radius_m since since_ts: one person cannot form a quorum."""
+    """Distinct verified accounts (not reports or unverified rows) within radius_m since since_ts."""
     lat0, lat1, lon0, lon1 = _bbox_for_radius(lat, lon, radius_m)
     conn = get_db_connection()
     rows = conn.execute(
         "SELECT reporter_hash, lat, lon FROM citizen_reports WHERE created_ts >= ? AND reporter_hash IS NOT NULL "
+        "AND COALESCE(verified_account, 0) = 1 "
         "AND COALESCE(status, 'pending') NOT IN ('fixed', 'not_reproducible', 'duplicate') "
         "AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?",
         (since_ts, lat0, lat1, lon0, lon1),
@@ -352,7 +357,12 @@ def count_distinct_reporters_nearby(lat: float, lon: float, radius_m: float, sin
     return len({r["reporter_hash"] for r in rows if haversine_distance_meters(lat, lon, r["lat"], r["lon"]) <= radius_m})
 
 
-def insert_citizen_report(report_data: Dict[str, Any], reporter_hash: Optional[str] = None, created_ts: Optional[float] = None) -> Dict[str, Any]:
+def insert_citizen_report(
+    report_data: Dict[str, Any],
+    reporter_hash: Optional[str] = None,
+    created_ts: Optional[float] = None,
+    verified_account: bool = False,
+) -> Dict[str, Any]:
     import time as _time
     import secrets
     conn = get_db_connection()
@@ -363,8 +373,8 @@ def insert_citizen_report(report_data: Dict[str, Any], reporter_hash: Optional[s
     coords = report_data["coordinates"]
 
     cursor.execute("""
-    INSERT INTO citizen_reports (id, title, category, urgency, description, photo_url, lat, lon, status, upvotes, reporter_hash, created_ts)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO citizen_reports (id, title, category, urgency, description, photo_url, lat, lon, status, upvotes, reporter_hash, created_ts, verified_account)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (
         report_id,
         report_data.get("title", "Community Hazard Report"),
@@ -378,6 +388,7 @@ def insert_citizen_report(report_data: Dict[str, Any], reporter_hash: Optional[s
         1,
         reporter_hash,
         ts,
+        1 if verified_account else 0,
     ))
 
     conn.commit()
@@ -393,7 +404,8 @@ def insert_citizen_report(report_data: Dict[str, Any], reporter_hash: Optional[s
         "coordinates": coords,
         "status": "pending",
         "upvotes": 1,
-        "reportedAt": int(ts * 1000)
+        "reportedAt": int(ts * 1000),
+        "verified_account": bool(verified_account),
     }
 
 
@@ -411,6 +423,7 @@ def _report_row_to_dict(r) -> Dict[str, Any]:
         "public_note": r["public_note"] if "public_note" in r.keys() else None,
         "upvotes": r["upvotes"],
         "reportedAt": int(created * 1000) if created is not None else r["reported_at"],
+        "verified_account": bool(r["verified_account"]) if "verified_account" in r.keys() else False,
     }
 
 

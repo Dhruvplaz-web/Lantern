@@ -123,6 +123,7 @@ class CurrentUser(BaseModel):
     email: Optional[str] = None
     email_verified: bool = False
     name: Optional[str] = None
+    sign_in_provider: Optional[str] = None
 
     @property
     def is_platform_admin(self) -> bool:
@@ -174,11 +175,13 @@ async def current_user(authorization: Optional[str] = Header(default=None)) -> C
         claims = await run_in_threadpool(_verify, token)
     except Exception:
         raise HTTPException(status_code=401, detail="Your sign-in has expired. Please sign in again.")
+    firebase_meta = claims.get("firebase") if isinstance(claims.get("firebase"), dict) else {}
     user = CurrentUser(
         uid=claims["uid"],
         email=claims.get("email"),
         email_verified=bool(claims.get("email_verified")),
         name=claims.get("name"),
+        sign_in_provider=firebase_meta.get("sign_in_provider"),
     )
     _touch_user(user)
     return user

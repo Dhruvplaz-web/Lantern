@@ -15,6 +15,7 @@ import {
   Maximize2
 } from 'lucide-react';
 import { CitizenReport } from '../../types/routing';
+import { auth, isFirebaseConfigured } from '../../config/firebase';
 import { ReportSubmitOutcome } from '../../services/reportService';
 import { AiPhotoCheck } from './AiPhotoCheck';
 import { aiRiskService, AIRiskAssessment } from '../../services/aiRiskService';
@@ -517,6 +518,22 @@ export const ReportHazardModal: React.FC<Props> = ({
           </div>
         ) : (
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            {!(isFirebaseConfigured && auth?.currentUser && !auth.currentUser.isAnonymous) && (
+              <div
+                data-testid="report-auth-notice"
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: '8px',
+                  backgroundColor: 'rgba(245, 158, 11, 0.12)',
+                  border: '1px solid rgba(245, 158, 11, 0.35)',
+                  color: '#fde68a',
+                  fontSize: '11px',
+                  lineHeight: 1.4
+                }}
+              >
+                Verified sign-in (Google or verified email) is required to submit hazard reports. Reports affect routes only after 3 distinct verified accounts report within 200 m.
+              </div>
+            )}
             {/* Category Select */}
             <div>
               <label style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>

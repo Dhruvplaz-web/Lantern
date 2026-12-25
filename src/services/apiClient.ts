@@ -1,4 +1,5 @@
 import { SafeHaven, CitizenReport, SafeHavenType } from '../types/routing';
+import { auth, isFirebaseConfigured } from '../config/firebase';
 import { PUNE_SAFE_HAVENS } from '../data/safeHavens';
 import { getKnownSafeHavensSync } from './liveShelterService';
 import { PUNE_DARK_SPOTS } from '../data/civicAdminData';
@@ -73,9 +74,14 @@ export const apiClient = {
    */
   async submitCitizenReport(report: CitizenReport): Promise<boolean> {
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (isFirebaseConfigured && auth?.currentUser) {
+        const token = await auth.currentUser.getIdToken().catch(() => null);
+        if (token) headers.Authorization = `Bearer ${token}`;
+      }
       const res = await fetch(`${API_BASE}/reports`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           title: report.title,
           category: report.category,

@@ -28,7 +28,7 @@ import httpx
 import os
 import secrets
 import time
-from api.accounts import current_user as _accounts_current_user
+from api.accounts import CurrentUser, current_user as _accounts_current_user
 import asyncio
 
 from api.database import (
@@ -93,21 +93,23 @@ app.add_middleware(
     allow_headers=["Content-Type", "Authorization"],
 )
 
-# Per-IP rate limiter & quorum store for crowdsourced reports
+# Per-account + per-IP rate limiter & verified-account quorum for crowdsourced reports
 _REPORT_RATE_WINDOW_SEC = 60.0
 _REPORT_RATE_MAX_PER_IP = 5
+_REPORT_ACCOUNT_RATE_WINDOW_SEC = 3600.0
+_REPORT_ACCOUNT_RATE_MAX = 5
 _REPORT_QUORUM_REQUIRED = 3
 _REPORT_EXPIRY_SEC = 6 * 3600.0
 _REPORT_CLUSTER_RADIUS_M = 200.0
 _REPORT_LIST_WINDOW_SEC = 24 * 3600.0
 _REPORTER_SALT: Optional[str] = None
 
-def _reporter_hash(client_ip: str) -> str:
-    """Keyed hash of the client IP: lets us count distinct reporters without storing raw IPs."""
+def _reporter_hash(uid: str) -> str:
+    """Keyed hash of the server-verified account UID for distinct-account quorum counting."""
     global _REPORTER_SALT
     if _REPORTER_SALT is None:
         _REPORTER_SALT = os.getenv("REPORT_HASH_SALT") or get_or_create_meta_secret("report_hash_salt")
-    return hmac.new(_REPORTER_SALT.encode(), client_ip.encode(), hashlib.sha256).hexdigest()
+    return hmac.new(_REPORTER_SALT.encode(), f"uid:{uid}".encode(), hashlib.sha256).hexdigest()
 
 # Photos must be small inline raster images; anything else could inject markup or point at trackers.
 _PHOTO_DATA_URL_RE = re.compile(r"^data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/]+={0,2}$")
@@ -276,13 +278,14 @@ async def list_safe_havens(
 
 def _with_quorum(report: Dict[str, Any], now: float) -> Dict[str, Any]:
     lat, lon = report["coordinates"]
+    verified = bool(report.get("verified_account"))
     count = count_distinct_reporters_nearby(lat, lon, _REPORT_CLUSTER_RADIUS_M, now - _REPORT_EXPIRY_SEC)
     created_ms = report.get("reportedAt")
     within_window = isinstance(created_ms, (int, float)) and (now - created_ms / 1000.0) <= _REPORT_EXPIRY_SEC
     report["quorum_count"] = count
     report["quorum_required"] = _REPORT_QUORUM_REQUIRED
     closed = report.get("status") in ("fixed", "not_reproducible", "duplicate")
-    report["affects_routing"] = bool(within_window and not closed and count >= _REPORT_QUORUM_REQUIRED)
+    report["affects_routing"] = bool(verified and within_window and not closed and count >= _REPORT_QUORUM_REQUIRED)
     return report
 
 @app.get("/api/reports")
@@ -307,18 +310,30 @@ async def list_citizen_reports(
     }
 
 @app.post("/api/reports")
-async def create_report(req: CitizenReportCreate, request: Request):
+async def create_report(
+    req: CitizenReportCreate,
+    request: Request,
+    user: CurrentUser = Depends(_accounts_current_user),
+):
     """
-    Persists a validated citizen report. Per-IP rate limit; one report per reporter per 200 m cluster
-    per 6 h; routing impact only once DISTINCT reporters reach the quorum (persisted in SQLite, so it
-    survives restarts and is shared across workers).
+    Persists a validated citizen report submitted by a server-verified, non-anonymous account.
+    Rate-limits both per account UID and per IP; allows one report per account per 200 m cluster
+    per 6 h; routing impact applies only once DISTINCT verified accounts reach quorum.
     """
+    if user.sign_in_provider == "anonymous":
+        raise HTTPException(status_code=403, detail="Sign in with a verified account (e.g. Google) to submit hazard reports.")
+    if user.email is not None and not user.email_verified:
+        raise HTTPException(status_code=403, detail="Verify your email address before submitting hazard reports.")
+
     now = time.time()
+    if not state_store.rate_limit_hit("reports_acct", user.uid, _REPORT_ACCOUNT_RATE_WINDOW_SEC, _REPORT_ACCOUNT_RATE_MAX):
+        raise HTTPException(status_code=429, detail="Rate limit exceeded: too many reports from this account. Try again later.")
+
     client_ip = state_store.get_client_ip(request)
     if not state_store.rate_limit_hit("reports_ip", client_ip, _REPORT_RATE_WINDOW_SEC, _REPORT_RATE_MAX_PER_IP):
         raise HTTPException(status_code=429, detail="Rate limit exceeded: too many reports from this IP. Try again later.")
 
-    reporter = _reporter_hash(client_ip)
+    reporter = _reporter_hash(user.uid)
     lat, lon = req.coordinates[0], req.coordinates[1]
     if reporter_has_recent_report_nearby(reporter, lat, lon, _REPORT_CLUSTER_RADIUS_M, now - _REPORT_EXPIRY_SEC):
         raise HTTPException(
@@ -326,7 +341,7 @@ async def create_report(req: CitizenReportCreate, request: Request):
             detail="You already reported a hazard within 200 m in the last 6 hours. It needs confirmation from other people to affect routes.",
         )
 
-    created = insert_citizen_report(req.model_dump(), reporter_hash=reporter, created_ts=now)
+    created = insert_citizen_report(req.model_dump(), reporter_hash=reporter, created_ts=now, verified_account=True)
     created = _with_quorum(created, now)
     created["expires_at"] = now + _REPORT_EXPIRY_SEC
     affects = created["affects_routing"]
@@ -335,7 +350,7 @@ async def create_report(req: CitizenReportCreate, request: Request):
         "message": (
             "Quorum reached; spatial penalty active until expiry."
             if affects else
-            f"Report stored. It affects routes once {_REPORT_QUORUM_REQUIRED} different people report within 200 m "
+            f"Report stored. It affects routes once {_REPORT_QUORUM_REQUIRED} different verified accounts report within 200 m "
             f"({created['quorum_count']}/{_REPORT_QUORUM_REQUIRED} so far)."
         ),
         "report": created,
