@@ -18,7 +18,7 @@ import { CityGraph, FLAG, NO_FACILITY, isOpenAt, edgeCoordinates } from './forma
 
 // Index = road class number in the file (see ROAD_CLASSES).
 //                        mwy  trk  pri  sec  ter  unc  res  liv  svc  ped  foot path trck stps cyc
-const LIGHT_PRIOR =      [0.6, .65, .65, .55, .45, .30, .35, .35, .25, .50, .30, .10, .05, .30, .30];
+// G5 (Safety Data Rules): no road-class lighting prior; unknown lighting stays unknown.
 const NIGHT_TRAFFIC =    [0.3, .55, .60, .50, .40, .25, .25, .25, .10, .40, .10, .03, .02, .10, .10];
 const SPEED_TWO_KMH =    [0,   50,  38,  32,  28,  24,  20,  12,  14,  0,   0,   0,   10,  0,   0];
 const SPEED_CAR_KMH =    [70,  50,  36,  30,  26,  22,  18,  10,  12,  0,   0,   0,   8,   0,   0];
@@ -208,36 +208,21 @@ export function scoreEdges(
     const openPer100m = (open / Math.max(len, 50)) * 100;
     const placesTerm = 1 - Math.exp(-openPer100m / 1.5);
 
-    // Lighting.
-    const lamps = g.edgeLamps[e];
-    const lampsPer100m = (lamps / len) * 100;
-    let L: number;
-    if (flags & FLAG.LIT_YES || lampsPer100m >= 1.5) {
+    // Lighting (G5 Safety Data Rules):
+    // - Only explicit OSM lit=yes / lit=no tags or confirmed outage reports count as mapped.
+    // - Detected streetlight poles do NOT prove a working lamp and never mark lighting mapped.
+    // - VIIRS satellite radiance and road-class priors NEVER enter lighting or safety scores.
+    let L = NaN;
+    if (flags & FLAG.LIT_YES) {
       L = 0.95;
-      lightingMapped[e] = 1;
-    } else if (lamps > 0) {
-      L = 0.7 + 0.2 * Math.min(1, lampsPer100m / 1.5);
       lightingMapped[e] = 1;
     } else if (flags & FLAG.LIT_NO) {
       L = 0.1;
       lightingMapped[e] = 1;
-    } else {
-      L = LIGHT_PRIOR[cls] ?? 0.3;
-      if (flags & FLAG.TUNNEL) L = Math.min(L, 0.2);
-      L = Math.min(0.9, L + Math.min(0.25, 0.05 * open)); // shop fronts and signs light the street
-      const rad = g.edgeNight ? g.edgeNight[e] : 255;
-      if (rad !== 255) {
-        // The satellite (~500 m squares) cannot see single lanes, but when it sees no light at
-        // all, the road cannot be well lit; in bright areas, roads for vehicles are usually lit.
-        const sat = radianceToLight(rad);
-        L = Math.min(L, 0.15 + 0.85 * sat);
-        if (cls <= 8) L = Math.max(L, 0.2 + 0.4 * sat);
-        if (rad < 1) satelliteDark[e] = 1;
-      }
     }
     if (effects.darkened[e]) {
-      L = Math.min(L, 0.15);
-      lightingMapped[e] = 1; // reported by people, not estimated
+      L = Number.isFinite(L) ? Math.min(L, 0.15) : 0.15;
+      lightingMapped[e] = 1; // reported outage, not estimated
     }
     lighting[e] = L;
 
@@ -268,16 +253,16 @@ export function scoreEdges(
       if (cls === 12) I += 0.3;
       if (flags & FLAG.UNPAVED) I += 0.2;
     }
-    const builtPct = g.edgeBuilt ? g.edgeBuilt[e] : 255;
-    if (builtPct !== 255 && builtPct < 10) {
-      // Open country (fields, ghats, forest): nobody around to help after dark.
-      openCountry[e] = 1;
-      I += mode === 'foot' ? 0.3 : 0.15;
-    }
+    // G5 Safety Data Rules: GHSL built-up data NEVER alters isolation or safety ratings.
     I = Math.min(1, I * lerp(0.5, 1, dark));
     isolation[e] = I;
 
-    const base = w[0] * L + w[1] * A + w[2] * help[e] + w[3] * transit[e] + w[4] * (1 - I);
+    const knownNonLightSum = w[1] + w[2] + w[3] + w[4];
+    const base = lightingMapped[e]
+      ? w[0] * L + w[1] * A + w[2] * help[e] + w[3] * transit[e] + w[4] * (1 - I)
+      : knownNonLightSum > 0
+        ? (w[1] * A + w[2] * help[e] + w[3] * transit[e] + w[4] * (1 - I)) / knownNonLightSum
+        : 0.5;
     safety[e] = Math.max(0, Math.min(1, base - 0.6 * incident[e]));
   }
 

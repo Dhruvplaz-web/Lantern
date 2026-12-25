@@ -351,9 +351,8 @@ export function planCityRoutes(
 
   const fastestStats = statsFor(g, s, fastestPath);
   const sources = [T.sources.osm];
-  if (g.edgeNight && g.edgeNight.some(v => v !== 255)) sources.push(T.sources.nasa);
-  if (g.edgeBuilt && g.edgeBuilt.some(v => v !== 255)) sources.push(T.sources.ghsl);
-  if (/Mapillary/.test(g.header.attribution)) sources.push(T.sources.mapillary);
+  // G5 Safety Data Rules: VIIRS night-light, GHSL built-up, and unverified Mapillary poles
+  // do NOT enter safety ratings and are not cited as rating inputs.
   const dataNote = T.dataNote(formatHour(s.hourOfWeek), sources, g.header.osmDataAt ? g.header.osmDataAt.slice(0, 10) : null);
 
   const make = (kind: 'fastest' | 'safe' | 'balanced', v: Variant): RouteOption => {
@@ -361,6 +360,8 @@ export function planCityRoutes(
     const coords = pathCoordinates(g, v.path);
     const { reasons, warning } = explain(s, st, kind, fastestStats, v.capped);
     reasons.push(dataNote);
+    const litMappedFrac = st.meters > 0 ? Math.max(0, 1 - st.unknownLightMeters / st.meters) : 0;
+    const hasSafetyScore = litMappedFrac >= 0.5;
     return {
       id: IDS[kind],
       name: T.routeName[kind],
@@ -369,14 +370,20 @@ export function planCityRoutes(
       travelProfile: profile,
       distanceMeters: Math.round(st.meters + a.distanceM + b.distanceM),
       durationMinutes: Math.max(1, Math.round(st.seconds / 60)),
-      safetyScore: st.factors.compositeScore,
+      safetyScore: hasSafetyScore ? st.factors.compositeScore : 0,
+      hasSafetyScore,
+      litCoveragePct: Math.round(litMappedFrac * 100),
+      ...(!hasSafetyScore ? {
+        scoreUnavailableReason: `Safety unknown — fewer than 50% of roads have mapped street-lighting data (${Math.round(litMappedFrac * 100)}% mapped).`,
+        noSafetySelection: kind === 'safe',
+      } : {}),
       betaUsed: v.beta,
       factors: st.factors,
       coordinates: coords,
       segments: buildSegments(g, s, v.path),
       reasons,
       maneuvers: buildManeuvers(g, s, v.path, coords),
-      isRecommendedNightRoute: kind === 'safe' && s.darkness >= 0.5,
+      isRecommendedNightRoute: hasSafetyScore && kind === 'safe' && s.darkness >= 0.5,
       warningNotice: warning,
       engineSource: 'lantern_city_graph',
       isOfflineSynthetic: false,
