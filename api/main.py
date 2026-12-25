@@ -346,27 +346,31 @@ async def create_report(req: CitizenReportCreate, request: Request):
 
 @app.get("/api/dark-spots")
 async def list_dark_spots():
-    """Returns verified municipal dark spots with severity and lux deficiency ratings."""
-    spots = get_all_dark_spots()
+    """
+    No municipal dark-spot telemetry feed is connected yet.
+    Do not return seeded hardcoded rows in production.
+    """
     return {
-        "count": len(spots),
-        "dark_spots": spots
+        "count": 0,
+        "dark_spots": [],
+        "data_available": False,
+        "note": "No live municipal dark-spot audit feed is connected.",
     }
 
 # ------------------------------------------------------------------------------
-# PMC SCADA Streetlight Feeders & Grievance Bridge (Step 1.5)
+# PMC SCADA Streetlight Feeders & Grievance Bridge (Disabled — no live integration)
 # ------------------------------------------------------------------------------
 
 @app.get("/api/scada/feeders")
 async def list_scada_feeders():
-    """Returns live telemetry from PMC SCADA smart streetlighting feeders."""
-    feeders = get_all_scada_feeders()
-    return {
-        "count": len(feeders),
-        "feeders": feeders,
-        "scada_system": "PMC Centralized Smart Streetlight SCADA",
-        "polling_interval_seconds": 60
-    }
+    """
+    There is no live telemetry stream from PMC SCADA smart streetlighting feeders.
+    Returns HTTP 501 instead of serving seeded placeholder rows.
+    """
+    raise HTTPException(
+        status_code=501,
+        detail="Municipal SCADA telemetry feed is not connected."
+    )
 
 @app.post("/api/scada/grievance")
 async def create_scada_grievance(req: GrievanceRequest):

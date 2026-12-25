@@ -11,7 +11,6 @@ import { QuickSafeHavenButton } from './components/Sidebar/QuickSafeHavenButton'
 import type { FilterCategory } from './components/Sidebar/SafeSheltersModal';
 import { NearestPoliceCard } from './components/Sidebar/NearestPoliceCard';
 import { ExplainabilityRadar } from './components/Sidebar/ExplainabilityRadar';
-import { TreeShapWaterfall } from './components/Sidebar/TreeShapWaterfall';
 import { RouteShareModal } from './components/Sidebar/RouteShareModal';
 import { MapCockpit } from './components/Map/MapCockpit';
 import { getRoadAlignedRoutes } from './services/roadRoutingService';
@@ -463,31 +462,8 @@ export const App: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [closureAreaKey, overpassRetryTick]);
 
-  // Dynamic simulation events
-  const [dynamicEvents, setDynamicEvents] = useState<DynamicEvent[]>([
-    {
-      id: 'event_baner_blackout',
-      title: 'Streetlight Grid Failure',
-      description: 'Municipal transformer failure reported along Baner High Street stretch.',
-      type: 'streetlight_outage',
-      coordinates: [18.5550, 73.7925],
-      affectedEdgeIds: ['edge_baner_phata_to_mid', 'edge_baner_mid_to_univ'],
-      severity: 0.80,
-      timestamp: Date.now() - 3600000,
-      active: false
-    },
-    {
-      id: 'event_sus_crowd',
-      title: 'Verified Harassment Alert',
-      description: 'Hostile group loitering reported near unlit underpass.',
-      type: 'crowd_alert',
-      coordinates: [18.5410, 73.7730],
-      affectedEdgeIds: ['edge_service_to_sus_alley', 'edge_sus_alley_to_chandani'],
-      severity: 0.85,
-      timestamp: Date.now() - 7200000,
-      active: false
-    }
-  ]);
+  // Dynamic simulation events (empty by default — real community events come from /api/reports)
+  const [dynamicEvents, setDynamicEvents] = useState<DynamicEvent[]>([]);
 
   // Extended Kalman Filter for GPS Smoothing
   const kalmanFilterRef = useRef<TelematicsKalmanFilter>(new TelematicsKalmanFilter(origin.coordinates));
@@ -1027,7 +1003,7 @@ export const App: React.FC = () => {
           onOpenReportModal={() => setIsReportModalOpen(true)}
           onOpenShareModal={() => setIsShareModalOpen(true)}
           onOpenSos={() => setIsSosOpen(true)}
-          onOpenCabShield={() => setIsCabShieldOpen(true)}
+          onOpenCabShield={FEATURES.demoDashboards ? () => setIsCabShieldOpen(true) : undefined}
           onOpenShelters={handleOpenShelters}
           onOpenFakeCall={() => setIsFakeCallOpen(true)}
           onOpenKavachCockpit={FEATURES.hardwareCharm ? () => setIsKavachModalOpen(true) : undefined}
@@ -1071,7 +1047,7 @@ export const App: React.FC = () => {
         onOpenReportModal={() => setIsReportModalOpen(true)}
         onOpenShareModal={() => setIsShareModalOpen(true)}
         onOpenSos={() => setIsSosOpen(true)}
-        onOpenCabShield={() => setIsCabShieldOpen(true)}
+        onOpenCabShield={FEATURES.demoDashboards ? () => setIsCabShieldOpen(true) : undefined}
         onOpenShelters={handleOpenShelters}
         onOpenFakeCall={() => setIsFakeCallOpen(true)}
         onOpenKavachCockpit={FEATURES.hardwareCharm ? () => setIsKavachModalOpen(true) : undefined}
@@ -1472,7 +1448,7 @@ export const App: React.FC = () => {
                         audioGuidance.speakSafetyCue(`Switched to ${selRoute.name}. Safety score: ${selRoute.safetyScore} out of 100.`);
                       }}
                       onOpenShelters={() => setIsSheltersModalOpen(true)}
-                      onOpenRideShield={() => setIsCabShieldOpen(true)}
+                      onOpenRideShield={FEATURES.demoDashboards ? () => setIsCabShieldOpen(true) : undefined}
                       onStartNavigation={() => {
                         setIsLiveGpsActive(true);
                         setIsSidebarCollapsed(true);
@@ -1508,8 +1484,8 @@ export const App: React.FC = () => {
                 </section>
               )}
 
-              {/* Ride Shield Card — Safety-aware cab journey assistant (when destination chosen) */}
-              {destination && (
+              {/* Ride Shield Card — Gated behind VITE_SHOW_DEMO_FEATURES */}
+              {destination && FEATURES.demoDashboards && (
                 <section className="sidebar-section">
                   <ErrorBoundary fallbackTitle="Ride Shield Error">
                     <RideShieldCard
@@ -1623,7 +1599,7 @@ export const App: React.FC = () => {
                     <span style={{ fontWeight: 600, fontSize: '12px' }}>{safetyText(currentLanguage).whyRoutes}</span>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span className="brand-badge" style={{ fontSize: '10px' }}>ML Radar</span>
+                    <span className="brand-badge" style={{ fontSize: '10px' }}>Factor Breakdown</span>
                     <ChevronDown size={14} style={{ transform: isExplainOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s ease', color: 'var(--text-muted)' }} />
                   </div>
                 </button>
@@ -1632,11 +1608,6 @@ export const App: React.FC = () => {
                   <div className="accordion-body" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                     <ErrorBoundary fallbackTitle="Radar Error">
                       <ExplainabilityRadar
-                        activeRoute={activeRoute}
-                      />
-                    </ErrorBoundary>
-                    <ErrorBoundary fallbackTitle="Tree SHAP Error">
-                      <TreeShapWaterfall
                         activeRoute={activeRoute}
                       />
                     </ErrorBoundary>
@@ -1848,20 +1819,22 @@ export const App: React.FC = () => {
         tripId={trackingTripId}
       />
 
-      {/* Safe Cab & Auto Ride Shield Modal */}
-      <Suspense fallback={null}>
-        <CabRideShieldModal
-          isOpen={isCabShieldOpen}
-          onClose={() => setIsCabShieldOpen(false)}
-          origin={origin}
-          destination={destination || origin}
-          activeRoute={activeRoute}
-          telemetry={telemetry}
-          onTripCompleted={() => setIsFeedbackOpen(true)}
-          onOpenSos={() => setIsSosOpen(true)}
-          currentLanguage={currentLanguage}
-        />
-      </Suspense>
+      {/* Safe Cab & Auto Ride Shield Modal (demo flag only) */}
+      {FEATURES.demoDashboards && (
+        <Suspense fallback={null}>
+          <CabRideShieldModal
+            isOpen={isCabShieldOpen}
+            onClose={() => setIsCabShieldOpen(false)}
+            origin={origin}
+            destination={destination || origin}
+            activeRoute={activeRoute}
+            telemetry={telemetry}
+            onTripCompleted={() => setIsFeedbackOpen(true)}
+            onOpenSos={() => setIsSosOpen(true)}
+            currentLanguage={currentLanguage}
+          />
+        </Suspense>
+      )}
 
       {/* 2-Tier Commuter End-of-Trip Feedback Modal */}
       <Suspense fallback={null}>

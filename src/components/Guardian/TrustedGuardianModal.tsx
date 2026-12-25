@@ -21,8 +21,6 @@ import {
   Phone,
   PhoneCall,
   MessageSquare,
-  Send,
-  CheckCircle2,
   BellRing,
   AlertCircle
 } from 'lucide-react';
@@ -44,7 +42,6 @@ export const TrustedGuardianModal: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [notifyOnStart, setNotifyOnStart] = useState(true);
   const [isAdding, setIsAdding] = useState(false);
-  const [testSentId, setTestSentId] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
 
   // Close on Escape key
@@ -87,13 +84,6 @@ export const TrustedGuardianModal: React.FC = () => {
     setName('');
     setPhone('');
     setIsAdding(false);
-  };
-
-  const handleSendTestPing = (guardianId: string, _guardianName: string, _guardianPhone: string) => {
-    setTestSentId(guardianId);
-    setTimeout(() => {
-      setTestSentId(null);
-    }, 4000);
   };
 
   return (
@@ -242,28 +232,6 @@ export const TrustedGuardianModal: React.FC = () => {
           )}
 
           {/* Test Dispatch Toast Feedback */}
-          {testSentId && (
-            <div
-              style={{
-                backgroundColor: 'rgba(16, 185, 129, 0.15)',
-                border: '1px solid var(--safe-emerald, #10b981)',
-                borderRadius: '8px',
-                padding: '10px 14px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                fontSize: '12px',
-                color: 'var(--safe-emerald, #10b981)',
-                animation: 'fadeIn 0.2s ease-out'
-              }}
-            >
-              <CheckCircle2 size={16} />
-              <span>
-                <strong>Test Ping Dispatched:</strong> Simulated SMS sent with active GPS link to verified guardian.
-              </span>
-            </div>
-          )}
-
           {/* Guardians List */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -464,28 +432,6 @@ export const TrustedGuardianModal: React.FC = () => {
                         <MessageSquare size={11} />
                         <span>Chat</span>
                       </a>
-
-                      <button
-                        type="button"
-                        onClick={() => handleSendTestPing(g.id, g.name, g.phone)}
-                        style={{
-                          padding: '5px 8px',
-                          backgroundColor: 'rgba(255, 255, 255, 0.05)',
-                          border: '1px solid rgba(255, 255, 255, 0.1)',
-                          borderRadius: '6px',
-                          color: 'var(--text-secondary, #cbd5e1)',
-                          fontSize: '11px',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '3px'
-                        }}
-                        title="Simulate SMS Alert Ping"
-                      >
-                        <Send size={10} />
-                        <span>Ping</span>
-                      </button>
 
                       <button
                         type="button"

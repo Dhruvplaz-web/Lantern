@@ -161,12 +161,10 @@ def init_database(db_path: Optional[str] = None):
 
     conn.commit()
 
-    # Check if safe havens already seeded
+    # Check if safe havens already seeded (do not seed fake dark_spots or scada_feeders)
     cursor.execute("SELECT COUNT(*) as cnt FROM safe_havens")
     if cursor.fetchone()["cnt"] == 0:
         seed_safe_havens(cursor)
-        seed_dark_spots(cursor)
-        seed_scada_feeders(cursor)
         conn.commit()
 
     conn.close()
