@@ -1,0 +1,25 @@
+# Lantern Master Fix Progress (`fix/master` from `lantern-update` `c610e14`)
+
+Baseline on `fix/master`:
+- `pnpm typecheck`: 0 errors
+- `pnpm test` (Vitest): 29 files, 160 tests passed
+- `pnpm test:node`: 9 passed, 0 failed
+- `pnpm test:api`: 104 passed/skipped (5 skipped without `osmium`/`rasterio`), 1 Playwright E2E timeout (`test_batch7d_live_share_e2e.py`)
+- `pnpm build`: passed + `[SECRET-CHECK] PASS`
+
+| ID | Problem | Status | Notes / Commit |
+| --- | --- | --- | --- |
+| P1 | Route comparison (15 m resample, <= 20 m, both directions >= 95%) | DONE | `resamplePolylineMeters`, `isSameCorridor`, `areRouteCoordinatesDistinct`, `analyzeRouteDivergence` updated in `src/engine/routing/routeHelpers.ts`; tests in `tests/p1_route_comparison.test.ts` (30 files / 165 Vitest pass, 9/9 `.mjs`, `tsc` & `build` pass). |
+| P2 | Unified candidate pool, beta weighting, honest same-road reason | IN PROGRESS | — |
+| P3 | Odd loops and turns (> 50 m repeated within 10 m, faint unselected underneath) | PENDING | — |
+| P4 | Wrong start on GPS fail, error+Retry instead of straight line, suggest two-wheeler, hide Transit | PENDING | — |
+| P5 | Never use road names in lighting score | PENDING | — |
+| P6 | Backend Overpass endpoint, 25 m sampling, 15 m way match, 45/25/20/10 weights, <50% no score, `docs/SAFETY_SCORE.md` | PENDING | — |
+| P7 | Optional `VALHALLA_URL` pedestrian provider in P2 pool | PENDING | — |
+| P8 | Claims backed by computed value or cited source | PENDING | — |
+| P9 | Disconnect ML/TreeSHAP, hide fake/demo screens (keep real Contact/Feedback/Civic Admin) | PENDING | — |
+| P10 | SOS & live sharing honesty checks | PENDING | — |
+| P11 | Reports & offline checks (keep 3-reporter quorum & SW tile cache) | PENDING | — |
+| P12 | Ride session secret token, trusted proxy IP, privacy alignment | PENDING | — |
+| P13 | Provider rules check (Nominatim search-as-you-type removal, Google tiles, OSM attribution) | PENDING | — |
+| P14 | Tests, speed, accessibility, fix Playwright E2E timeout, `npm test` | PENDING | — |

@@ -515,12 +515,58 @@ export function validateWaypointRoute(
 }
 
 /**
- * Returns true if >= 95% of sampled points of coordsA lie within 25 m of coordsB.
+ * Accurate local-projection distance (meters) between two [lat, lng] coordinates.
  */
+function segmentLengthMeters(a: [number, number], b: [number, number]): number {
+  const midLatRad = (((a[0] + b[0]) / 2) * Math.PI) / 180;
+  const dy = (b[0] - a[0]) * 111320;
+  const dx = (b[1] - a[1]) * 111320 * Math.cos(midLatRad);
+  return Math.sqrt(dx * dx + dy * dy);
+}
+
+/**
+ * Resamples a polyline uniformly every `intervalMeters` along its arc length,
+ * always keeping the start and end points.
+ */
+export function resamplePolylineMeters(
+  coords: [number, number][],
+  intervalMeters: number = 15
+): [number, number][] {
+  if (!coords || coords.length === 0) return [];
+  if (coords.length === 1 || intervalMeters <= 0) return coords.map(c => [c[0], c[1]]);
+
+  const out: [number, number][] = [[coords[0][0], coords[0][1]]];
+  let cumDist = 0;
+  let nextSampleAt = intervalMeters;
+
+  for (let i = 0; i < coords.length - 1; i++) {
+    const a = coords[i];
+    const b = coords[i + 1];
+    const segLen = segmentLengthMeters(a, b);
+    if (segLen <= 1e-6) continue;
+
+    while (cumDist + segLen >= nextSampleAt) {
+      const t = (nextSampleAt - cumDist) / segLen;
+      out.push([
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t
+      ]);
+      nextSampleAt += intervalMeters;
+    }
+    cumDist += segLen;
+  }
+
+  const last = coords[coords.length - 1];
+  const prev = out[out.length - 1];
+  if (segmentLengthMeters(prev, last) > 0.5) {
+    out.push([last[0], last[1]]);
+  }
+  return out;
+}
+
 /**
  * Exact distance (meters) from a point to the nearest SEGMENT of a polyline (local equirectangular
- * projection; accurate to well under 1% at city scale). Replaces vertex-stride sampling, which
- * measured only to every n-th vertex and reported false divergence (e.g. 169 m) on identical routes.
+ * projection; accurate to well under 1% at city scale).
  */
 export function distanceToPolylineMeters(pt: [number, number], line: [number, number][]): number {
   if (!line || line.length === 0) return Infinity;
@@ -553,21 +599,28 @@ export function distanceToPolylineMeters(pt: [number, number], line: [number, nu
   return best;
 }
 
+function fractionWithinMeters(samples: [number, number][], targetLine: [number, number][], maxMeters: number): number {
+  if (samples.length === 0) return 0;
+  let inside = 0;
+  for (const pt of samples) {
+    if (distanceToPolylineMeters(pt, targetLine) <= maxMeters) inside++;
+  }
+  return inside / samples.length;
+}
+
+/**
+ * Shared corridor comparison: resamples both lines every 15 m and checks point-to-segment
+ * distance <= 20 m across >= 95% of length in BOTH directions.
+ */
 export function isSameCorridor(
   coordsA: [number, number][],
   coordsB: [number, number][]
 ): boolean {
   if (!coordsA || !coordsB || coordsA.length === 0 || coordsB.length === 0) return false;
-  const stepA = Math.max(1, Math.floor(coordsA.length / 60));
-  let sampled = 0;
-  let within25m = 0;
-
-  for (let i = 0; i < coordsA.length; i += stepA) {
-    sampled++;
-    if (distanceToPolylineMeters(coordsA[i], coordsB) <= 25) within25m++;
-  }
-
-  return sampled > 0 && within25m / sampled >= 0.95;
+  const resA = resamplePolylineMeters(coordsA, 15);
+  const resB = resamplePolylineMeters(coordsB, 15);
+  return fractionWithinMeters(resA, coordsB, 20) >= 0.95 &&
+    fractionWithinMeters(resB, coordsA, 20) >= 0.95;
 }
 
 /**
@@ -586,28 +639,15 @@ export function countDistinctCorridors(candidates: Array<{ coordinates: [number,
 }
 
 /**
- * Checks if two coordinate polylines are effectively the same physical path
- * Uses accurate cross-track distance sampling instead of array length heuristic
+ * Inverse of the single shared corridor comparator so all callers agree on corridor equality.
  */
 export function areRouteCoordinatesDistinct(
   coordsA: [number, number][],
   coordsB: [number, number][],
-  minDeviationMeters: number = 40
+  _minDeviationMeters?: number
 ): boolean {
   if (!coordsA || !coordsB || coordsA.length === 0 || coordsB.length === 0) return false;
-
-  const numChecks = 14;
-  let maxDeviation = 0;
-
-  for (let i = 1; i < numChecks; i++) {
-    const idxA = Math.floor((i / numChecks) * coordsA.length);
-    const minD = distanceToPolylineMeters(coordsA[idxA], coordsB);
-
-    if (minD > maxDeviation) maxDeviation = minD;
-    if (maxDeviation >= minDeviationMeters) return true;
-  }
-
-  return maxDeviation >= minDeviationMeters;
+  return !isSameCorridor(coordsA, coordsB);
 }
 
 /**
@@ -620,6 +660,13 @@ export function analyzeRouteDivergence(
 ): RouteDivergenceAnalysis {
   if (!coordsA || !coordsB || coordsA.length === 0 || coordsB.length === 0) {
     return { isIdentical: true, sameRouteReason: 'Insufficient route geometry for divergence comparison.' };
+  }
+
+  if (isSameCorridor(coordsA, coordsB)) {
+    return {
+      isIdentical: true,
+      sameRouteReason: 'The routing provider returned only one practical road path between these points, so the Safe and Fastest options follow the same roads.'
+    };
   }
 
   let divergenceIdx = -1;
@@ -637,10 +684,8 @@ export function analyzeRouteDivergence(
   }
 
   if (divergenceIdx === -1 || maxDev < minDeviationThresholdMeters) {
-    return {
-      isIdentical: true,
-      sameRouteReason: 'The routing provider returned only one practical road path between these points, so the Safe and Fastest options follow the same roads.'
-    };
+    // Routes differ on >5% of length at 20..35m scale; summarize full differing stretch
+    divergenceIdx = 0;
   }
 
   for (let i = divergenceIdx; i < coordsA.length; i++) {
