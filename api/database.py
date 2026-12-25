@@ -159,6 +159,15 @@ def init_database(db_path: Optional[str] = None):
     );
     """)
 
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS osm_context_tiles (
+        tile_key TEXT PRIMARY KEY,
+        payload_json TEXT NOT NULL,
+        source TEXT NOT NULL,
+        updated_ts REAL NOT NULL
+    );
+    """)
+
     conn.commit()
 
     # Check if safe havens already seeded (do not seed fake dark_spots or scada_feeders)
@@ -589,3 +598,50 @@ def insert_trip_feedback(route_type: Optional[str], rating: int, tags: List[str]
     new_id = cur.lastrowid
     conn.close()
     return int(new_id)
+
+
+def _ensure_osm_cache_table(cursor) -> None:
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS osm_context_tiles (
+        tile_key TEXT PRIMARY KEY,
+        payload_json TEXT NOT NULL,
+        source TEXT NOT NULL,
+        updated_ts REAL NOT NULL
+    );
+    """)
+
+
+def get_osm_context_tile(tile_key: str) -> Optional[Dict[str, Any]]:
+    """Returns cached OSM tile JSON + timestamp from SQLite, or None if missing."""
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        _ensure_osm_cache_table(cur)
+        row = cur.execute(
+            "SELECT payload_json, source, updated_ts FROM osm_context_tiles WHERE tile_key = ?",
+            (tile_key,),
+        ).fetchone()
+        if not row:
+            return None
+        return {
+            "payload": json.loads(row["payload_json"]),
+            "source": row["source"],
+            "updated_ts": float(row["updated_ts"]),
+        }
+    finally:
+        conn.close()
+
+
+def upsert_osm_context_tile(tile_key: str, payload: Dict[str, Any], source: str, updated_ts: float) -> None:
+    """Stores a normalized OSM tile payload into persistent SQLite cache."""
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        _ensure_osm_cache_table(cur)
+        cur.execute(
+            "INSERT OR REPLACE INTO osm_context_tiles (tile_key, payload_json, source, updated_ts) VALUES (?, ?, ?, ?)",
+            (tile_key, json.dumps(payload, separators=(",", ":")), source, float(updated_ts)),
+        )
+        conn.commit()
+    finally:
+        conn.close()

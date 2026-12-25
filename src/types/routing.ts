@@ -107,6 +107,7 @@ export interface RouteOption {
   engineSource?: 'mappls' | 'osrm' | 'valhalla' | 'nasa_blended' | 'offline_fallback' | 'lantern_city_graph';
   isOfflineSynthetic?: boolean;
   hasSafetyScore?: boolean;
+  osmContextAvailable?: boolean;
   scoreUnavailableReason?: string;
   noSafetySelection?: boolean;
   litCoveragePct?: number;

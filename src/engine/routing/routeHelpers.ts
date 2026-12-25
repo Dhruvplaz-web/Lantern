@@ -544,8 +544,8 @@ export function selectRoutesFromPool<T extends PoolCandidate>(
     )[0];
   } else {
     noSafestReason = anyScored
-      ? 'No scored road alternative was within 1.3x of the fastest travel time.'
-      : 'Not enough lighting and safety data to rate these roads, so no Safest option was picked.';
+      ? 'No scored road alternative was within 1.3x of the fastest travel time, so Safest is omitted.'
+      : 'Safety unknown — fewer than 50% of roads have street-lighting data, so no Safest option was picked.';
   }
 
   const w = Math.max(0, Math.min(1, beta / 1.5));
@@ -568,7 +568,7 @@ export function selectRoutesFromPool<T extends PoolCandidate>(
     if (distinctCorridors.length <= 1) {
       sameRoadReason = 'The routing provider returned only one road between these points.';
     } else if (!anyScored) {
-      sameRoadReason = 'Not enough safety data to compare roads, so only the fastest road is shown.';
+      sameRoadReason = 'Safety is unknown on these roads (under 50% lighting data), so only the fastest road is shown.';
     } else if (hadOtherTooLong && scoredWithinCap.every(c => isSameCorridor(c.coordinates, fastest.coordinates))) {
       sameRoadReason = 'Other road alternatives were too long (over 1.3x fastest time).';
     } else {

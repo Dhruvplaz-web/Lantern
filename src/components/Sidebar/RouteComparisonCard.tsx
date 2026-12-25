@@ -335,7 +335,7 @@ export const RouteComparisonCard: React.FC<Props> = ({
             role="button"
             tabIndex={0}
             aria-pressed={isActive}
-            aria-label={`${mergedRoleBadges.map(b => b.label).join(' / ') || route.name}: ${route.durationMinutes} ${t.minutes}, ${(route.distanceMeters / 1000).toFixed(1)} km, ${hasScore ? `safety score ${route.safetyScore} out of 100` : 'safety score not available'}`}
+            aria-label={`${mergedRoleBadges.map(b => b.label).join(' / ') || route.name}: ${route.durationMinutes} ${t.minutes}, ${(route.distanceMeters / 1000).toFixed(1)} km, ${hasScore ? `safety score ${route.safetyScore} out of 100` : 'safety unknown'}`}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
@@ -410,6 +410,24 @@ export const RouteComparisonCard: React.FC<Props> = ({
                   <span>{b.label}</span>
                 </span>
               ))}
+
+              {!hasScore && (
+                <span
+                  data-testid={`safety-unknown-badge-${route.id}`}
+                  style={{
+                    fontSize: '9px',
+                    fontWeight: 800,
+                    padding: '2px 6px',
+                    borderRadius: '4px',
+                    backgroundColor: 'rgba(245, 158, 11, 0.14)',
+                    color: '#fde68a',
+                    border: '1px solid rgba(245, 158, 11, 0.38)',
+                    whiteSpace: 'nowrap'
+                  }}
+                >
+                  {route.isOfflineSynthetic ? 'Offline (no safety rating)' : 'Safety unknown'}
+                </span>
+              )}
 
               {route.routeType === 'fastest' && safeScoreGap >= 10 && (
                 <span
@@ -513,6 +531,46 @@ export const RouteComparisonCard: React.FC<Props> = ({
             {/* Real-time Dynamic Safety Attributes & Shelter Corridor Meters (Expanded when Active) */}
             {isActive && (
               <>
+                {!hasScore && !route.isOfflineSynthetic && (
+                  <div
+                    data-testid={`known-factors-${route.id}`}
+                    style={{
+                      marginTop: '6px',
+                      padding: '8px 10px',
+                      backgroundColor: 'rgba(15, 23, 42, 0.45)',
+                      border: '1px solid rgba(255, 255, 255, 0.08)',
+                      borderRadius: '6px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '5px',
+                      fontSize: '10px',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
+                      {route.osmContextAvailable !== false
+                        ? 'Known route factors (overall safety unknown):'
+                        : 'Known route factors (OpenStreetMap context unavailable):'}
+                    </div>
+                    <div>
+                      Street lighting: <strong style={{ color: '#fde68a' }}>Unknown ({typeof route.litCoveragePct === 'number' ? `${route.litCoveragePct}%` : '0%'} lit-tagged)</strong>
+                    </div>
+                    {route.osmContextAvailable !== false && (
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px' }}>
+                        <div>Main roads: <strong style={{ color: 'var(--text-primary)' }}>{Math.round(route.factors.transit * 100)}%</strong></div>
+                        <div>Police / hospital &lt;=500 m: <strong style={{ color: 'var(--text-primary)' }}>{emergencyPct}%</strong></div>
+                        <div>Open places nearby: <strong style={{ color: 'var(--text-primary)' }}>{activityPct}%</strong></div>
+                        <div>Indexed shelters: <strong style={{ color: 'var(--text-primary)' }}>{shelterMetrics.directCount} on / {shelterMetrics.extendedCount} near</strong></div>
+                      </div>
+                    )}
+                    {route.osmContextAvailable === false && (
+                      <div>
+                        Indexed shelters: <strong style={{ color: 'var(--text-primary)' }}>{shelterMetrics.directCount} on-corridor ({shelterMetrics.extendedCount} nearby)</strong>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {hasScore && (
                 <div className="factor-progress-container" style={{ marginTop: '6px', paddingTop: '6px' }}>
                   {/* Illumination Meter */}

@@ -10,9 +10,12 @@ rate limits, and fails explicitly (HTTP 503 with available=false) when Overpass 
 """
 from __future__ import annotations
 
+import gzip
+import json
 import math
 import time
 from collections import OrderedDict
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
@@ -20,32 +23,51 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, model_validator
 
-from api import state_store
+from api import database, state_store
 
 router = APIRouter(prefix="/api/safety", tags=["safety-osm"])
 
 OVERPASS_MIRRORS = (
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
     "https://overpass-api.de/api/interpreter",
     "https://lz4.overpass-api.de/api/interpreter",
-    "https://overpass.kumi.systems/api/interpreter",
 )
-UPSTREAM_TIMEOUT_SEC = 12.0
+UPSTREAM_TIMEOUT_SEC = 6.0
 CACHE_TTL_SEC = 15 * 60.0
+PERSISTENT_TILE_STEP = 0.05
+PERSISTENT_CACHE_TTL_SEC = 24 * 3600.0
+PERSISTENT_STALE_MAX_SEC = 30 * 24 * 3600.0
 MAX_CACHE_ENTRIES = 64
+MAX_TILES_PER_QUERY = 16
 RATE_WINDOW_SEC = 60.0
 RATE_MAX_PER_IP = 20
 BACKOFF_SEC = 60.0
 MAX_SPAN_DEG = 1.5
 
+PRELOAD_PATH = Path(__file__).resolve().parent / "data" / "pune_osm_context.json.gz"
+_PRELOAD_GRID_STEP = 0.02
+
 _cache: "OrderedDict[Tuple[float, float, float, float], Tuple[float, Dict[str, Any]]]" = OrderedDict()
 _backoff_until: float = 0.0
+_allow_preload: bool = True
+_preload_index: Optional[Dict[str, Any]] = None
 
 
-def reset_for_tests() -> None:
+def reset_for_tests(use_preload: bool = False) -> None:
+    """Resets in-memory caches for tests. Disables preloaded extract by default so Overpass mocks run."""
+    global _backoff_until, _allow_preload
+    _cache.clear()
+    _backoff_until = 0.0
+    _allow_preload = bool(use_preload)
+    state_store.reset_for_tests(bucket_prefix="osm_context_ip")
+
+
+def clear_ram_cache_for_tests() -> None:
+    """Clears only RAM cache + backoff, simulating a server restart while keeping SQLite & preload."""
     global _backoff_until
     _cache.clear()
     _backoff_until = 0.0
-    state_store.reset_for_tests(bucket_prefix="osm_context_ip")
 
 
 class OsmContextRequest(BaseModel):
@@ -141,9 +163,181 @@ async def _post_overpass(mirror: str, query: str) -> httpx.Response:
         )
 
 
+def _load_preload_index() -> Optional[Dict[str, Any]]:
+    global _preload_index
+    if _preload_index is not None:
+        return _preload_index
+    if not PRELOAD_PATH.exists():
+        return None
+    try:
+        with gzip.open(PRELOAD_PATH, "rt", encoding="utf-8") as f:
+            raw = json.load(f)
+        bbox = raw.get("bbox")
+        ways = raw.get("ways") or []
+        places = raw.get("places") or []
+        if not (isinstance(bbox, list) and len(bbox) == 4):
+            return None
+        way_buckets: Dict[Tuple[int, int], List[int]] = {}
+        for idx, wy in enumerate(ways):
+            coords = wy.get("coords") or []
+            seen: set[Tuple[int, int]] = set()
+            for i in range(len(coords) - 1):
+                a, b = coords[i], coords[i + 1]
+                r0 = int(math.floor(min(a[0], b[0]) / _PRELOAD_GRID_STEP))
+                r1 = int(math.floor(max(a[0], b[0]) / _PRELOAD_GRID_STEP))
+                c0 = int(math.floor(min(a[1], b[1]) / _PRELOAD_GRID_STEP))
+                c1 = int(math.floor(max(a[1], b[1]) / _PRELOAD_GRID_STEP))
+                for rr in range(r0, r1 + 1):
+                    for cc in range(c0, c1 + 1):
+                        key = (rr, cc)
+                        if key not in seen:
+                            seen.add(key)
+                            way_buckets.setdefault(key, []).append(idx)
+        place_buckets: Dict[Tuple[int, int], List[int]] = {}
+        for idx, pl in enumerate(places):
+            key = (
+                int(math.floor(float(pl["lat"]) / _PRELOAD_GRID_STEP)),
+                int(math.floor(float(pl["lon"]) / _PRELOAD_GRID_STEP)),
+            )
+            place_buckets.setdefault(key, []).append(idx)
+        _preload_index = {
+            "bbox": [float(v) for v in bbox],
+            "source": str(raw.get("source") or "OpenStreetMap (preloaded extract, ODbL)"),
+            "ways": ways,
+            "places": places,
+            "way_buckets": way_buckets,
+            "place_buckets": place_buckets,
+        }
+        return _preload_index
+    except Exception:
+        return None
+
+
+def _lookup_preload(s: float, w: float, n: float, e: float) -> Optional[Dict[str, Any]]:
+    if not _allow_preload:
+        return None
+    index = _load_preload_index()
+    if index is None:
+        return None
+    ps, pw, pn, pe = index["bbox"]
+    if s < ps or w < pw or n > pn or e > pe:
+        return None
+
+    r0 = int(math.floor(s / _PRELOAD_GRID_STEP))
+    r1 = int(math.floor(n / _PRELOAD_GRID_STEP))
+    c0 = int(math.floor(w / _PRELOAD_GRID_STEP))
+    c1 = int(math.floor(e / _PRELOAD_GRID_STEP))
+
+    way_ids: set[int] = set()
+    place_ids: set[int] = set()
+    way_buckets = index["way_buckets"]
+    place_buckets = index["place_buckets"]
+    for rr in range(r0, r1 + 1):
+        for cc in range(c0, c1 + 1):
+            way_ids.update(way_buckets.get((rr, cc), ()))
+            place_ids.update(place_buckets.get((rr, cc), ()))
+
+    all_ways = index["ways"]
+    all_places = index["places"]
+    ways = [all_ways[i] for i in sorted(way_ids)]
+    places = [
+        all_places[i]
+        for i in sorted(place_ids)
+        if s <= all_places[i]["lat"] <= n and w <= all_places[i]["lon"] <= e
+    ]
+    return {
+        "available": True,
+        "source": index["source"],
+        "cached": True,
+        "bbox": [round(s, 3), round(w, 3), round(n, 3), round(e, 3)],
+        "ways": ways,
+        "places": places,
+    }
+
+
+def _tile_coords_for_bbox(s: float, w: float, n: float, e: float) -> List[Tuple[float, float, float, float]]:
+    step = PERSISTENT_TILE_STEP
+    r0 = int(math.floor(s / step))
+    r1 = int(math.floor(max(s, n - 1e-9) / step))
+    c0 = int(math.floor(w / step))
+    c1 = int(math.floor(max(w, e - 1e-9) / step))
+    tiles: List[Tuple[float, float, float, float]] = []
+    for rr in range(r0, r1 + 1):
+        for cc in range(c0, c1 + 1):
+            ts = round(rr * step, 4)
+            tw = round(cc * step, 4)
+            tiles.append((ts, tw, round(ts + step, 4), round(tw + step, 4)))
+    return tiles
+
+
+def _tile_key(tile: Tuple[float, float, float, float]) -> str:
+    return f"tile:{tile[0]:.2f},{tile[1]:.2f}"
+
+
+def _filter_to_bbox(ways: List[Dict[str, Any]], places: List[Dict[str, Any]], s: float, w: float, n: float, e: float) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    pad = 0.002
+    f_ways: List[Dict[str, Any]] = []
+    seen_w: set[Tuple[Any, ...]] = set()
+    for wy in ways:
+        coords = wy.get("coords") or []
+        if any((s - pad) <= c[0] <= (n + pad) and (w - pad) <= c[1] <= (e + pad) for c in coords):
+            sig = (wy.get("highway"), wy.get("lit"), tuple(coords[0]), tuple(coords[-1]))
+            if sig not in seen_w:
+                seen_w.add(sig)
+                f_ways.append(wy)
+    f_places: List[Dict[str, Any]] = []
+    seen_p: set[Tuple[Any, ...]] = set()
+    for pl in places:
+        plat, plon = float(pl["lat"]), float(pl["lon"])
+        if (s - pad) <= plat <= (n + pad) and (w - pad) <= plon <= (e + pad):
+            sig = (pl.get("amenity"), plat, plon)
+            if sig not in seen_p:
+                seen_p.add(sig)
+                f_places.append(pl)
+    return f_ways, f_places
+
+
+def _build_overpass_query(tb: Tuple[float, float, float, float]) -> str:
+    return (
+        f"[out:json][timeout:10];\n"
+        f"(\n"
+        f'  way["highway"]({tb[0]},{tb[1]},{tb[2]},{tb[3]});\n'
+        f'  node["amenity"~"^(police|hospital|pharmacy|fuel)$"]({tb[0]},{tb[1]},{tb[2]},{tb[3]});\n'
+        f'  way["amenity"~"^(police|hospital|pharmacy|fuel)$"]({tb[0]},{tb[1]},{tb[2]},{tb[3]});\n'
+        f");\n"
+        f"out geom qt;"
+    )
+
+
+async def _fetch_overpass_box(tb: Tuple[float, float, float, float]) -> Tuple[Optional[Dict[str, Any]], str]:
+    global _backoff_until
+    query = _build_overpass_query(tb)
+    for mirror in OVERPASS_MIRRORS:
+        try:
+            res = await _post_overpass(mirror, query)
+            if res.status_code == 429:
+                _backoff_until = time.time() + BACKOFF_SEC
+                return None, "rate_limited"
+            if res.status_code != 200:
+                continue
+            payload = res.json()
+            elements = payload.get("elements") if isinstance(payload, dict) else None
+            if not isinstance(elements, list):
+                continue
+            return _parse_overpass_elements(elements), "ok"
+        except Exception:
+            continue
+    return None, "unavailable"
+
+
+def _put_ram_cache(cache_key: Tuple[float, float, float, float], result: Dict[str, Any], now: float) -> None:
+    if len(_cache) >= MAX_CACHE_ENTRIES:
+        _cache.popitem(last=False)
+    _cache[cache_key] = (now, result)
+
+
 @router.post("/osm-context")
 async def get_osm_safety_context(req: OsmContextRequest, request: Request):
-    global _backoff_until
     assert req.bbox is not None
     s, w, n, e = req.bbox
     cache_key = (round(s, 3), round(w, 3), round(n, 3), round(e, 3))
@@ -158,51 +352,131 @@ async def get_osm_safety_context(req: OsmContextRequest, request: Request):
     if not state_store.rate_limit_hit("osm_context_ip", client_ip, RATE_WINDOW_SEC, RATE_MAX_PER_IP):
         raise HTTPException(status_code=429, detail="Too many OSM context requests from this IP. Try again shortly.")
 
-    if now < _backoff_until:
-        return JSONResponse(
-            status_code=503,
-            content={"available": False, "source": "OpenStreetMap Overpass", "ways": [], "places": [], "reason": "Overpass cooling down after rate limit."},
+    # 1. Preloaded metro OSM extract (sub-50ms, no live Overpass dependency)
+    preloaded = _lookup_preload(s, w, n, e)
+    if preloaded is not None:
+        _put_ram_cache(cache_key, preloaded, now)
+        return preloaded
+
+    tiles = _tile_coords_for_bbox(s, w, n, e)
+    if len(tiles) <= MAX_TILES_PER_QUERY:
+        tile_rows = {t: database.get_osm_context_tile(_tile_key(t)) for t in tiles}
+        all_fresh = all(
+            tile_rows[t] is not None and (now - tile_rows[t]["updated_ts"]) < PERSISTENT_CACHE_TTL_SEC
+            for t in tiles
         )
+        if all_fresh:
+            merged_w: List[Dict[str, Any]] = []
+            merged_p: List[Dict[str, Any]] = []
+            for t in tiles:
+                row = tile_rows[t]
+                assert row is not None
+                merged_w.extend(row["payload"].get("ways") or [])
+                merged_p.extend(row["payload"].get("places") or [])
+            ways, places = _filter_to_bbox(merged_w, merged_p, s, w, n, e)
+            result = {
+                "available": True,
+                "source": "OpenStreetMap Overpass (cached)",
+                "cached": True,
+                "bbox": list(cache_key),
+                "ways": ways,
+                "places": places,
+            }
+            _put_ram_cache(cache_key, result, now)
+            return result
 
-    query = (
-        f"[out:json][timeout:12];\n"
-        f"(\n"
-        f'  way["highway"]({cache_key[0]},{cache_key[1]},{cache_key[2]},{cache_key[3]});\n'
-        f'  node["amenity"~"^(police|hospital|pharmacy|fuel)$"]({cache_key[0]},{cache_key[1]},{cache_key[2]},{cache_key[3]});\n'
-        f'  way["amenity"~"^(police|hospital|pharmacy|fuel)$"]({cache_key[0]},{cache_key[1]},{cache_key[2]},{cache_key[3]});\n'
-        f");\n"
-        f"out geom qt;"
-    )
+        if now >= _backoff_until:
+            merged_w = []
+            merged_p = []
+            fetch_ok = True
+            last_err = "ok"
+            any_stale_fallback = False
+            for t in tiles:
+                row = tile_rows[t]
+                if row is not None and (now - row["updated_ts"]) < PERSISTENT_CACHE_TTL_SEC:
+                    merged_w.extend(row["payload"].get("ways") or [])
+                    merged_p.extend(row["payload"].get("places") or [])
+                    continue
+                query_box = cache_key if len(tiles) == 1 else t
+                parsed, err = await _fetch_overpass_box(query_box)
+                if parsed is not None:
+                    database.upsert_osm_context_tile(_tile_key(t), parsed, "OpenStreetMap Overpass", now)
+                    merged_w.extend(parsed["ways"])
+                    merged_p.extend(parsed["places"])
+                elif row is not None and (now - row["updated_ts"]) < PERSISTENT_STALE_MAX_SEC:
+                    any_stale_fallback = True
+                    merged_w.extend(row["payload"].get("ways") or [])
+                    merged_p.extend(row["payload"].get("places") or [])
+                else:
+                    fetch_ok = False
+                    last_err = err
+                    break
 
-    for mirror in OVERPASS_MIRRORS:
-        try:
-            res = await _post_overpass(mirror, query)
-            if res.status_code == 429:
-                _backoff_until = time.time() + BACKOFF_SEC
+            if fetch_ok:
+                ways, places = _filter_to_bbox(merged_w, merged_p, s, w, n, e)
+                result = {
+                    "available": True,
+                    "source": "OpenStreetMap Overpass (cached)" if any_stale_fallback else "OpenStreetMap Overpass",
+                    "cached": any_stale_fallback,
+                    "bbox": list(cache_key),
+                    "ways": ways,
+                    "places": places,
+                }
+                _put_ram_cache(cache_key, result, now)
+                return result
+
+            if last_err == "rate_limited":
                 return JSONResponse(
                     status_code=503,
                     content={"available": False, "source": "OpenStreetMap Overpass", "ways": [], "places": [], "reason": "Overpass rate limited."},
                 )
-            if res.status_code != 200:
-                continue
-            payload = res.json()
-            elements = payload.get("elements") if isinstance(payload, dict) else None
-            if not isinstance(elements, list):
-                continue
-            parsed = _parse_overpass_elements(elements)
+        else:
+            all_stale = all(
+                tile_rows[t] is not None and (now - tile_rows[t]["updated_ts"]) < PERSISTENT_STALE_MAX_SEC
+                for t in tiles
+            )
+            if all_stale:
+                merged_w = []
+                merged_p = []
+                for t in tiles:
+                    row = tile_rows[t]
+                    assert row is not None
+                    merged_w.extend(row["payload"].get("ways") or [])
+                    merged_p.extend(row["payload"].get("places") or [])
+                ways, places = _filter_to_bbox(merged_w, merged_p, s, w, n, e)
+                result = {
+                    "available": True,
+                    "source": "OpenStreetMap Overpass (cached)",
+                    "cached": True,
+                    "bbox": list(cache_key),
+                    "ways": ways,
+                    "places": places,
+                }
+                _put_ram_cache(cache_key, result, now)
+                return result
+    else:
+        if now < _backoff_until:
+            return JSONResponse(
+                status_code=503,
+                content={"available": False, "source": "OpenStreetMap Overpass", "ways": [], "places": [], "reason": "Overpass cooling down after rate limit."},
+            )
+        parsed, err = await _fetch_overpass_box(cache_key)
+        if parsed is not None:
             result = {
                 "available": True,
                 "source": "OpenStreetMap Overpass",
+                "cached": False,
                 "bbox": list(cache_key),
                 "ways": parsed["ways"],
                 "places": parsed["places"],
             }
-            if len(_cache) >= MAX_CACHE_ENTRIES:
-                _cache.popitem(last=False)
-            _cache[cache_key] = (time.time(), result)
+            _put_ram_cache(cache_key, result, now)
             return result
-        except Exception:
-            continue
+        if err == "rate_limited":
+            return JSONResponse(
+                status_code=503,
+                content={"available": False, "source": "OpenStreetMap Overpass", "ways": [], "places": [], "reason": "Overpass rate limited."},
+            )
 
     return JSONResponse(
         status_code=503,

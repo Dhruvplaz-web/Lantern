@@ -262,6 +262,7 @@ export async function getOrchestratedRoutes(
         ...route,
         safetyScore: os.hasSafetyScore && os.score !== null ? os.score : 0,
         hasSafetyScore: os.hasSafetyScore,
+        osmContextAvailable: osmContext.available,
         scoreUnavailableReason: os.reason,
         factors: os.factors,
         litCoveragePct: litPct,

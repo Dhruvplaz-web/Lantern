@@ -150,6 +150,56 @@ function undirectedAngleDiff(b1: number, b2: number): number {
   return diff > 90 ? 180 - diff : diff;
 }
 
+const WAY_GRID_DEG = 0.01;
+
+function buildWaySpatialIndex(ways: OsmWayFeature[]): Map<string, OsmWayFeature[]> {
+  const index = new Map<string, OsmWayFeature[]>();
+  for (const w of ways) {
+    if (!w.coords || w.coords.length < 2) continue;
+    const seen = new Set<string>();
+    for (let i = 0; i < w.coords.length - 1; i++) {
+      const a = w.coords[i];
+      const b = w.coords[i + 1];
+      const r0 = Math.floor(Math.min(a[0], b[0]) / WAY_GRID_DEG);
+      const r1 = Math.floor(Math.max(a[0], b[0]) / WAY_GRID_DEG);
+      const c0 = Math.floor(Math.min(a[1], b[1]) / WAY_GRID_DEG);
+      const c1 = Math.floor(Math.max(a[1], b[1]) / WAY_GRID_DEG);
+      for (let rr = r0; rr <= r1; rr++) {
+        for (let cc = c0; cc <= c1; cc++) {
+          const key = `${rr},${cc}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            const bucket = index.get(key);
+            if (bucket) bucket.push(w);
+            else index.set(key, [w]);
+          }
+        }
+      }
+    }
+  }
+  return index;
+}
+
+function getNearbyWays(pt: [number, number], index: Map<string, OsmWayFeature[]>): OsmWayFeature[] {
+  const r = Math.floor(pt[0] / WAY_GRID_DEG);
+  const c = Math.floor(pt[1] / WAY_GRID_DEG);
+  const out: OsmWayFeature[] = [];
+  const seen = new Set<OsmWayFeature>();
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      const bucket = index.get(`${r + dr},${c + dc}`);
+      if (!bucket) continue;
+      for (const w of bucket) {
+        if (!seen.has(w)) {
+          seen.add(w);
+          out.push(w);
+        }
+      }
+    }
+  }
+  return out;
+}
+
 function matchWayAtSample(
   pt: [number, number],
   sampleBearing: number,
@@ -210,7 +260,7 @@ export function evaluateRouteWithOsmContext(
       mainRoadShare: 0,
       factors: { lighting: 0, activity: 0, transit: 0, emergency: 0, incidentPenalty, compositeScore: 0 },
       source,
-      reason: 'Not enough data to rate (OpenStreetMap lighting data unavailable).',
+      reason: 'Safety unknown — Not enough data to rate (OpenStreetMap lighting data unavailable).',
     };
   }
 
@@ -223,6 +273,7 @@ export function evaluateRouteWithOsmContext(
   let emergencyHits = 0;
   let mainRoadHits = 0;
 
+  const wayIndex = buildWaySpatialIndex(ctx.ways);
   const openPlaces = ctx.places.filter(p => isOsmOpeningHoursOpenAt(p.opening_hours, departure) === true);
   const emergencyPlaces = ctx.places.filter(p => p.amenity === 'police' || p.amenity === 'hospital');
 
@@ -232,7 +283,7 @@ export function evaluateRouteWithOsmContext(
     const next = samples[Math.min(samples.length - 1, i + 1)];
     const brg = calculateBearing(prev, next);
 
-    const way = matchWayAtSample(pt, brg, ctx.ways);
+    const way = matchWayAtSample(pt, brg, getNearbyWays(pt, wayIndex));
     if (way) {
       if (way.lit === 'yes') litYes++;
       else if (way.lit === 'no') litNo++;
@@ -272,7 +323,7 @@ export function evaluateRouteWithOsmContext(
         compositeScore: 0,
       },
       source,
-      reason: `Not enough data to rate (lit status known for ${Math.round(litCoverage * 100)}% of route; ${Math.round(SAFETY_SCORE_CONFIG.minLitKnownShare * 100)}% required).`,
+      reason: `Safety unknown — Not enough data to rate (lit status known for ${Math.round(litCoverage * 100)}% of route; ${Math.round(SAFETY_SCORE_CONFIG.minLitKnownShare * 100)}% required).`,
     };
   }
 
