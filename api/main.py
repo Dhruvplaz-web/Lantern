@@ -231,6 +231,28 @@ def _osm_import_status() -> Dict[str, Any]:
     }
 
 
+def _db_persistence_status() -> Dict[str, Any]:
+    """Reports SQLite persistence config honestly without leaking host paths or secrets."""
+    custom_path = bool(os.getenv("LANTERN_DB_PATH", "").strip())
+    db_url_set = bool(os.getenv("DATABASE_URL", "").strip())
+    journal_mode = "unknown"
+    try:
+        conn = get_db_connection()
+        row = conn.execute("PRAGMA journal_mode;").fetchone()
+        conn.close()
+        if row and row[0]:
+            journal_mode = str(row[0]).lower()
+    except Exception:
+        pass
+    return {
+        "engine": "sqlite",
+        "mode": "custom_path" if custom_path else "default_local",
+        "ephemeral_warning": not custom_path,
+        "database_url_ignored": db_url_set,
+        "journal_mode": journal_mode,
+    }
+
+
 @app.get("/api/health")
 async def health_check():
     return {
@@ -238,6 +260,7 @@ async def health_check():
         "system": "Lantern Routing Engine",
         "version": "1.3.0",
         "database": "SQLite (api/lantern_local.db)",  # Postgres is not implemented; DATABASE_URL is ignored
+        "db_persistence": _db_persistence_status(),
         "osm_safe_havens": _osm_import_status(),
         "anti_redlining": True,
         "un_sdgs": ["SDG-5 Gender Equality", "SDG-11 Sustainable Cities"]
