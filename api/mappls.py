@@ -166,7 +166,7 @@ def _daily_quota_cutoff() -> int:
 
 
 def _check_per_ip_rate_limit(request: Request) -> None:
-    ip = request.client.host if request.client else "unknown"
+    ip = state_store.get_client_ip(request)
     if not state_store.rate_limit_hit(_RATE_BUCKET, ip, PER_IP_WINDOW_SEC, PER_IP_MAX_REQUESTS):
         raise HTTPException(
             status_code=429,

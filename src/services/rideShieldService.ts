@@ -391,15 +391,54 @@ class RideShieldServiceManager {
     }
   }
 
+  private ownerTokens: Map<string, string> = new Map();
+
+  private getOwnerToken(rideId: string): string | null {
+    const inMem = this.ownerTokens.get(rideId);
+    if (inMem) return inMem;
+    if (typeof window !== 'undefined' && typeof sessionStorage !== 'undefined') {
+      try {
+        const tok = sessionStorage.getItem(`surakshit_ride_tok_${rideId}`);
+        if (tok) {
+          this.ownerTokens.set(rideId, tok);
+          return tok;
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+    return null;
+  }
+
+  private saveOwnerToken(rideId: string, token: string): void {
+    this.ownerTokens.set(rideId, token);
+    if (typeof window !== 'undefined' && typeof sessionStorage !== 'undefined') {
+      try {
+        sessionStorage.setItem(`surakshit_ride_tok_${rideId}`, token);
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }
+
   private async syncSessionWithBackend(session: RideSession): Promise<void> {
     const endpoint = apiUrl('/api/ride/session');
     if (!endpoint) return;
     try {
-      await fetch(endpoint, {
+      const token = this.getOwnerToken(session.ride_id);
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify(session)
       });
+      if (res.ok) {
+        const data = await res.json();
+        if (typeof data?.owner_token === 'string' && data.owner_token.length > 0) {
+          this.saveOwnerToken(session.ride_id, data.owner_token);
+        }
+      }
     } catch {
       // Backend offline or local static mode fallback
     }
@@ -408,10 +447,15 @@ class RideShieldServiceManager {
   private async updateBackendSession(session: RideSession): Promise<void> {
     const endpoint = apiUrl(`/api/ride/${encodeURIComponent(session.ride_id)}/monitoring`);
     if (!endpoint) return;
+    const token = this.getOwnerToken(session.ride_id);
+    if (!token) return;
     try {
       await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({
           monitoring_enabled: session.monitoring_enabled,
           status: session.status

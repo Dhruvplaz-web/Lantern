@@ -114,7 +114,7 @@ async def assess_photo(req: AssessRequest, request: Request) -> Dict[str, Any]:
     key = _api_key()
     if not key:
         raise HTTPException(status_code=503, detail="AI photo checks are not set up on this server.")
-    ip = request.client.host if request.client else "unknown"
+    ip = state_store.get_client_ip(request)
     if not state_store.rate_limit_hit("ai_assess_ip", ip, 3600.0, 10):
         raise HTTPException(status_code=429, detail="Too many AI checks from this connection. Try again later.")
     result = await _call_gemini(req, key)

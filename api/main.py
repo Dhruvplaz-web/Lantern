@@ -12,7 +12,7 @@ Implements Enterprise Spatial Endpoints:
   - PMC SCADA Streetlight Feeders & Grievance Bridge (/api/scada/feeders & /api/scada/grievance)
 """
 
-from fastapi import FastAPI, Query, HTTPException, Request, Depends
+from fastapi import FastAPI, Query, HTTPException, Request, Depends, Header
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -26,6 +26,7 @@ import math
 import re
 import httpx
 import os
+import secrets
 import time
 from api.accounts import current_user as _accounts_current_user
 import asyncio
@@ -313,7 +314,7 @@ async def create_report(req: CitizenReportCreate, request: Request):
     survives restarts and is shared across workers).
     """
     now = time.time()
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = state_store.get_client_ip(request)
     if not state_store.rate_limit_hit("reports_ip", client_ip, _REPORT_RATE_WINDOW_SEC, _REPORT_RATE_MAX_PER_IP):
         raise HTTPException(status_code=429, detail="Rate limit exceeded: too many reports from this IP. Try again later.")
 
@@ -694,19 +695,76 @@ class RideMonitoringRequest(BaseModel):
     monitoring_enabled: bool
     status: Literal["initiated", "provider_redirected", "monitoring_started", "completed", "cancelled"] = "monitoring_started"
 
+def _extract_ride_token(authorization: Optional[str], x_ride_token: Optional[str]) -> Optional[str]:
+    if authorization and authorization.lower().startswith("bearer "):
+        tok = authorization[7:].strip()
+        if tok:
+            return tok
+    if x_ride_token and x_ride_token.strip():
+        return x_ride_token.strip()
+    return None
+
+
 @app.post("/api/ride/session")
-async def create_or_update_ride_session(session: RideSessionModel):
+async def create_or_update_ride_session(
+    session: RideSessionModel,
+    request: Request,
+    authorization: Optional[str] = Header(default=None),
+    x_ride_token: Optional[str] = Header(default=None),
+):
+    client_ip = state_store.get_client_ip(request)
+    if not state_store.rate_limit_hit("ride_session_ip", client_ip, 3600.0, 30):
+        raise HTTPException(status_code=429, detail="Rate limit exceeded for ride sessions.")
     _prune_sessions(ACTIVE_RIDE_SESSIONS, _SESSION_TTL_SEC, "_received_at")
+    now = time.time()
+    existing = ACTIVE_RIDE_SESSIONS.get(session.ride_id)
+    token_presented = _extract_ride_token(authorization, x_ride_token)
+
+    if existing is not None:
+        expected_hash = existing.get("_secret_hash")
+        if not token_presented:
+            raise HTTPException(status_code=401, detail="Ride session owner token required to update session.")
+        presented_hash = hashlib.sha256(token_presented.encode()).hexdigest()
+        if not expected_hash or not hmac.compare_digest(expected_hash, presented_hash):
+            raise HTTPException(status_code=403, detail="Invalid ride session owner token.")
+        record = session.model_dump()
+        record["_received_at"] = now
+        record["_expires_at"] = existing.get("_expires_at") or (now + _SESSION_TTL_SEC)
+        record["_secret_hash"] = expected_hash
+        ACTIVE_RIDE_SESSIONS[session.ride_id] = record
+        return {"status": "ok", "ride_id": session.ride_id, "expires_at": record["_expires_at"]}
+
+    owner_token = secrets.token_urlsafe(24)
     record = session.model_dump()
-    record["_received_at"] = time.time()
+    record["_received_at"] = now
+    record["_expires_at"] = now + _SESSION_TTL_SEC
+    record["_secret_hash"] = hashlib.sha256(owner_token.encode()).hexdigest()
     ACTIVE_RIDE_SESSIONS[session.ride_id] = record
-    return {"status": "ok", "ride_id": session.ride_id}
+    return {
+        "status": "ok",
+        "ride_id": session.ride_id,
+        "owner_token": owner_token,
+        "expires_at": record["_expires_at"],
+    }
 
 @app.post("/api/ride/{ride_id}/monitoring")
-async def update_ride_monitoring(ride_id: str, req: RideMonitoringRequest):
+async def update_ride_monitoring(
+    ride_id: str,
+    req: RideMonitoringRequest,
+    authorization: Optional[str] = Header(default=None),
+    x_ride_token: Optional[str] = Header(default=None),
+):
+    _prune_sessions(ACTIVE_RIDE_SESSIONS, _SESSION_TTL_SEC, "_received_at")
     rec = ACTIVE_RIDE_SESSIONS.get(ride_id)
     if rec is None:
         raise HTTPException(status_code=404, detail="Unknown ride session")
+    token_presented = _extract_ride_token(authorization, x_ride_token)
+    if not token_presented:
+        raise HTTPException(status_code=401, detail="Ride session owner token required.")
+    expected_hash = rec.get("_secret_hash")
+    presented_hash = hashlib.sha256(token_presented.encode()).hexdigest()
+    if not expected_hash or not hmac.compare_digest(expected_hash, presented_hash):
+        raise HTTPException(status_code=403, detail="Invalid ride session owner token.")
     rec["monitoring_enabled"] = req.monitoring_enabled
     rec["status"] = req.status
     rec["_received_at"] = time.time()
@@ -727,7 +785,7 @@ class TripFeedbackCreate(BaseModel):
 @app.post("/api/feedback")
 async def create_trip_feedback(req: TripFeedbackCreate, request: Request):
     """Stores anonymous end-of-trip feedback (no user id, IP or location). Rate-limited per IP."""
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = state_store.get_client_ip(request)
     if not state_store.rate_limit_hit("feedback_ip", client_ip, 3600.0, 20):
         raise HTTPException(status_code=429, detail="Too much feedback from this connection. Please try again later.")
     comment = html.escape(req.comment.strip()) if req.comment and req.comment.strip() else None

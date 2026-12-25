@@ -171,7 +171,7 @@ async def push_key() -> Dict[str, Any]:
 
 @router.post("/start")
 async def start_share(req: StartRequest, request: Request) -> Dict[str, Any]:
-    ip = request.client.host if request.client else "unknown"
+    ip = state_store.get_client_ip(request)
     if not state_store.rate_limit_hit("live_share_start", ip, 3600.0, 10):
         raise HTTPException(status_code=429, detail="Too many shares started from this connection. Try again later.")
     now = time.time()
@@ -243,7 +243,7 @@ async def arrived_share(share_id: str, authorization: Optional[str] = Header(def
 @router.post("/{share_id}/subscribe")
 async def subscribe(share_id: str, req: SubscribeRequest, request: Request, x_view_key: Optional[str] = Header(default=None)) -> Dict[str, Any]:
     """A guardian's phone asks to be alerted (late / SOS / arrived) for this share."""
-    ip = request.client.host if request.client else "unknown"
+    ip = state_store.get_client_ip(request)
     if not state_store.rate_limit_hit("live_share_subscribe", ip, 3600.0, 20):
         raise HTTPException(status_code=429, detail="Too many requests. Try again later.")
     if not push.config():
@@ -346,7 +346,7 @@ async def stop_share(share_id: str, authorization: Optional[str] = Header(defaul
 
 @router.get("/{share_id}")
 async def view_share(share_id: str, request: Request, x_view_key: Optional[str] = Header(default=None)) -> Dict[str, Any]:
-    ip = request.client.host if request.client else "unknown"
+    ip = state_store.get_client_ip(request)
     if not state_store.rate_limit_hit("live_share_view", ip, 60.0, 60):
         raise HTTPException(status_code=429, detail="Too many requests. Slow down.")
     now = time.time()

@@ -78,11 +78,21 @@ class TestBatch5ABackendStability(unittest.TestCase):
     def test_ride_session_accepts_frontend_shape_without_fake_score(self):
         r = self.client.post("/api/ride/session", json=VALID_RIDE)
         self.assertEqual(r.status_code, 200, r.text)
+        owner_token = r.json().get("owner_token")
+        self.assertTrue(owner_token)
         from api.main import ACTIVE_RIDE_SESSIONS
         self.assertIsNone(ACTIVE_RIDE_SESSIONS["rs_test_123"]["safety_score"])
-        r2 = self.client.post("/api/ride/rs_test_123/monitoring", json={"monitoring_enabled": True, "status": "monitoring_started"})
+        r2 = self.client.post(
+            "/api/ride/rs_test_123/monitoring",
+            json={"monitoring_enabled": True, "status": "monitoring_started"},
+            headers={"Authorization": f"Bearer {owner_token}"},
+        )
         self.assertEqual(r2.status_code, 200)
-        r3 = self.client.post("/api/ride/unknown_ride/monitoring", json={"monitoring_enabled": True})
+        r3 = self.client.post(
+            "/api/ride/unknown_ride/monitoring",
+            json={"monitoring_enabled": True},
+            headers={"Authorization": f"Bearer {owner_token}"},
+        )
         self.assertEqual(r3.status_code, 404)
 
     def test_hazard_risk_refuses_instead_of_inventing_score(self):

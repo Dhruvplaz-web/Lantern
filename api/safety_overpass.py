@@ -154,7 +154,7 @@ async def get_osm_safety_context(req: OsmContextRequest, request: Request):
         _cache.move_to_end(cache_key)
         return cached[1]
 
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = state_store.get_client_ip(request)
     if not state_store.rate_limit_hit("osm_context_ip", client_ip, RATE_WINDOW_SEC, RATE_MAX_PER_IP):
         raise HTTPException(status_code=429, detail="Too many OSM context requests from this IP. Try again shortly.")
 

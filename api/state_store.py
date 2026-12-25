@@ -11,10 +11,11 @@ random secret (app_meta.state_ip_salt, or STATE_IP_SALT env).
 import datetime
 import hashlib
 import hmac
+import ipaddress
 import os
 import sqlite3
 import time
-from typing import Optional
+from typing import Any, Optional
 
 from api import database as _database
 from api.database import get_or_create_meta_secret, init_database
@@ -57,6 +58,48 @@ def _connect() -> sqlite3.Connection:
 
 def _today() -> str:
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+
+
+def _is_trusted_proxy(peer_ip: str) -> bool:
+    raw = os.getenv("TRUSTED_PROXY_IPS", "").strip()
+    if not raw or not peer_ip:
+        return False
+    try:
+        peer_addr = ipaddress.ip_address(peer_ip.strip())
+    except ValueError:
+        return False
+    for entry in raw.split(","):
+        token = entry.strip()
+        if not token:
+            continue
+        try:
+            if "/" in token:
+                if peer_addr in ipaddress.ip_network(token, strict=False):
+                    return True
+            elif peer_addr == ipaddress.ip_address(token):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def get_client_ip(request: Any) -> str:
+    """
+    Returns client IP for rate limiting/quorum hashing. Only trusts X-Forwarded-For
+    when the direct peer is listed in TRUSTED_PROXY_IPS (IP or CIDR).
+    """
+    peer_ip = request.client.host if getattr(request, "client", None) and request.client.host else "unknown"
+    if not _is_trusted_proxy(peer_ip):
+        return peer_ip
+    headers = getattr(request, "headers", None) or {}
+    xff = headers.get("x-forwarded-for") or headers.get("X-Forwarded-For") or ""
+    if not xff:
+        return peer_ip
+    parts = [p.strip() for p in xff.split(",") if p.strip()]
+    for candidate in reversed(parts):
+        if not _is_trusted_proxy(candidate):
+            return candidate
+    return parts[0] if parts else peer_ip
 
 
 def client_key(ip: str) -> str:
