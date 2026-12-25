@@ -459,7 +459,9 @@ export const RouteComparisonCard: React.FC<Props> = ({
                         ? '🛰️ Satellite Macro Layer (~500m)'
                         : route.engineSource === 'lantern_city_graph'
                           ? '🌙 Lantern night map (OpenStreetMap)'
-                          : '🌐 OSRM Road Graph'}
+                          : route.engineSource === 'valhalla'
+                            ? '🚶 Valhalla Walk (use_lit preference; lighting unverified)'
+                            : '🌐 OSRM Road Graph'}
                 </span>
               )}
 

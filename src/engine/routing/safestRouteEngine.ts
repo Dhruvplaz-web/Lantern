@@ -117,7 +117,7 @@ export function calculateSafestRoute(
   activeEvents: DynamicEvent[] = [],
   providedDurationMinutes?: number,
   providedManeuvers?: RouteManeuver[],
-  engineSource: 'mappls' | 'osrm' | 'nasa_blended' | 'offline_fallback' = 'osrm',
+  engineSource: 'mappls' | 'osrm' | 'valhalla' | 'nasa_blended' | 'offline_fallback' = 'osrm',
   isOfflineSynthetic: boolean = false
 ): RouteOption {
   const minHavenDist = getMinDistanceToHavens(coords);

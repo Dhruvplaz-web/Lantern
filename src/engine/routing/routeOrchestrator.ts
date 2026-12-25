@@ -3,6 +3,7 @@ import { planOnCityGraph } from '../cityGraph/cityGraphService';
 import { hourOfWeekIST } from '../cityGraph/scoring';
 import { isWithinIndia } from '../../services/geocodingService';
 import { fetchMapplsRoutes } from '../../services/mapplsRoutingService';
+import { fetchValhallaRoutes } from '../../services/valhallaRoutingService';
 import { calculateSafestRoute } from './safestRouteEngine';
 import { calculateSwiftSafeRoute } from './swiftSafeRouteEngine';
 import { calculateFastestRoute } from './fastestRouteEngine';
@@ -162,13 +163,16 @@ export async function getOrchestratedRoutes(
   try {
     // Phase 1: Build ONE candidate pool (direct router alternatives + up to 5 real corridor places)
     const waypoints = findCorridorWaypoints(origin, dest, 5);
-    const mapplsDirect = (await fetchMapplsRoutes([origin, dest], mapplsProfile, true))
-      .filter(r => r.coordinates && r.coordinates.length > 1);
+    const [mapplsDirectRaw, valhallaDirect] = await Promise.all([
+      fetchMapplsRoutes([origin, dest], mapplsProfile, true),
+      profile === 'pedestrian' ? fetchValhallaRoutes(origin, dest, profile) : Promise.resolve([] as OsrmRouteResult[]),
+    ]);
+    const mapplsDirect = mapplsDirectRaw.filter(r => r.coordinates && r.coordinates.length > 1);
 
-    let directCandidates: OsrmRouteResult[] = mapplsDirect;
+    let directCandidates: OsrmRouteResult[] = [...mapplsDirect, ...valhallaDirect];
     let waypointCandidates: OsrmRouteResult[] = [];
 
-    if (directCandidates.length > 0) {
+    if (mapplsDirect.length > 0) {
       if (waypoints.length > 0) {
         const wpResults = await Promise.all(
           waypoints.map(wp => fetchMapplsRoutes([origin, wp, dest], mapplsProfile, false))
@@ -178,7 +182,7 @@ export async function getOrchestratedRoutes(
     } else {
       const osrmDirect = (await fetchOsrmRoutes([origin, dest], preferredMode, true))
         .filter(r => r.coordinates && r.coordinates.length > 1);
-      directCandidates = osrmDirect;
+      directCandidates = [...osrmDirect, ...valhallaDirect];
       if (osrmDirect.length > 0 && waypoints.length > 0) {
         const wpResults = await Promise.all(
           waypoints.map(wp => fetchOsrmRoutes([origin, wp, dest], preferredMode, false))
@@ -269,6 +273,8 @@ export async function getOrchestratedRoutes(
     const fastPick = selection.fastest;
     const safePick = selection.safest ?? selection.fastest;
     const balancedPick = selection.balanced;
+    const resolveEngineSource = (src?: OsrmRouteResult['source']): 'mappls' | 'osrm' | 'valhalla' =>
+      src === 'mappls' ? 'mappls' : src === 'valhalla' ? 'valhalla' : 'osrm';
 
     const fastest = applyOsmScore(
       calculateFastestRoute(
@@ -278,7 +284,7 @@ export async function getOrchestratedRoutes(
         activeEvents,
         fastPick.durationMinutes,
         fastPick.maneuvers,
-        fastPick.source === 'mappls' ? 'mappls' : 'osrm',
+        resolveEngineSource(fastPick.source),
         false
       ),
       fastPick,
@@ -293,7 +299,7 @@ export async function getOrchestratedRoutes(
         activeEvents,
         safePick.durationMinutes,
         safePick.maneuvers,
-        safePick.source === 'mappls' ? 'mappls' : 'osrm',
+        resolveEngineSource(safePick.source),
         false
       ),
       safePick,
@@ -314,7 +320,7 @@ export async function getOrchestratedRoutes(
         activeEvents,
         balancedPick.durationMinutes,
         balancedPick.maneuvers,
-        balancedPick.source === 'mappls' ? 'mappls' : 'osrm',
+        resolveEngineSource(balancedPick.source),
         false,
         clampedBeta
       ),

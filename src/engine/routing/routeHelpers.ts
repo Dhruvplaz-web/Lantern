@@ -863,7 +863,7 @@ export interface OsrmRouteResult {
   distanceMeters: number;
   durationMinutes: number;
   maneuvers?: RouteManeuver[];
-  source?: 'osrm' | 'mappls';
+  source?: 'osrm' | 'mappls' | 'valhalla';
 }
 
 /**
