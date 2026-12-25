@@ -147,10 +147,9 @@ class TestMapplsStep6UIHonesty(unittest.TestCase):
                 ),
             )
 
-            # Test Case B with explicit two_wheeler profile because the Mappls Delhi CP->IGI fixture uses
-            # ~26 min driving speeds, while Item 1 compares Mappls + OSRM foot in parallel for pedestrian.
             page.goto(f"{BASE_URL}/?origin=28.6315,77.2167&dest=28.5562,77.1000&profile=two_wheeler", wait_until="domcontentloaded")
-            page.wait_for_selector(".gmaps-route-card", timeout=15000)
+            balanced_card = page.locator("[data-testid='route-card-route_balanced']")
+            balanced_card.wait_for(timeout=15000)
             page.wait_for_timeout(1200)
 
             body_text = page.locator("body").inner_text()
@@ -161,6 +160,9 @@ class TestMapplsStep6UIHonesty(unittest.TestCase):
                 body_text,
                 "Neutral OSRM fallback note must appear when Mappls is unavailable",
             )
+            osrm_card_text = balanced_card.inner_text()
+            self.assertIn("OSRM Road Graph", osrm_card_text, f"Fallback card must identify OSRM; got: {osrm_card_text}")
+            self.assertEqual(balanced_card.get_attribute("data-engine-source"), "osrm")
             browser.close()
 
     def test_case_b_mappls_up_shows_mappls_pill_only_on_mappls_sourced_routes(self):
@@ -205,18 +207,49 @@ class TestMapplsStep6UIHonesty(unittest.TestCase):
                 ),
             )
 
+            # Stub lit OSM context along fixture corridors so route_safe and route_fastest cards render distinctly
+            fixture_ways = [
+                {
+                    "lit": "yes",
+                    "highway": "primary",
+                    "coords": [[c[1], c[0]] for c in MAPPLS_ROUTE_FIXTURE["routes"][0]["geometry"]["coordinates"]],
+                }
+                if isinstance(MAPPLS_ROUTE_FIXTURE["routes"][0].get("geometry"), dict)
+                else {
+                    "lit": "yes",
+                    "highway": "primary",
+                    "coords": MAPPLS_ROUTE_FIXTURE["routes"][0]["coordinates"],
+                }
+            ]
+            page.route(
+                "**/api/safety/osm-context**",
+                lambda route: route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps({
+                        "available": True,
+                        "source": "OpenStreetMap Overpass",
+                        "ways": fixture_ways,
+                        "places": [],
+                    }),
+                ),
+            )
+
             # Test Case B with explicit two_wheeler profile because the Mappls Delhi CP->IGI fixture uses
             # ~26 min driving speeds, while Item 1 compares Mappls + OSRM foot in parallel for pedestrian.
             page.goto(f"{BASE_URL}/?origin=28.6315,77.2167&dest=28.5562,77.1000&profile=two_wheeler", wait_until="domcontentloaded")
-            page.wait_for_selector("[data-testid^='route-card-']", timeout=15000)
+            safe_card = page.locator("[data-testid='route-card-route_safe']")
+            safe_card.wait_for(timeout=15000)
             page.wait_for_timeout(1200)
 
-            primary_card_text = page.locator("[data-testid^='route-card-']").first.inner_text()
+            safe_card_text = safe_card.inner_text()
             # P4 hid the fake Transit route card; verify it does not render
             self.assertEqual(page.locator("[data-testid='route-card-route_transit']").count(), 0)
 
-            self.assertIn("Mappls", primary_card_text, f"Route card must show Mappls pill when sourced from Mappls; got: {primary_card_text}")
-            self.assertIn("Powered by Mappls", primary_card_text, "Mappls-sourced route must display attribution")
+            self.assertEqual(safe_card.get_attribute("data-engine-source"), "mappls")
+            self.assertIn("Mappls", safe_card_text, f"Safe card must show Mappls pill when sourced from Mappls; got: {safe_card_text}")
+            self.assertIn("Powered by Mappls", safe_card_text, "Mappls-sourced route must display attribution")
+            self.assertNotIn("OSRM Road Graph", safe_card_text)
 
             # Every card that mentions Mappls must carry the attribution; no card may claim both engines.
             for card in page.locator("[data-testid^='route-card-']").all():
@@ -224,6 +257,49 @@ class TestMapplsStep6UIHonesty(unittest.TestCase):
                 if "Mappls" in text:
                     self.assertIn("Powered by Mappls", text)
                     self.assertNotIn("OSRM Road Graph", text)
+            browser.close()
+
+    def test_case_c_mixed_pedestrian_pool_shows_osrm_only_card_without_mappls(self):
+        """Mixed pedestrian pool: OSRM card must show OSRM Road Graph and never claim Mappls."""
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            context = browser.new_context(viewport={"width": 1440, "height": 900})
+            page = context.new_page()
+            self._stub_common_background(page)
+            page.route(
+                "**/api/mappls/status**",
+                lambda route: route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps({"available": True, "reason": "ok", "quota_used_estimate": 2, "checked_at": time.time()}),
+                ),
+            )
+            page.route(
+                "**/api/mappls/nearby**",
+                lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"source": "mappls", "count": 0, "havens": []})),
+            )
+            page.route(
+                "**/api/mappls/route**",
+                lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(MAPPLS_ROUTE_FIXTURE)),
+            )
+            page.route(
+                "**/api/safety/osm-context**",
+                lambda route: route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps({"available": True, "source": "OpenStreetMap Overpass", "ways": [], "places": []}),
+                ),
+            )
+
+            page.goto(f"{BASE_URL}/?origin=28.6315,77.2167&dest=28.5562,77.1000&profile=pedestrian", wait_until="domcontentloaded")
+            osrm_card = page.locator("[data-testid='route-card-route_balanced']")
+            osrm_card.wait_for(timeout=15000)
+            page.wait_for_timeout(1000)
+
+            osrm_text = osrm_card.inner_text()
+            self.assertEqual(osrm_card.get_attribute("data-engine-source"), "osrm")
+            self.assertIn("OSRM Road Graph", osrm_text)
+            self.assertNotIn("Mappls", osrm_text)
             browser.close()
 
 

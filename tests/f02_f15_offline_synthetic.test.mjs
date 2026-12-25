@@ -33,6 +33,9 @@ test('F-02/F-15 (updated for P4): offline/failed routing rejects instead of draw
     assert.equal(synthetic.isOfflineSynthetic, true);
     assert.equal(synthetic.engineSource, 'offline_fallback');
     assert.ok(!/road-aligned/i.test(synthetic.tagline));
+    assert.equal(synthetic.isIdenticalToOtherRoutes, undefined);
+    assert.equal(synthetic.divergentDistanceMeters, undefined);
+    assert.equal(synthetic.divergenceSummary, undefined);
   } finally {
     globalThis.fetch = origFetch;
     await vite.close();

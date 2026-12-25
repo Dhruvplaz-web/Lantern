@@ -86,6 +86,9 @@ describe('SurakshitPath Behavioral Test Suite (Real Modules + Recorded Fixtures)
     expect(synthetic.isOfflineSynthetic).toBe(true);
     expect(synthetic.engineSource).toBe('offline_fallback');
     expect(synthetic.tagline.toLowerCase()).not.toContain('road-aligned');
+    expect(synthetic.isIdenticalToOtherRoutes).toBeUndefined();
+    expect(synthetic.divergentDistanceMeters).toBeUndefined();
+    expect(synthetic.divergenceSummary).toBeUndefined();
   });
 
   it('F-07: identical geometry yields identical scores across all 3 solvers & motorized modes share driving profile', async () => {
