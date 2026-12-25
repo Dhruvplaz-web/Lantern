@@ -11,8 +11,8 @@ Baseline on `fix/master`:
 | --- | --- | --- | --- |
 | P1 | Route comparison (15 m resample, <= 20 m, both directions >= 95%) | DONE | `resamplePolylineMeters`, `isSameCorridor`, `areRouteCoordinatesDistinct`, `analyzeRouteDivergence` updated in `src/engine/routing/routeHelpers.ts`; tests in `tests/p1_route_comparison.test.ts` (30 files / 165 Vitest pass, 9/9 `.mjs`, `tsc` & `build` pass). |
 | P2 | Unified candidate pool, beta weighting, honest same-road reason | DONE | Single candidate pool (`findCorridorWaypoints` up to 5 real places + router alternatives) in `routeOrchestrator.ts`; `selectRoutesFromPool` (`1.3x` fastest cap, `w=beta/1.5`); `roadRoutingService.ts` passes `beta`; `RouteComparisonCard` collapses same-road cards with true reason; `tests/p2_candidate_pool.test.ts` (31 files / 170 Vitest pass, 9/9 `.mjs`, `tsc` & `build` pass). |
-| P3 | Odd loops and turns (> 50 m repeated within 10 m, faint unselected underneath) | IN PROGRESS | — |
-| P4 | Wrong start on GPS fail, error+Retry instead of straight line, suggest two-wheeler, hide Transit | PENDING | — |
+| P3 | Odd loops and turns (> 50 m repeated within 10 m, faint unselected underneath) | DONE | `validateWaypointRoute` resamples every 5 m and rejects > 50 m travelled twice within 10 m; `MapCockpit` draws unselected alternatives faint (`opacity: 0.35`, `.bringToBack()`) behind active route (`.bringToFront()`) and logs active route in DEV; `tests/p3_loops_and_rendering.test.ts` (32 files / 173 Vitest pass, 9/9 `.mjs`, `tsc` & `build` pass). |
+| P4 | Wrong start on GPS fail, error+Retry instead of straight line, suggest two-wheeler, hide Transit | IN PROGRESS | — |
 | P5 | Never use road names in lighting score | PENDING | — |
 | P6 | Backend Overpass endpoint, 25 m sampling, 15 m way match, 45/25/20/10 weights, <50% no score, `docs/SAFETY_SCORE.md` | PENDING | — |
 | P7 | Optional `VALHALLA_URL` pedestrian provider in P2 pool | PENDING | — |

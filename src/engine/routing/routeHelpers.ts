@@ -655,17 +655,31 @@ export function validateWaypointRoute(
     }
   }
 
-  // (c) No repeated stretch: same ~30 m cell entered more than twice
-  const cellVisits = new Map<string, number>();
-  let prevCell: string | null = null;
-  for (const pt of candidate.coordinates) {
-    const cell = `${Math.round(pt[0] * 3700)},${Math.round(pt[1] * 3500)}`;
-    if (cell !== prevCell) {
-      const nextCount = (cellVisits.get(cell) ?? 0) + 1;
-      if (nextCount > 2) return false;
-      cellVisits.set(cell, nextCount);
-      prevCell = cell;
+  // (c) After resampling every 5 m, reject if > 50 m of corridor is travelled twice (within 10 m, either direction)
+  const STEP_M = 5;
+  const resampled = resamplePolylineMeters(candidate.coordinates, STEP_M);
+  const MIN_ARC_GAP_SAMPLES = 4; // skip 20 m along the path around corners/tips
+  let matchedSamples = 0;
+
+  for (let i = 0; i < resampled.length; i++) {
+    const pt = resampled[i];
+    let matched = false;
+    for (let j = 0; j < resampled.length - 1; j++) {
+      if (Math.abs(j - i) < MIN_ARC_GAP_SAMPLES && Math.abs(j + 1 - i) < MIN_ARC_GAP_SAMPLES) {
+        continue;
+      }
+      if (distanceToPolylineMeters(pt, [resampled[j], resampled[j + 1]]) <= 10) {
+        matched = true;
+        break;
+      }
     }
+    if (matched) matchedSamples++;
+  }
+
+  // Both passes along a repeated stretch match each other, so matchedSamples * STEP_M / 2 is the doubled length.
+  const repeatedCorridorMeters = (matchedSamples * STEP_M) / 2;
+  if (repeatedCorridorMeters > 50) {
+    return false;
   }
 
   return true;

@@ -480,24 +480,15 @@ export const MapCockpit: React.FC<Props> = ({
     routesGroup.clearLayers();
     markersGroup.clearLayers();
 
-    // 1. Draw Inactive Alternative Routes with clear recommendations
+    // 1. Draw Inactive Alternative Routes faint and underneath the active route
     alternativeRoutes.forEach((alt) => {
+      if (!alt.coordinates || alt.coordinates.length < 2) return;
       const isUnrec = alt.isRecommendedNightRoute === false;
-      const altCasing = L.polyline(alt.coordinates, {
-        color: '#ffffff',
-        weight: 6,
-        opacity: 0.8,
-        lineCap: 'round',
-        lineJoin: 'round',
-        interactive: false
-      });
-      routesGroup.addLayer(altCasing);
-
       const altPolyline = L.polyline(alt.coordinates, {
-        color: isUnrec ? '#ef4444' : '#64748b',
-        weight: 4,
-        dashArray: isUnrec ? '6, 8' : '5, 8',
-        opacity: 0.85,
+        color: isUnrec ? '#f87171' : '#94a3b8',
+        weight: 3.5,
+        dashArray: '5, 7',
+        opacity: 0.35,
         lineCap: 'round',
         lineJoin: 'round'
       });
@@ -512,10 +503,20 @@ export const MapCockpit: React.FC<Props> = ({
         </div>
       `, { direction: 'top', offset: [0, -6], sticky: true, interactive: false, className: 'safe-route-tooltip' });
       routesGroup.addLayer(altPolyline);
+      altPolyline.bringToBack();
     });
 
-    // 2. Active Route: High-Precision Smooth Curved Polyline
+    // 2. Active Route: drawn on top of unselected alternatives without modifying router geometry
     if (activeRoute.coordinates.length > 1) {
+      if ((import.meta as any).env?.DEV) {
+        console.debug('[Lantern Map] Drawing route:', {
+          id: activeRoute.id,
+          engineSource: activeRoute.engineSource,
+          points: activeRoute.coordinates.length,
+          distanceMeters: activeRoute.distanceMeters,
+          durationMinutes: activeRoute.durationMinutes
+        });
+      }
       const isUnrecommended = activeRoute.isRecommendedNightRoute === false;
       const isHighSafety = activeRoute.safetyScore >= 70;
       
@@ -551,7 +552,7 @@ export const MapCockpit: React.FC<Props> = ({
       });
       routesGroup.addLayer(casingPolyline);
 
-      // High-precision core polyline tracing all road curves
+      // Core polyline tracing the router's exact coordinates
       const corePolyline = L.polyline(activeRoute.coordinates, {
         color: mainColor,
         weight: 6,
@@ -569,6 +570,9 @@ export const MapCockpit: React.FC<Props> = ({
         </div>
       `, { direction: 'top', offset: [0, -8], sticky: true, interactive: false, className: 'safe-route-tooltip' });
       routesGroup.addLayer(corePolyline);
+      glowPolyline.bringToFront();
+      casingPolyline.bringToFront();
+      corePolyline.bringToFront();
 
       // 3. Route Divergence / Road Bifurcation Marker
       if (activeRoute.divergencePoint && !activeRoute.isIdenticalToOtherRoutes) {
