@@ -113,8 +113,24 @@ export const LocationShareModal: React.FC<Props> = ({ isOpen, onClose, onSharing
 
         {!session.isActive ? (
           <>
+            <div
+              data-testid="web-tracking-limitations-notice"
+              role="note"
+              style={{
+                fontSize: '12px',
+                lineHeight: 1.5,
+                color: '#fde68a',
+                backgroundColor: 'rgba(245, 158, 11, 0.12)',
+                border: '1px solid rgba(245, 158, 11, 0.38)',
+                borderRadius: '10px',
+                padding: '10px 12px',
+                marginBottom: '10px',
+              }}
+            >
+              <strong>Web browser limits (read before starting):</strong> Live tracking stops when your phone locks, your screen is off, or you switch apps/tabs. This website does NOT monitor you when closed or when your phone screen is off, and alerts nobody automatically. WhatsApp and SMS alerts are NOT sent automatically — you must tap <strong>Send</strong> yourself inside WhatsApp or SMS.
+            </div>
             <div style={{ fontSize: '12px', lineHeight: 1.5, color: 'var(--text-secondary)', backgroundColor: 'var(--surface-elevated)', borderRadius: '12px', padding: '12px', marginBottom: '14px' }}>
-              Anyone with the link can see your position until you stop or the time runs out. Your phone sends a position about every 10 seconds while Lantern is open; this website does NOT monitor you when closed or when your phone screen is off, and alerts nobody automatically. The server keeps only your latest position and a short trail, and deletes them when sharing ends.
+              Anyone with the link can see your position until you stop or the time runs out. Your phone sends a position about every 10 seconds only while Lantern stays open on screen. The server keeps only your latest position and a short trail, and deletes them when sharing ends.
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--safe-emerald)', fontWeight: 700, fontSize: '11px', marginTop: '8px' }}>
                 <ShieldCheck size={14} /> Secret link · stop any time · ends automatically
               </div>
@@ -193,12 +209,12 @@ export const LocationShareModal: React.FC<Props> = ({ isOpen, onClose, onSharing
             <div style={{ display: 'grid', gridTemplateColumns: phone ? '1fr 1fr 1fr' : '1fr', gap: '8px', marginBottom: '12px' }}>
               {phone && (
                 <a href={whatsappHref} target="_blank" rel="noopener noreferrer" className="btn-civic" style={{ padding: '10px', justifyContent: 'center', textDecoration: 'none' }}>
-                  <MessageCircle size={14} /> WhatsApp
+                  <MessageCircle size={14} /> WhatsApp (tap Send)
                 </a>
               )}
               {phone && (
                 <a href={smsHref} className="btn-civic" style={{ padding: '10px', justifyContent: 'center', textDecoration: 'none' }}>
-                  <Send size={14} /> SMS
+                  <Send size={14} /> SMS (tap Send)
                 </a>
               )}
               <button type="button" onClick={copyLink} className="btn-civic" style={{ padding: '10px', justifyContent: 'center' }}>
@@ -209,7 +225,7 @@ export const LocationShareModal: React.FC<Props> = ({ isOpen, onClose, onSharing
               {session.lastSentAt
                 ? `Last position sent ${Math.max(0, Math.round((Date.now() - session.lastSentAt) / 1000))} seconds ago${session.sendStatus === 'retrying' ? ' · connection problem, retrying' : ''}.`
                 : 'Sending your first position…'}
-              {' '}Keep Lantern open for regular updates.
+              {' '}Tracking stops if your phone locks or you switch apps; press Send in WhatsApp/SMS yourself.
             </div>
             <button type="button" onClick={() => { void locationShareService.confirmArrived(); }} className="btn-civic" style={{ width: '100%', padding: '12px', justifyContent: 'center', fontWeight: 800, marginBottom: '8px', backgroundColor: 'rgba(16,185,129,0.2)', color: '#6ee7b7' }}>
               <CheckCircle size={15} /> {t.arrivedSafely}

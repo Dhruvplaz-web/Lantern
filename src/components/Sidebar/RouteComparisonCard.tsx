@@ -866,7 +866,23 @@ export const RouteComparisonCard: React.FC<Props> = ({
 
             {/* Active Route Action Footer (Google Maps Style) */}
             {isActive && (
-              <div className="gmaps-route-footer">
+              <>
+                <div
+                  data-testid="pre-nav-web-limit-note"
+                  style={{
+                    marginTop: '8px',
+                    fontSize: '10px',
+                    lineHeight: 1.35,
+                    color: 'var(--text-muted)',
+                  }}
+                >
+                  {pick(
+                    'Web tracking stops if you lock your phone or switch apps; WhatsApp alerts need a manual Send.',
+                    'फोन लॉक करने या ऐप बदलने पर वेब ट्रैकिंग रुक जाती है; WhatsApp अलर्ट के लिए खुद Send दबाना होगा।',
+                    'फोन लॉक केल्यास किंवा अ‍ॅप बदलल्यास वेब ट्रॅकिंग थांबते; WhatsApp अलर्टसाठी स्वतः Send दाबावे लागते.'
+                  )}
+                </div>
+                <div className="gmaps-route-footer">
                 <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
                   {currentLanguage === 'mr' ? 'निवडलेला मार्ग' : currentLanguage === 'hi' ? 'चयनित मार्ग' : 'Selected Corridor'}
                 </div>
@@ -905,6 +921,7 @@ export const RouteComparisonCard: React.FC<Props> = ({
                   </button>
                 </div>
               </div>
+              </>
             )}
           </div>
         );

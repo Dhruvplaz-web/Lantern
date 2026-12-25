@@ -28,10 +28,13 @@ export const RouteShareModal: React.FC<Props> = ({
   const originUrl = typeof window !== 'undefined' ? window.location.origin : '';
   const effectiveTripId = tripId || 'tr_89f2a41d';
   const liveTrackingUrl = `${originUrl}/?mode=track&trip=${effectiveTripId}`;
-  const shareText = `🛡️ Lantern Live Night Route:
+  const safetySummary = activeRoute.isOfflineSynthetic || activeRoute.hasSafetyScore === false
+    ? 'Safety unknown'
+    : `Safety Score: ${activeRoute.safetyScore}/100 | Illumination: ${Math.round(activeRoute.factors.lighting * 100)}%`;
+  const shareText = `🛡️ Lantern Night Route:
 Traveling from ${origin.name} to ${destination.name} via ${activeRoute.name}.
-Safety Score: ${activeRoute.safetyScore}/100 | Illumination: ${Math.round(activeRoute.factors.lighting * 100)}%
-Live Tracking Link: ${liveTrackingUrl}`;
+${safetySummary}
+Route Link: ${liveTrackingUrl}`;
 
   const handleCopyLink = () => {
     if (navigator.clipboard) {
@@ -132,10 +135,13 @@ Live Tracking Link: ${liveTrackingUrl}`;
             fontSize: '10px',
             color: 'var(--text-muted)'
           }}>
-            <span>Illumination: {Math.round(activeRoute.factors.lighting * 100)}%</span>
-            <span>Havens En Route: {activeRoute.segments.length > 3 ? '4' : '2'} Verified</span>
-            <span>Live Watchdog: Active</span>
+            <span>{activeRoute.hasSafetyScore === false ? 'Lit data: Unknown' : `Illumination: ${Math.round(activeRoute.factors.lighting * 100)}%`}</span>
+            <span>Distance: {(activeRoute.distanceMeters / 1000).toFixed(1)} km</span>
           </div>
+        </div>
+
+        <div style={{ fontSize: '11px', lineHeight: 1.4, color: '#fde68a', backgroundColor: 'rgba(245, 158, 11, 0.10)', border: '1px solid rgba(245, 158, 11, 0.35)', borderRadius: '8px', padding: '8px 10px', marginBottom: '12px' }}>
+          Opening WhatsApp does not send anything automatically — you must <strong>tap Send</strong> inside WhatsApp. Web tracking stops when your phone locks or you switch apps.
         </div>
 
         {/* Share Action Buttons */}
@@ -156,7 +162,7 @@ Live Tracking Link: ${liveTrackingUrl}`;
               borderRadius: '8px'
             }}
           >
-            <MessageSquare size={16} /> Share via WhatsApp
+            <MessageSquare size={16} /> Share via WhatsApp (tap Send)
           </button>
 
           <button
