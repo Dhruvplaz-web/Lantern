@@ -127,7 +127,9 @@ describe('Batch 5C: route card renders data-derived copy', () => {
 
   it('flags the fastest route only when its own estimate is materially lower', () => {
     expect(render('route_fastest')).not.toContain('fastest-score-gap-pill');
-    const worse = { ...fastest, safetyScore: safe.safetyScore - 15 };
+    // Distinct road corridor (~200 m north) so it renders as its own Fastest card alongside Safe
+    const altCoords = coords.map(p => [p[0] + 0.002, p[1]] as [number, number]);
+    const worse = { ...fastest, coordinates: altCoords, safetyScore: safe.safetyScore - 15 };
     const html = render('route_fastest', { fastest: worse });
     expect(html).toContain('fastest-score-gap-pill');
     expect(html).toContain('15 pts below');

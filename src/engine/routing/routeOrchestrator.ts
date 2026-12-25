@@ -3,17 +3,25 @@ import { calculatePuneRoutes } from '../graphRouter';
 import { planOnCityGraph } from '../cityGraph/cityGraphService';
 import { hourOfWeekIST } from '../cityGraph/scoring';
 import { isWithinIndia } from '../../services/geocodingService';
-import { solveSafestRoute, calculateSafestRoute } from './safestRouteEngine';
-import { solveSwiftSafeRoute, calculateSwiftSafeRoute } from './swiftSafeRouteEngine';
-import { solveFastestRoute, calculateFastestRoute } from './fastestRouteEngine';
+import { fetchMapplsRoutes } from '../../services/mapplsRoutingService';
+import { calculateSafestRoute } from './safestRouteEngine';
+import { calculateSwiftSafeRoute } from './swiftSafeRouteEngine';
+import { calculateFastestRoute } from './fastestRouteEngine';
 import { calculateTransitRoute } from './transitRouteEngine';
 import {
   fetchOsrmRoutes,
+  clearOsrmRouteCache,
   analyzeRouteDivergence,
   isSameCorridor,
   countDistinctCorridors,
   parseOsrmSteps,
-  resolveOsrmMode
+  resolveOsrmMode,
+  findCorridorWaypoints,
+  validateWaypointRoute,
+  evaluateCorridorFactors,
+  selectRoutesFromPool,
+  getDistanceMeters,
+  OsrmRouteResult
 } from './routeHelpers';
 
 export type { RouteCollection };
@@ -81,6 +89,7 @@ export function buildOrchestratorCacheKey(
 
 export function clearOrchestratorCache(): void {
   ORCHESTRATOR_CACHE.clear();
+  clearOsrmRouteCache();
 }
 
 function cacheRouteCollection(key: string, collection: RouteCollection): void {
@@ -113,7 +122,8 @@ export async function getOrchestratedRoutes(
   profile: TravelProfile = 'pedestrian',
   activeEvents: DynamicEvent[] = [],
   departure: Date = new Date(),
-  language: 'en' | 'hi' | 'mr' = 'en'
+  language: 'en' | 'hi' | 'mr' = 'en',
+  beta: number = 0.8
 ): Promise<RouteCollection> {
   if (!isWithinIndia(origin) || !isWithinIndia(dest)) {
     throw new Error('Route rejected: origin and destination must both be within India bounds (lat 6.5–37.5, lon 68.0–97.5).');
@@ -123,9 +133,10 @@ export async function getOrchestratedRoutes(
     throw new Error(`Route rejected: straight-line distance (${Math.round(directKm)} km) exceeds maximum supported range of 3000 km.`);
   }
   const directMeters = Math.max(50, Math.round(directKm * 1000));
+  const clampedBeta = Number.isFinite(beta) ? Math.max(0, Math.min(1.5, beta)) : 0.8;
 
-  // Safety depends on the hour of travel, so cached routes are per hour.
-  const cacheKey = `${buildOrchestratorCacheKey(origin, dest, profile, activeEvents)}@${hourOfWeekIST(departure)}:${language}`;
+  // Safety depends on the hour of travel, so cached routes are per hour + beta.
+  const cacheKey = `${buildOrchestratorCacheKey(origin, dest, profile, activeEvents)}@${hourOfWeekIST(departure)}:${language}:${clampedBeta.toFixed(2)}`;
   const cachedEntry = ORCHESTRATOR_CACHE.get(cacheKey);
   if (cachedEntry) {
     if (Date.now() - cachedEntry.ts < ORCHESTRATOR_CACHE_TTL_MS) {
@@ -148,85 +159,168 @@ export async function getOrchestratedRoutes(
   }
 
   const preferredMode = resolveOsrmMode(profile);
+  const mapplsProfile: 'walking' | 'driving' = preferredMode === 'foot' ? 'walking' : 'driving';
+  const isDev = Boolean((import.meta as any).env?.DEV);
 
   try {
-    // Phase 1: Concurrently launch Fastest and Safest solvers
-    const [fastestRes, safeRes] = await Promise.allSettled([
-      solveFastestRoute(origin, dest, profile, activeEvents),
-      solveSafestRoute(origin, dest, profile, activeEvents)
-    ]);
+    // Phase 1: Build ONE candidate pool (direct router alternatives + up to 5 real corridor places)
+    const waypoints = findCorridorWaypoints(origin, dest, 5);
+    const mapplsDirect = (await fetchMapplsRoutes([origin, dest], mapplsProfile, true))
+      .filter(r => r.coordinates && r.coordinates.length > 1);
 
-    const fastest: RouteOption = fastestRes.status === 'fulfilled'
-      ? fastestRes.value
-      : calculateFastestRoute([origin, dest], directMeters, profile, activeEvents, undefined, undefined, 'offline_fallback', true);
+    let directCandidates: OsrmRouteResult[] = mapplsDirect;
+    let waypointCandidates: OsrmRouteResult[] = [];
 
-    const safe: RouteOption = safeRes.status === 'fulfilled'
-      ? safeRes.value
-      : calculateSafestRoute([origin, dest], directMeters, profile, activeEvents, undefined, undefined, 'offline_fallback', true);
-
-    // Phase 2: Solve SwiftSafe and Transit with knowledge of baseline geometry (no blind waypoints or snapToNearestRoad)
-    const [swiftRes, transitRes] = await Promise.allSettled([
-      solveSwiftSafeRoute(origin, dest, profile, activeEvents, fastest.coordinates, safe.coordinates),
-      (async () => {
-        const transitRoutes = await fetchOsrmRoutes([origin, dest], preferredMode, true);
-        const candidate = transitRoutes.find(r => r.coordinates && r.coordinates.length > 1);
-        if (candidate) {
-          return calculateTransitRoute(
-            candidate.coordinates,
-            candidate.distanceMeters,
-            profile,
-            activeEvents,
-            candidate.durationMinutes,
-            candidate.maneuvers,
-            candidate.source === 'mappls' ? 'mappls' : 'osrm',
-            false
-          );
-        }
-        return calculateTransitRoute(
-          safe.coordinates,
-          safe.distanceMeters,
-          profile,
-          activeEvents,
-          safe.isOfflineSynthetic ? undefined : safe.durationMinutes,
-          safe.isOfflineSynthetic ? undefined : safe.maneuvers,
-          safe.isOfflineSynthetic ? 'offline_fallback' : (safe.engineSource && safe.engineSource !== 'lantern_city_graph' ? safe.engineSource : 'osrm'),
-          Boolean(safe.isOfflineSynthetic)
+    if (directCandidates.length > 0) {
+      if (waypoints.length > 0) {
+        const wpResults = await Promise.all(
+          waypoints.map(wp => fetchMapplsRoutes([origin, wp, dest], mapplsProfile, false))
         );
-      })()
-    ]);
+        waypointCandidates = wpResults.flat().filter(r => r.coordinates && r.coordinates.length > 1);
+      }
+    } else {
+      const osrmDirect = (await fetchOsrmRoutes([origin, dest], preferredMode, true))
+        .filter(r => r.coordinates && r.coordinates.length > 1);
+      directCandidates = osrmDirect;
+      if (osrmDirect.length > 0 && waypoints.length > 0) {
+        const wpResults = await Promise.all(
+          waypoints.map(wp => fetchOsrmRoutes([origin, wp, dest], preferredMode, false))
+        );
+        waypointCandidates = wpResults.flat().filter(r => r.coordinates && r.coordinates.length > 1);
+      }
+    }
 
-    const swiftSafe: RouteOption = swiftRes.status === 'fulfilled'
-      ? swiftRes.value
-      : calculateSwiftSafeRoute(
-        safe.isOfflineSynthetic ? [origin, dest] : safe.coordinates,
-        safe.isOfflineSynthetic ? directMeters : safe.distanceMeters,
-        profile,
-        activeEvents,
-        undefined,
-        undefined,
-        'offline_fallback',
-        true
-      );
+    const directFastest = directCandidates.length > 0
+      ? [...directCandidates].sort((a, b) => a.durationMinutes - b.durationMinutes || a.distanceMeters - b.distanceMeters)[0]
+      : null;
 
-    const transit: RouteOption = transitRes.status === 'fulfilled'
-      ? transitRes.value
-      : calculateTransitRoute(
-        [origin, dest],
-        directMeters,
-        profile,
-        activeEvents,
-        undefined,
-        undefined,
-        'offline_fallback',
-        true
-      );
+    const validWaypoints: OsrmRouteResult[] = [];
+    const rejectedLog: Array<{ source: string; distanceMeters: number; durationMinutes: number; reason: string }> = [];
+    for (const wpCand of waypointCandidates) {
+      if (validateWaypointRoute(wpCand, directFastest)) {
+        validWaypoints.push(wpCand);
+      } else {
+        rejectedLog.push({
+          source: wpCand.source || 'osrm',
+          distanceMeters: wpCand.distanceMeters,
+          durationMinutes: wpCand.durationMinutes,
+          reason: 'failed waypoint validation (>1.3x distance, U-turn, or repeated stretch)'
+        });
+      }
+    }
+
+    const rawPool = [...directCandidates, ...validWaypoints];
+
+    if (rawPool.length === 0) {
+      const offlineDist = Math.max(50, Math.round(getDistanceMeters(origin, dest)));
+      const safeOffline = calculateSafestRoute([origin, dest], offlineDist, profile, activeEvents, undefined, undefined, 'offline_fallback', true);
+      const balancedOffline = calculateSwiftSafeRoute([origin, dest], offlineDist, profile, activeEvents, undefined, undefined, 'offline_fallback', true, clampedBeta);
+      const fastestOffline = calculateFastestRoute([origin, dest], offlineDist, profile, activeEvents, undefined, undefined, 'offline_fallback', true);
+      const transitOffline = calculateTransitRoute([origin, dest], offlineDist, profile, activeEvents, undefined, undefined, 'offline_fallback', true);
+      return {
+        safe: safeOffline,
+        swiftSafe: balancedOffline,
+        fastest: fastestOffline,
+        transit: transitOffline,
+        balanced: balancedOffline,
+        divergenceAnalysis: undefined
+      };
+    }
+
+    const scoredPool = rawPool.map(cand => {
+      const factors = evaluateCorridorFactors(cand.coordinates, activeEvents, cand.maneuvers);
+      return {
+        ...cand,
+        factors,
+        score: Number.isFinite(factors.compositeScore) ? factors.compositeScore : null
+      };
+    });
+
+    const selection = selectRoutesFromPool(scoredPool, clampedBeta);
+
+    if (isDev) {
+      console.debug('[Lantern Routing] Candidate pool:', {
+        totalRaw: rawPool.length,
+        candidates: scoredPool.map(c => ({
+          source: c.source,
+          durationMinutes: c.durationMinutes,
+          distanceMeters: c.distanceMeters,
+          score: c.score
+        })),
+        rejected: [
+          ...rejectedLog,
+          ...selection.rejected.map(r => ({
+            source: r.candidate.source,
+            durationMinutes: r.candidate.durationMinutes,
+            distanceMeters: r.candidate.distanceMeters,
+            reason: r.reason
+          }))
+        ],
+        sameRoadReason: selection.sameRoadReason,
+        noSafestReason: selection.noSafestReason
+      });
+    }
+
+    const fastPick = selection.fastest;
+    const safePick = selection.safest ?? selection.fastest;
+    const balancedPick = selection.balanced;
+
+    const fastest = calculateFastestRoute(
+      fastPick.coordinates,
+      fastPick.distanceMeters,
+      profile,
+      activeEvents,
+      fastPick.durationMinutes,
+      fastPick.maneuvers,
+      fastPick.source === 'mappls' ? 'mappls' : 'osrm',
+      false
+    );
+
+    const safe = calculateSafestRoute(
+      safePick.coordinates,
+      safePick.distanceMeters,
+      profile,
+      activeEvents,
+      safePick.durationMinutes,
+      safePick.maneuvers,
+      safePick.source === 'mappls' ? 'mappls' : 'osrm',
+      false
+    );
+    if (!selection.safest) {
+      safe.noSafetySelection = true;
+      safe.hasSafetyScore = false;
+      safe.scoreUnavailableReason = selection.noSafestReason;
+    }
+
+    const swiftSafe = calculateSwiftSafeRoute(
+      balancedPick.coordinates,
+      balancedPick.distanceMeters,
+      profile,
+      activeEvents,
+      balancedPick.durationMinutes,
+      balancedPick.maneuvers,
+      balancedPick.source === 'mappls' ? 'mappls' : 'osrm',
+      false,
+      clampedBeta
+    );
+
+    const transit = calculateTransitRoute(
+      fastPick.coordinates,
+      fastPick.distanceMeters,
+      profile,
+      activeEvents,
+      fastPick.durationMinutes,
+      fastPick.maneuvers,
+      fastPick.source === 'mappls' ? 'mappls' : 'osrm',
+      false
+    );
 
     // Phase 3: Topological Divergence & Identical Route Analysis (ONLY on real road-snapped geometry)
     const hasSyntheticGeometry = Boolean(safe.isOfflineSynthetic || fastest.isOfflineSynthetic);
     let divergence = undefined;
 
     if (!hasSyntheticGeometry) {
-      const alternativesFound = countDistinctCorridors([fastest, safe, swiftSafe]);
+      const alternativesFound = countDistinctCorridors(scoredPool);
       const safeMatchesFastest = isSameCorridor(safe.coordinates, fastest.coordinates);
       const swiftMatchesFastest = isSameCorridor(swiftSafe.coordinates, fastest.coordinates);
 
@@ -239,7 +333,8 @@ export async function getOrchestratedRoutes(
       divergence = analyzeRouteDivergence(safe.coordinates, fastest.coordinates, 35);
 
       if (divergence.isIdentical || safeMatchesFastest) {
-        const reason = divergence.sameRouteReason || 'The routing provider returned only one practical road path between these points.';
+        const reason = selection.sameRoadReason || divergence.sameRouteReason || 'The routing provider returned only one road between these points.';
+        divergence = { ...divergence, isIdentical: true, sameRouteReason: reason };
         safe.isIdenticalToOtherRoutes = true;
         safe.sameRouteReason = reason;
         fastest.isIdenticalToOtherRoutes = true;
@@ -283,7 +378,8 @@ export async function getOrchestratedRoutes(
       fastest,
       transit,
       balanced: swiftSafe,
-      divergenceAnalysis: divergence
+      divergenceAnalysis: divergence,
+      ...(selection.noSafestReason ? { safeUnavailableReason: selection.noSafestReason } : {})
     };
 
     if (!hasSyntheticGeometry) {

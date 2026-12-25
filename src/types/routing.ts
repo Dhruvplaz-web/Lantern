@@ -106,6 +106,10 @@ export interface RouteOption {
   bifurcationManeuverIndex?: number; // index of the maneuver where divergence happens
   engineSource?: 'mappls' | 'osrm' | 'nasa_blended' | 'offline_fallback' | 'lantern_city_graph';
   isOfflineSynthetic?: boolean;
+  hasSafetyScore?: boolean;
+  scoreUnavailableReason?: string;
+  noSafetySelection?: boolean;
+  sharedRoles?: Array<'safe' | 'balanced' | 'fastest'>;
 }
 
 export interface RouteDivergenceAnalysis {
@@ -125,6 +129,7 @@ export interface RouteCollection {
   transit: RouteOption;     // 🚌 Transit Boulevard
   balanced: RouteOption;    // Backward-compatible alias for swiftSafe
   divergenceAnalysis?: RouteDivergenceAnalysis;
+  safeUnavailableReason?: string;
 }
 
 export type SafeHavenType =

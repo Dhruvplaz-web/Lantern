@@ -118,7 +118,8 @@ export function calculateSwiftSafeRoute(
   providedDurationMinutes?: number,
   providedManeuvers?: RouteManeuver[],
   engineSource: 'mappls' | 'osrm' | 'nasa_blended' | 'offline_fallback' = 'osrm',
-  isOfflineSynthetic: boolean = false
+  isOfflineSynthetic: boolean = false,
+  betaUsed: number = 0.5
 ): RouteOption {
   const minHavenDist = getMinDistanceToHavens(coords);
   const factors: FactorBreakdown = evaluateCorridorFactors(coords, activeEvents, providedManeuvers);
@@ -142,7 +143,7 @@ export function calculateSwiftSafeRoute(
     distanceMeters,
     durationMinutes,
     safetyScore: isOfflineSynthetic ? 0 : factors.compositeScore,
-    betaUsed: 0.5,
+    betaUsed,
     factors,
     coordinates: coords,
     segments: createSemanticSegments('swift_safe', isOfflineSynthetic ? 'Offline Estimate' : 'Swift Arterial Link', coords, distanceMeters, factors, 'secondary'),

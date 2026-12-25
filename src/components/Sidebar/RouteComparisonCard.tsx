@@ -7,6 +7,7 @@ import { ShieldCheck, Bus, AlertTriangle, Building, Compass, Shield, Store, Spar
 import { analyzeRouteShelters } from '../../services/corridorShelterEngine';
 import { getKnownSafeHavensSync } from '../../services/liveShelterService';
 import { MapplsStatusResponse } from '../../services/mapplsRoutingService';
+import { isSameCorridor } from '../../engine/routing/routeHelpers';
 
 interface Props {
   routes: {
@@ -14,6 +15,7 @@ interface Props {
     safe: RouteOption;
     balanced: RouteOption;
     transit?: RouteOption;
+    safeUnavailableReason?: string;
   };
   activeRouteId: string;
   onSelectRoute: (id: string) => void;
@@ -35,7 +37,30 @@ export const RouteComparisonCard: React.FC<Props> = ({
   mapplsStatus = null
 }) => {
   const t = getTranslation(currentLanguage);
-  const routeList = [routes.safe, routes.balanced, routes.fastest, ...(routes.transit ? [routes.transit] : [])].filter(Boolean);
+  const rawRouteList = [
+    ...(routes.safe.noSafetySelection ? [] : [routes.safe]),
+    routes.balanced,
+    routes.fastest,
+    ...(routes.transit ? [routes.transit] : [])
+  ].filter(Boolean);
+
+  // Deduplicate routes that share the same physical road so identical choices show once with the true reason
+  const displayCards: Array<{ primary: RouteOption; mergedRoutes: RouteOption[] }> = [];
+  for (const r of rawRouteList) {
+    const match = displayCards.find(c =>
+      r.routeType !== 'transit' &&
+      c.primary.routeType !== 'transit' &&
+      c.primary.coordinates.length > 1 &&
+      r.coordinates.length > 1 &&
+      isSameCorridor(c.primary.coordinates, r.coordinates)
+    );
+    if (match) {
+      match.mergedRoutes.push(r);
+    } else {
+      displayCards.push({ primary: r, mergedRoutes: [r] });
+    }
+  }
+  const routeList = displayCards.map(c => c.primary);
 
   // Pre-calculate real-time corridor shelter metrics for each candidate route dynamically
   const shelterMetricsMap: Record<string, ReturnType<typeof analyzeRouteShelters>> = useMemo(() => {
@@ -258,11 +283,31 @@ export const RouteComparisonCard: React.FC<Props> = ({
         </div>
       )}
 
-      {routeList.map((route) => {
-        const isActive = route.id === activeRouteId;
-        const hasScore = !route.isOfflineSynthetic;
+      {routes.safe.noSafetySelection && (routes.safeUnavailableReason || routes.safe.scoreUnavailableReason) && (
+        <div
+          data-testid="no-safest-reason"
+          style={{
+            padding: '8px 10px',
+            borderRadius: '8px',
+            backgroundColor: 'rgba(245, 158, 11, 0.12)',
+            border: '1px solid rgba(245, 158, 11, 0.4)',
+            color: '#fde68a',
+            fontSize: '11px',
+            lineHeight: 1.4
+          }}
+        >
+          <strong>No Safest route selected:</strong> {routes.safeUnavailableReason || routes.safe.scoreUnavailableReason}
+        </div>
+      )}
+
+      {displayCards.map(({ primary: route, mergedRoutes }) => {
+        const isActive = mergedRoutes.some(m => m.id === activeRouteId);
+        const hasScore = !route.isOfflineSynthetic && route.hasSafetyScore !== false;
         const scoreColor = hasScore ? getScoreColor(route.safetyScore) : 'var(--text-muted)';
         const badge = getRouteBadge(route.routeType);
+        const mergedRoleBadges = mergedRoutes.length > 1
+          ? mergedRoutes.map(m => getRouteBadge(m.routeType))
+          : [badge];
         const viaName = getViaName(route);
         const shelterMetrics = shelterMetricsMap[route.routeType];
 
@@ -312,7 +357,7 @@ export const RouteComparisonCard: React.FC<Props> = ({
               {/* Radial Circular Safety Index Ring */}
               <div
                 className="score-radial-wrapper"
-                title={hasScore ? `Estimated safety score: ${route.safetyScore}/100` : 'No score: offline straight-line estimate'}
+                title={hasScore ? `Estimated safety score: ${route.safetyScore}/100` : (route.scoreUnavailableReason || 'No score: offline straight-line estimate')}
                 style={{ width: '44px', height: '44px', minWidth: '44px', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
               >
                 <svg
@@ -349,12 +394,14 @@ export const RouteComparisonCard: React.FC<Props> = ({
               </div>
             </div>
 
-            {/* Condition Badge Pill */}
+            {/* Condition Badge Pill(s) */}
             <div style={{ marginBottom: '8px', display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
-              <span className={`gmaps-badge-pill ${badge.className}`}>
-                {badge.icon}
-                <span>{badge.label}</span>
-              </span>
+              {mergedRoleBadges.map((b, idx) => (
+                <span key={idx} className={`gmaps-badge-pill ${b.className}`}>
+                  {b.icon}
+                  <span>{b.label}</span>
+                </span>
+              ))}
 
               {route.routeType === 'fastest' && safeScoreGap >= 10 && (
                 <span

@@ -1,4 +1,6 @@
-import { SegmentDetail, FactorBreakdown, DynamicEvent, RoadClass, RouteManeuver, RouteDivergenceAnalysis, TravelProfile } from '../../types/routing';
+import {
+  SegmentDetail, FactorBreakdown, DynamicEvent, RoadClass, RouteManeuver, RouteDivergenceAnalysis, TravelProfile
+} from '../../types/routing';
 import { PUNE_SAFE_HAVENS } from '../../data/safeHavens';
 import { getKnownSafeHavensSync } from '../../services/liveShelterService';
 import { PAN_INDIA_LANDMARKS } from '../../services/geocodingService';
@@ -458,6 +460,161 @@ export function findCorridorWaypoint(
 }
 
 /**
+ * Selects up to `maxCount` distinct real places (safe havens or curated landmarks) near the
+ * corridor between origin and destination. Never invents lateral coordinate offsets.
+ */
+export function findCorridorWaypoints(
+  origin: [number, number],
+  dest: [number, number],
+  maxCount: number = 5
+): [number, number][] {
+  const directDist = getDistanceMeters(origin, dest);
+  if (directDist < 120 || maxCount <= 0) return [];
+
+  const liveHavens = getKnownSafeHavensSync(origin);
+  const candidateHavens = liveHavens.length > 0 ? liveHavens : PUNE_SAFE_HAVENS;
+
+  const scored: Array<{ coords: [number, number]; priority: number }> = [];
+  const seenCells = new Set<string>();
+
+  const tryAdd = (coords: [number, number], basePriority: number, maxRatio: number) => {
+    const dOrigin = getDistanceMeters(origin, coords);
+    const dDest = getDistanceMeters(coords, dest);
+    const ratio = (dOrigin + dDest) / directDist;
+    if (ratio < 1.04 || ratio > maxRatio || dOrigin < directDist * 0.10 || dDest < directDist * 0.10) {
+      return;
+    }
+    const cell = `${Math.round(coords[0] * 700)},${Math.round(coords[1] * 700)}`; // ~150 m dedup
+    if (seenCells.has(cell)) return;
+    seenCells.add(cell);
+    scored.push({ coords, priority: basePriority - ratio * 20 });
+  };
+
+  for (const h of candidateHavens) {
+    if (!h.coordinates) continue;
+    const typeBonus = h.type === 'police' || h.type === 'hospital' ? 12 : h.type === 'pharmacy_247' ? 8 : 4;
+    tryAdd(h.coordinates, (h.trustScore || 80) + typeBonus, 1.45);
+  }
+
+  for (const lm of PAN_INDIA_LANDMARKS) {
+    tryAdd(lm.coordinates, 70, 1.40);
+  }
+
+  scored.sort((a, b) => b.priority - a.priority);
+  return scored.slice(0, maxCount).map(item => item.coords);
+}
+
+export interface PoolCandidate {
+  coordinates: [number, number][];
+  distanceMeters: number;
+  durationMinutes: number;
+  score: number | null;
+}
+
+export interface PoolSelectionResult<T extends PoolCandidate> {
+  fastest: T;
+  safest: T | null;
+  balanced: T;
+  sameRoadReason?: string;
+  noSafestReason?: string;
+  rejected: Array<{ candidate: T; reason: string }>;
+}
+
+/**
+ * Picks Fastest, Safest, and Balanced from a single candidate pool:
+ * - Fastest = lowest durationMinutes (tie-break distanceMeters)
+ * - Safest  = highest safety score within 1.3x fastest time (or null when no route has a score)
+ * - Balanced = lowest (1 - w) * (time / fastestTime) + w * (1 - score / 100), where w = beta / 1.5
+ */
+export function selectRoutesFromPool<T extends PoolCandidate>(
+  pool: T[],
+  beta: number = 0.8
+): PoolSelectionResult<T> {
+  if (!pool || pool.length === 0) {
+    throw new Error('Cannot select routes from an empty candidate pool.');
+  }
+
+  const byTime = [...pool].sort(
+    (a, b) => a.durationMinutes - b.durationMinutes || a.distanceMeters - b.distanceMeters
+  );
+  const fastest = byTime[0];
+  const fastestTime = Math.max(0.1, fastest.durationMinutes);
+  const maxSafeTime = fastestTime * 1.3;
+
+  const rejected: Array<{ candidate: T; reason: string }> = [];
+  const distinctCorridors: T[] = [];
+  for (const c of byTime) {
+    if (!distinctCorridors.some(d => isSameCorridor(d.coordinates, c.coordinates))) {
+      distinctCorridors.push(c);
+    }
+  }
+
+  const scoredWithinCap: T[] = [];
+  let anyScored = false;
+  let hadOtherTooLong = false;
+
+  for (const c of pool) {
+    const onFastestRoad = isSameCorridor(c.coordinates, fastest.coordinates);
+    if (c.durationMinutes > maxSafeTime) {
+      if (!onFastestRoad) hadOtherTooLong = true;
+      rejected.push({ candidate: c, reason: `too long (${c.durationMinutes} min > 1.3x fastest ${fastestTime} min)` });
+      continue;
+    }
+    if (c.score === null || !Number.isFinite(c.score)) {
+      rejected.push({ candidate: c, reason: 'no safety score available' });
+      continue;
+    }
+    anyScored = true;
+    scoredWithinCap.push(c);
+  }
+
+  let safest: T | null = null;
+  let noSafestReason: string | undefined;
+  if (scoredWithinCap.length > 0) {
+    safest = [...scoredWithinCap].sort(
+      (a, b) =>
+        (b.score as number) - (a.score as number) ||
+        a.durationMinutes - b.durationMinutes ||
+        a.distanceMeters - b.distanceMeters
+    )[0];
+  } else {
+    noSafestReason = anyScored
+      ? 'No scored road alternative was within 1.3x of the fastest travel time.'
+      : 'Not enough lighting and safety data to rate these roads, so no Safest option was picked.';
+  }
+
+  const w = Math.max(0, Math.min(1, beta / 1.5));
+  let balanced: T;
+  if (scoredWithinCap.length === 0 || w === 0) {
+    balanced = fastest;
+  } else {
+    balanced = [...scoredWithinCap].sort((a, b) => {
+      const costA = (1 - w) * (a.durationMinutes / fastestTime) + w * (1 - (a.score as number) / 100);
+      const costB = (1 - w) * (b.durationMinutes / fastestTime) + w * (1 - (b.score as number) / 100);
+      if (Math.abs(costA - costB) > 1e-6) return costA - costB;
+      return a.durationMinutes - b.durationMinutes || (b.score as number) - (a.score as number);
+    })[0];
+  }
+
+  let sameRoadReason: string | undefined;
+  const safestMatchesFastest = !safest || isSameCorridor(safest.coordinates, fastest.coordinates);
+  const balancedMatchesFastest = isSameCorridor(balanced.coordinates, fastest.coordinates);
+  if (safestMatchesFastest && balancedMatchesFastest) {
+    if (distinctCorridors.length <= 1) {
+      sameRoadReason = 'The routing provider returned only one road between these points.';
+    } else if (!anyScored) {
+      sameRoadReason = 'Not enough safety data to compare roads, so only the fastest road is shown.';
+    } else if (hadOtherTooLong && scoredWithinCap.every(c => isSameCorridor(c.coordinates, fastest.coordinates))) {
+      sameRoadReason = 'Other road alternatives were too long (over 1.3x fastest time).';
+    } else {
+      sameRoadReason = 'Other road alternatives did not score higher on safety factors.';
+    }
+  }
+
+  return { fastest, safest, balanced, sameRoadReason, noSafestReason, rejected };
+}
+
+/**
  * Validates a waypoint-routed candidate against a direct baseline:
  * (a) total distance <= 1.30x direct distance
  * (b) no U-turn: heading reversal > 150 degrees within 60 m of path
@@ -801,6 +958,13 @@ const OSRM_IN_FLIGHT = new Map<string, Promise<OsrmRouteResult[]>>();
 const OSRM_CACHE_TTL_MS = 5 * 60 * 1000;
 let osrmBackoffUntil = 0;
 let osrmBackoffMs = 5000;
+
+export function clearOsrmRouteCache(): void {
+  OSRM_ROUTE_CACHE.clear();
+  OSRM_IN_FLIGHT.clear();
+  osrmBackoffUntil = 0;
+  osrmBackoffMs = 5000;
+}
 
 /**
  * Multi-mirror OSRM road route fetcher with caching, in-flight deduplication, and 429 backoff.
