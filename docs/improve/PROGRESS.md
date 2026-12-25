@@ -10,7 +10,7 @@ Branch: `improve/v2` (from `fix/master` at `9159a58`)
   - [x] `G1` — Real-only lighting + `"More help nearby"` + `TripFeedbackCreate` fix
   - [x] `G2` — OSM `barrier=gate` / `access=private` pedestrian blocking & warnings
   - [x] `G5` — Sanitize `src/engine/cityGraph/scoring.ts` (remove VIIRS/GHSL/`LIGHT_PRIOR`/pole-as-lamp)
-  - [ ] `G3` — Android background tracking plan & web honesty check (no silent SMS)
+  - [x] `G3` — Android background tracking plan & web honesty check (no silent SMS)
   - [ ] `G4` — Persistent SQLite path health warning & migration idempotency
   - [ ] `G6` — Clear `"limited data here"` outside covered Pune/PCMC areas
   - [ ] `G7` — Dead prototype audit (no deletion) + non-covering `ConsentBanner`
