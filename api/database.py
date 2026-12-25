@@ -170,6 +170,17 @@ def init_database(db_path: Optional[str] = None):
     );
     """)
 
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS ride_sessions (
+        ride_id TEXT PRIMARY KEY,
+        secret_hash TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        received_at REAL NOT NULL,
+        expires_at REAL NOT NULL
+    );
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_ride_sessions_expires ON ride_sessions (expires_at);")
+
     conn.commit()
 
     # Check if safe havens already seeded (do not seed fake dark_spots or scada_feeders)
@@ -654,6 +665,72 @@ def upsert_osm_context_tile(tile_key: str, payload: Dict[str, Any], source: str,
         cur.execute(
             "INSERT OR REPLACE INTO osm_context_tiles (tile_key, payload_json, source, updated_ts) VALUES (?, ?, ?, ?)",
             (tile_key, json.dumps(payload, separators=(",", ":")), source, float(updated_ts)),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _ensure_ride_sessions_table(cursor) -> None:
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS ride_sessions (
+        ride_id TEXT PRIMARY KEY,
+        secret_hash TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        received_at REAL NOT NULL,
+        expires_at REAL NOT NULL
+    );
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_ride_sessions_expires ON ride_sessions (expires_at);")
+
+
+def get_ride_session(ride_id: str, now_ts: float, max_rows: int = 5000) -> Optional[Dict[str, Any]]:
+    """Loads a live ride session from SQLite after pruning expired rows."""
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        _ensure_ride_sessions_table(cur)
+        cur.execute("DELETE FROM ride_sessions WHERE expires_at < ?", (float(now_ts),))
+        row = cur.execute(
+            "SELECT secret_hash, payload_json, received_at, expires_at FROM ride_sessions WHERE ride_id = ?",
+            (ride_id,),
+        ).fetchone()
+        conn.commit()
+        if not row:
+            return None
+        data = json.loads(row["payload_json"])
+        data["_secret_hash"] = row["secret_hash"]
+        data["_received_at"] = float(row["received_at"])
+        data["_expires_at"] = float(row["expires_at"])
+        return data
+    finally:
+        conn.close()
+
+
+def upsert_ride_session(
+    ride_id: str,
+    secret_hash: str,
+    payload: Dict[str, Any],
+    received_at: float,
+    expires_at: float,
+    max_rows: int = 5000,
+) -> None:
+    """Persists a ride session in SQLite so ownership survives restarts."""
+    clean = {k: v for k, v in payload.items() if not k.startswith("_")}
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        _ensure_ride_sessions_table(cur)
+        cur.execute("DELETE FROM ride_sessions WHERE expires_at < ?", (float(received_at),))
+        cur.execute(
+            "INSERT OR REPLACE INTO ride_sessions (ride_id, secret_hash, payload_json, received_at, expires_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (ride_id, secret_hash, json.dumps(clean, separators=(",", ":")), float(received_at), float(expires_at)),
+        )
+        cur.execute(
+            "DELETE FROM ride_sessions WHERE ride_id NOT IN ("
+            "SELECT ride_id FROM ride_sessions ORDER BY received_at DESC LIMIT ?)",
+            (int(max_rows),),
         )
         conn.commit()
     finally:

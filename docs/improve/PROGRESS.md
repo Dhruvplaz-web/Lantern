@@ -14,12 +14,12 @@ Branch: `improve/v2` (from `fix/master` at `9159a58`)
   - [x] `G4` — Persistent SQLite path health warning & migration idempotency
   - [x] `G6` — Clear `"limited data here"` outside covered Pune/PCMC areas
   - [x] `G7` — Dead prototype audit (no deletion) + non-covering `ConsentBanner`
-- [ ] **Phase 5 — Hardening Checklist** (`docs/improve/CHECKLIST.md`)
-  - [ ] SECURE (14–19)
-  - [ ] RELIABLE (26–29)
-  - [ ] FAST (1–7)
-  - [ ] LOOKS GOOD (8–13 + WCAG 2.2 AA + Hindi/Marathi review flag)
-  - [ ] SCALABLE (20–25: `ACTIVE_RIDE_SESSIONS` -> SQLite, `Idempotency-Key`, docs)
+- [x] **Phase 5 — Hardening Checklist** (`docs/improve/CHECKLIST.md`)
+  - [x] SECURE (14–19)
+  - [x] RELIABLE (26–29)
+  - [x] FAST (1–7)
+  - [x] LOOKS GOOD (8–13 + WCAG 2.2 AA + Hindi/Marathi review flag)
+  - [x] SCALABLE (20–25: `ACTIVE_RIDE_SESSIONS` -> SQLite, `Idempotency-Key`, docs)
 - [ ] **Phase 6 — Verify & Report** (`docs/improve/FINAL_REPORT.md`)
 
 ## Dead / Disconnected Prototype Files (kept intact — NOT deleted per rules)

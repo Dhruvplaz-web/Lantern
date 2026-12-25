@@ -170,7 +170,14 @@ async def push_key() -> Dict[str, Any]:
 
 
 @router.post("/start")
-async def start_share(req: StartRequest, request: Request) -> Dict[str, Any]:
+async def start_share(
+    req: StartRequest,
+    request: Request,
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+) -> Dict[str, Any]:
+    cached = state_store.get_idempotent_response("POST:/api/live-share/start", idempotency_key)
+    if cached is not None:
+        return cached
     ip = state_store.get_client_ip(request)
     if not state_store.rate_limit_hit("live_share_start", ip, 3600.0, 10):
         raise HTTPException(status_code=429, detail="Too many shares started from this connection. Try again later.")
@@ -193,7 +200,9 @@ async def start_share(req: StartRequest, request: Request) -> Dict[str, Any]:
         conn.commit()
     finally:
         conn.close()
-    return {"share_id": share_id, "owner_token": owner_token, "view_key": view_key, "expires_at": expires_at, "expected_by": expected_by}
+    resp = {"share_id": share_id, "owner_token": owner_token, "view_key": view_key, "expires_at": expires_at, "expected_by": expected_by}
+    state_store.save_idempotent_response("POST:/api/live-share/start", idempotency_key, resp)
+    return resp
 
 
 @router.post("/{share_id}/extend")

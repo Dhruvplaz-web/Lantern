@@ -22,14 +22,25 @@ from contextlib import asynccontextmanager
 import hashlib
 import hmac
 import html
+import json as _json
+import logging
 import math
 import re
 import httpx
 import os
 import secrets
 import time
+import uuid
 from api.accounts import CurrentUser, current_user as _accounts_current_user
 import asyncio
+
+_req_logger = logging.getLogger("lantern.http")
+if not _req_logger.handlers:
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(message)s"))
+    _req_logger.addHandler(_handler)
+    _req_logger.setLevel(logging.INFO)
+    _req_logger.propagate = False
 
 from api.database import (
     get_db_connection,
@@ -43,7 +54,9 @@ from api.database import (
     get_or_create_meta_secret,
     insert_trip_feedback,
     get_all_dark_spots,
-    get_all_scada_feeders
+    get_all_scada_feeders,
+    get_ride_session,
+    upsert_ride_session
 )
 
 @asynccontextmanager
@@ -90,8 +103,48 @@ app.add_middleware(
     allow_origins=ALLOWED_ORIGINS,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization"],
+    allow_headers=["Content-Type", "Authorization", "Idempotency-Key", "X-Ride-Token", "X-View-Key"],
 )
+
+# Opt-in OpenTelemetry hook (Checklist #28): off by default, zero required dependency, zero PII.
+if os.getenv("OTEL_ENABLED", "false").strip().lower() == "true":
+    try:
+        from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor  # type: ignore
+        FastAPIInstrumentor.instrument_app(app)
+    except Exception:
+        _req_logger.info(_json.dumps({"level": "warning", "event": "otel_unavailable"}))
+
+
+@app.middleware("http")
+async def structured_request_logging(request: Request, call_next):
+    """Structured JSON logs (Checklist #27): request_id, method, path (NO query string), status, duration_ms.
+    Never logs coordinates, headers, bodies, tokens, IPs, names, or phone numbers."""
+    req_id = uuid.uuid4().hex[:16]
+    start = time.perf_counter()
+    err_type: Optional[str] = None
+    status_code = 500
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        response.headers["X-Request-ID"] = req_id
+        return response
+    except Exception as exc:
+        err_type = type(exc).__name__
+        raise
+    finally:
+        duration_ms = round((time.perf_counter() - start) * 1000.0, 2)
+        entry: Dict[str, Any] = {
+            "ts": round(time.time(), 3),
+            "level": "error" if status_code >= 500 else "info",
+            "request_id": req_id,
+            "method": request.method,
+            "path": request.url.path,  # intentionally omits query params (lat/lon PII)
+            "status_code": status_code,
+            "duration_ms": duration_ms,
+        }
+        if err_type:
+            entry["error"] = err_type
+        _req_logger.info(_json.dumps(entry, separators=(",", ":")))
 
 # Per-account + per-IP rate limiter & verified-account quorum for crowdsourced reports
 _REPORT_RATE_WINDOW_SEC = 60.0
@@ -337,16 +390,23 @@ async def create_report(
     req: CitizenReportCreate,
     request: Request,
     user: CurrentUser = Depends(_accounts_current_user),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
 ):
     """
     Persists a validated citizen report submitted by a server-verified, non-anonymous account.
     Rate-limits both per account UID and per IP; allows one report per account per 200 m cluster
     per 6 h; routing impact applies only once DISTINCT verified accounts reach quorum.
+    Supports optional Idempotency-Key header so retries/double-taps never duplicate reports.
     """
     if user.sign_in_provider == "anonymous":
         raise HTTPException(status_code=403, detail="Sign in with a verified account (e.g. Google) to submit hazard reports.")
     if user.email is not None and not user.email_verified:
         raise HTTPException(status_code=403, detail="Verify your email address before submitting hazard reports.")
+
+    scoped_idem = f"{user.uid}:{idempotency_key}" if idempotency_key else None
+    cached_resp = state_store.get_idempotent_response("POST:/api/reports", scoped_idem)
+    if cached_resp is not None:
+        return cached_resp
 
     now = time.time()
     if not state_store.rate_limit_hit("reports_acct", user.uid, _REPORT_ACCOUNT_RATE_WINDOW_SEC, _REPORT_ACCOUNT_RATE_MAX):
@@ -368,7 +428,7 @@ async def create_report(
     created = _with_quorum(created, now)
     created["expires_at"] = now + _REPORT_EXPIRY_SEC
     affects = created["affects_routing"]
-    return {
+    resp = {
         "success": True,
         "message": (
             "Quorum reached; spatial penalty active until expiry."
@@ -378,6 +438,8 @@ async def create_report(
         ),
         "report": created,
     }
+    state_store.save_idempotent_response("POST:/api/reports", scoped_idem, resp)
+    return resp
 
 # ------------------------------------------------------------------------------
 # Municipal Dark Spots API
@@ -753,9 +815,8 @@ async def create_or_update_ride_session(
     client_ip = state_store.get_client_ip(request)
     if not state_store.rate_limit_hit("ride_session_ip", client_ip, 3600.0, 30):
         raise HTTPException(status_code=429, detail="Rate limit exceeded for ride sessions.")
-    _prune_sessions(ACTIVE_RIDE_SESSIONS, _SESSION_TTL_SEC, "_received_at")
     now = time.time()
-    existing = ACTIVE_RIDE_SESSIONS.get(session.ride_id)
+    existing = get_ride_session(session.ride_id, now, _MAX_TRACKED_SESSIONS)
     token_presented = _extract_ride_token(authorization, x_ride_token)
 
     if existing is not None:
@@ -765,24 +826,19 @@ async def create_or_update_ride_session(
         presented_hash = hashlib.sha256(token_presented.encode()).hexdigest()
         if not expected_hash or not hmac.compare_digest(expected_hash, presented_hash):
             raise HTTPException(status_code=403, detail="Invalid ride session owner token.")
-        record = session.model_dump()
-        record["_received_at"] = now
-        record["_expires_at"] = existing.get("_expires_at") or (now + _SESSION_TTL_SEC)
-        record["_secret_hash"] = expected_hash
-        ACTIVE_RIDE_SESSIONS[session.ride_id] = record
-        return {"status": "ok", "ride_id": session.ride_id, "expires_at": record["_expires_at"]}
+        expires_at = existing.get("_expires_at") or (now + _SESSION_TTL_SEC)
+        upsert_ride_session(session.ride_id, expected_hash, session.model_dump(), now, expires_at, _MAX_TRACKED_SESSIONS)
+        return {"status": "ok", "ride_id": session.ride_id, "expires_at": expires_at}
 
     owner_token = secrets.token_urlsafe(24)
-    record = session.model_dump()
-    record["_received_at"] = now
-    record["_expires_at"] = now + _SESSION_TTL_SEC
-    record["_secret_hash"] = hashlib.sha256(owner_token.encode()).hexdigest()
-    ACTIVE_RIDE_SESSIONS[session.ride_id] = record
+    secret_hash = hashlib.sha256(owner_token.encode()).hexdigest()
+    expires_at = now + _SESSION_TTL_SEC
+    upsert_ride_session(session.ride_id, secret_hash, session.model_dump(), now, expires_at, _MAX_TRACKED_SESSIONS)
     return {
         "status": "ok",
         "ride_id": session.ride_id,
         "owner_token": owner_token,
-        "expires_at": record["_expires_at"],
+        "expires_at": expires_at,
     }
 
 @app.post("/api/ride/{ride_id}/monitoring")
@@ -792,8 +848,8 @@ async def update_ride_monitoring(
     authorization: Optional[str] = Header(default=None),
     x_ride_token: Optional[str] = Header(default=None),
 ):
-    _prune_sessions(ACTIVE_RIDE_SESSIONS, _SESSION_TTL_SEC, "_received_at")
-    rec = ACTIVE_RIDE_SESSIONS.get(ride_id)
+    now = time.time()
+    rec = get_ride_session(ride_id, now, _MAX_TRACKED_SESSIONS)
     if rec is None:
         raise HTTPException(status_code=404, detail="Unknown ride session")
     token_presented = _extract_ride_token(authorization, x_ride_token)
@@ -805,7 +861,7 @@ async def update_ride_monitoring(
         raise HTTPException(status_code=403, detail="Invalid ride session owner token.")
     rec["monitoring_enabled"] = req.monitoring_enabled
     rec["status"] = req.status
-    rec["_received_at"] = time.time()
+    upsert_ride_session(ride_id, expected_hash, rec, now, rec.get("_expires_at") or (now + _SESSION_TTL_SEC), _MAX_TRACKED_SESSIONS)
     return {"status": "ok", "ride_id": ride_id, "monitoring": req.monitoring_enabled}
 
 class TripFeedbackCreate(BaseModel):

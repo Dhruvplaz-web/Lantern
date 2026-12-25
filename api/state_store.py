@@ -33,6 +33,14 @@ CREATE TABLE IF NOT EXISTS rate_hits (
     ts REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_rate_hits_lookup ON rate_hits (bucket, client, ts);
+CREATE TABLE IF NOT EXISTS idempotency_keys (
+    endpoint TEXT NOT NULL,
+    key_hash TEXT NOT NULL,
+    response_json TEXT NOT NULL,
+    expires_at REAL NOT NULL,
+    PRIMARY KEY (endpoint, key_hash)
+);
+CREATE INDEX IF NOT EXISTS idx_idempotency_expires ON idempotency_keys (expires_at);
 """
 
 _salt: Optional[str] = None
@@ -208,3 +216,51 @@ def reset_for_tests(bucket_prefix: str = "", counter: str = "") -> None:
         conn.close()
     _salt = None
     _schema_ready_for = None
+
+
+def _idempotency_hash(raw_key: str) -> str:
+    return hashlib.sha256(raw_key.strip().encode("utf-8")).hexdigest()
+
+
+def get_idempotent_response(endpoint: str, raw_key: Optional[str]) -> Optional[dict]:
+    """Returns a cached response dict for (endpoint, Idempotency-Key) if still fresh."""
+    if not raw_key or not raw_key.strip() or len(raw_key.strip()) > 128:
+        return None
+    import json as _json
+    now = time.time()
+    kh = _idempotency_hash(raw_key)
+    conn = _connect()
+    try:
+        conn.execute("DELETE FROM idempotency_keys WHERE expires_at < ?", (now,))
+        row = conn.execute(
+            "SELECT response_json FROM idempotency_keys WHERE endpoint = ? AND key_hash = ? AND expires_at >= ?",
+            (endpoint, kh, now),
+        ).fetchone()
+        return _json.loads(row[0]) if row else None
+    except Exception:
+        return None
+    finally:
+        conn.close()
+
+
+def save_idempotent_response(endpoint: str, raw_key: Optional[str], payload: dict, ttl_sec: float = 86400.0) -> None:
+    """Stores a response payload keyed by SHA-256(Idempotency-Key) with TTL expiry."""
+    if not raw_key or not raw_key.strip() or len(raw_key.strip()) > 128:
+        return
+    import json as _json
+    now = time.time()
+    kh = _idempotency_hash(raw_key)
+    conn = _connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("DELETE FROM idempotency_keys WHERE expires_at < ?", (now,))
+        conn.execute(
+            "INSERT OR REPLACE INTO idempotency_keys (endpoint, key_hash, response_json, expires_at) VALUES (?, ?, ?, ?)",
+            (endpoint, kh, _json.dumps(payload, separators=(",", ":")), now + ttl_sec),
+        )
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    finally:
+        conn.close()
