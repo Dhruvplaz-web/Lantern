@@ -114,7 +114,7 @@ export const LocationShareModal: React.FC<Props> = ({ isOpen, onClose, onSharing
         {!session.isActive ? (
           <>
             <div style={{ fontSize: '12px', lineHeight: 1.5, color: 'var(--text-secondary)', backgroundColor: 'var(--surface-elevated)', borderRadius: '12px', padding: '12px', marginBottom: '14px' }}>
-              Anyone with the link can see your position until you stop or the time runs out. Your phone sends a position about every 10 seconds while Lantern is open; phones may pause updates when locked. The server keeps only your latest position and a short trail, and deletes them when sharing ends.
+              Anyone with the link can see your position until you stop or the time runs out. Your phone sends a position about every 10 seconds while Lantern is open; this website does NOT monitor you when closed or when your phone screen is off, and alerts nobody automatically. The server keeps only your latest position and a short trail, and deletes them when sharing ends.
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--safe-emerald)', fontWeight: 700, fontSize: '11px', marginTop: '8px' }}>
                 <ShieldCheck size={14} /> Secret link · stop any time · ends automatically
               </div>

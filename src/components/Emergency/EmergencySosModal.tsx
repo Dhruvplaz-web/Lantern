@@ -325,7 +325,9 @@ export const EmergencySosModal: React.FC<Props> = ({
 
   const sosLocationLine = freshGps
     ? `GPS Coordinates: ${freshGps.coords[0].toFixed(5)}, ${freshGps.coords[1].toFixed(5)} (±${freshGps.accuracyMeters}m at ${new Date(freshGps.timestamp).toLocaleTimeString()})\nGoogle Maps: https://www.google.com/maps?q=${freshGps.coords[0].toFixed(5)},${freshGps.coords[1].toFixed(5)}`
-    : `GPS Coordinates: location unavailable`;
+    : gpsStatus === 'unavailable'
+      ? `GPS check failed (location unavailable)`
+      : `GPS check in progress (location unavailable yet)`;
 
   const sosDistressText =
     `🚨 *LANTERN SOS ALERT*\n` +
@@ -511,7 +513,9 @@ export const EmergencySosModal: React.FC<Props> = ({
               justifyContent: 'space-between',
               gap: '8px'
             }}>
-              <span>Alert NOT sent automatically. Call 112</span>
+              <span>
+                Alert NOT sent automatically. This website does NOT monitor you when closed or when your screen is off, and alerts nobody automatically. You must press Send in WhatsApp or SMS yourself.
+              </span>
               <a
                 href="tel:112"
                 style={{
