@@ -6,7 +6,7 @@ import { initiateDirectCall, sanitizePhoneNumber } from '../../services/directAc
 import { Shield, Phone, Navigation, AlertOctagon, Radio, Check } from 'lucide-react';
 
 interface Props {
-  currentCoordinates: [number, number];
+  currentCoordinates: [number, number] | null;
   onRerouteToPolice: (station: SafeHaven) => void;
   currentLanguage?: AppLanguage;
 }
@@ -132,14 +132,18 @@ export const NearestPoliceCard: React.FC<Props> = ({
   const { havens: liveHavens } = useLiveShelters(currentCoordinates);
 
   const isNearPune = useMemo(() => {
+    if (!currentCoordinates) return false;
     return (
       currentCoordinates[0] >= 18.2 && currentCoordinates[0] <= 18.9 &&
       currentCoordinates[1] >= 73.5 && currentCoordinates[1] <= 74.2
     );
-  }, [currentCoordinates[0], currentCoordinates[1]]);
+  }, [currentCoordinates?.[0], currentCoordinates?.[1]]);
 
   // Dynamically compute closest police station in REAL TIME using currentCoordinates
   const { station, distanceMeters } = useMemo(() => {
+    if (!currentCoordinates) {
+      return { station: null as SafeHaven | null, distanceMeters: 0 };
+    }
     // 1. Merge live Overpass police stations with verified directory
     const livePolice = liveHavens.filter(h => h.type === 'police');
     const existingIds = new Set(livePolice.map(p => p.id));
@@ -182,7 +186,7 @@ export const NearestPoliceCard: React.FC<Props> = ({
       station: closest as SafeHaven | null,
       distanceMeters: minDistSq === Infinity ? 0 : Math.round(Math.sqrt(minDistSq))
     };
-  }, [currentCoordinates[0], currentCoordinates[1], liveHavens]);
+  }, [currentCoordinates?.[0], currentCoordinates?.[1], liveHavens, isNearPune]);
 
   // Extract robust sanitized phone number for direct dialer and clipboard
   const cleanStationPhone = sanitizePhoneNumber(station?.contact || '112');
@@ -219,7 +223,7 @@ export const NearestPoliceCard: React.FC<Props> = ({
         }}
       >
         <div style={{ fontSize: '12px', fontWeight: 700, color: '#fecaca' }}>
-          No verified havens nearby. Call 112
+          {currentCoordinates ? 'No verified havens nearby. Call 112' : 'Set a starting point to locate nearby police stations. Emergency: 112'}
         </div>
         <button
           type="button"

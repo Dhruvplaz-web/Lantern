@@ -1,6 +1,9 @@
 import { fetchMapplsAutosuggest } from './mapplsRoutingService';
 import { readCachedGps, writeCachedGps } from './gpsCache';
 
+export const INDIA_NEUTRAL_CENTER: [number, number] = [22.5937, 78.9629];
+export const INDIA_NEUTRAL_ZOOM = 5;
+
 export const INDIA_BBOX = {
   minLng: 68.0,
   minLat: 6.5,
@@ -793,8 +796,8 @@ export const PAN_INDIA_LANDMARKS: PuneLocation[] = [
   ...MAHARASHTRA_LANDMARKS
 ];
 
-// Backward-compatible alias for existing imports
-export const PUNE_LANDMARKS = PAN_INDIA_LANDMARKS;
+// Pune Metropolitan Region landmarks (strictly Pune, not pan-India hubs)
+export const PUNE_LANDMARKS: PuneLocation[] = MAHARASHTRA_LANDMARKS.filter(l => l.region === 'pune');
 
 // Quick Strategic Highway Corridors across Maharashtra
 export const STRATEGIC_CORRIDORS: StrategicCorridor[] = [

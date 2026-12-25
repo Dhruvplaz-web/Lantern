@@ -27,7 +27,7 @@ import { WorkspaceSwitcher } from './components/Org/WorkspaceSwitcher';
 import { InviteAcceptBanner } from './components/Org/InviteAcceptBanner';
 import { DepartureTimePicker } from './components/Sidebar/DepartureTimePicker';
 import { realtimeTelemetry, LiveTelemetryPacket } from './services/realtimeTelemetryBridge';
-import { PUNE_LANDMARKS, PAN_INDIA_LANDMARKS, PuneLocation, getUserCurrentLocation, reverseGeocode, watchUserLiveLocation } from './services/geocodingService';
+import { INDIA_NEUTRAL_CENTER, PUNE_LANDMARKS, PAN_INDIA_LANDMARKS, PuneLocation, getUserCurrentLocation, reverseGeocode, watchUserLiveLocation } from './services/geocodingService';
 import { readCachedGps, computeDwellSeconds } from './services/gpsCache';
 import { applyWeatherAdjustment } from './engine/routing/applyWeatherAdjustment';
 import { installGlobalDialogA11y } from './utils/dialogA11y';
@@ -178,7 +178,7 @@ export const App: React.FC = () => {
       return fallback;
     };
 
-    // Default origin: use cached GPS as labelled placeholder while live GPS resolves; never present default landmark as user's location
+    // Default origin: use cached GPS as labelled placeholder while live GPS resolves; never default to a fake landmark city.
     const cachedGps = readCachedGps();
     const defaultOrigin: PuneLocation = cachedGps.entry
       ? {
@@ -192,16 +192,14 @@ export const App: React.FC = () => {
           id: 'gps_pending',
           name: 'Locating your position...',
           subtitle: 'Waiting for GPS permission',
-          coordinates: PUNE_LANDMARKS[0].coordinates,
+          coordinates: INDIA_NEUTRAL_CENTER,
           category: 'landmark'
         };
-    // Default destination: Kothrud / Secondary Hub
-    const defaultDest = PUNE_LANDMARKS[13] || PUNE_LANDMARKS[1];
 
     const originLoc = originParam && !isGpsDerivedOriginId(originParam)
       ? resolveLocation(originParam, defaultOrigin)
       : defaultOrigin;
-    const destLoc = destParam ? resolveLocation(destParam, defaultDest) : null;
+    const destLoc = destParam ? resolveLocation(destParam, null as unknown as PuneLocation) : null;
 
     const isTrackingParam = window.location.pathname.startsWith('/track') || params.get('mode') === 'track';
     const tripIdParam = params.get('trip') || (window.location.pathname.startsWith('/track/') ? window.location.pathname.replace('/track/', '') : '');
@@ -356,7 +354,7 @@ export const App: React.FC = () => {
               id: 'gps_unavailable',
               name: 'Location unavailable',
               subtitle: 'Search for your starting point',
-              coordinates: prev.coordinates,
+              coordinates: prev.id === 'last_known_gps' ? prev.coordinates : INDIA_NEUTRAL_CENTER,
               category: 'landmark'
             }
           : prev
@@ -385,7 +383,7 @@ export const App: React.FC = () => {
                 id: 'gps_unavailable',
                 name: 'Location unavailable',
                 subtitle: 'Allow location permission or search a starting point',
-                coordinates: prev.coordinates,
+                coordinates: prev.id === 'last_known_gps' ? prev.coordinates : INDIA_NEUTRAL_CENTER,
                 category: 'landmark'
               }
             : prev
@@ -440,15 +438,19 @@ export const App: React.FC = () => {
     return () => clearTimeout(t);
   }, [overpassStatus]);
 
-  // Warm up and refresh live safe havens around the current location (and retry after an Overpass back-off)
+  const needsOriginInput = origin.id === 'gps_unavailable' || origin.id === 'gps_pending';
+
+  // Warm up and refresh live safe havens only after a real starting point is known
   useEffect(() => {
+    if (needsOriginInput) return;
     fetchLiveSafeHavens(origin.coordinates);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [origin.coordinates[0], origin.coordinates[1], overpassRetryTick]);
+  }, [needsOriginInput, origin.coordinates[0], origin.coordinates[1], overpassRetryTick]);
 
-  // OpenStreetMap roadworks around the current origin -> routing penalties (replaced when the area changes)
+  // OpenStreetMap roadworks around the current origin -> routing penalties (only after start point exists)
   const closureAreaKey = `${origin.coordinates[0].toFixed(2)},${origin.coordinates[1].toFixed(2)}`;
   useEffect(() => {
+    if (needsOriginInput) { setLiveClosures([]); return; }
     let cancelled = false;
     fetchLiveRoadClosures(origin.coordinates).then(closures => {
       if (cancelled) return;
@@ -509,8 +511,6 @@ export const App: React.FC = () => {
   const [isCalculatingRoutes, setIsCalculatingRoutes] = useState<boolean>(false);
   const [routeRetryTick, setRouteRetryTick] = useState<number>(0);
   const [longWalkSuggestionKm, setLongWalkSuggestionKm] = useState<number | null>(null);
-
-  const needsOriginInput = origin.id === 'gps_unavailable' || origin.id === 'gps_pending';
 
   useEffect(() => {
     if (!destination) {
@@ -963,13 +963,14 @@ export const App: React.FC = () => {
 
   const reportAreaKey = `${origin.coordinates[0].toFixed(2)},${origin.coordinates[1].toFixed(2)}`;
   useEffect(() => {
+    if (needsOriginInput) return;
     let cancelled = false;
     fetchNearbyReports(origin.coordinates, 15000).then(reports => {
       if (!cancelled && reports) mergeReports(reports);
     });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reportAreaKey, mergeReports]);
+  }, [needsOriginInput, reportAreaKey, mergeReports]);
 
   const handleNewCitizenReport = async (report: CitizenReport): Promise<ReportSubmitOutcome> => {
     const outcome = await submitCitizenReport(report);
@@ -1056,8 +1057,8 @@ export const App: React.FC = () => {
         onOpenFakeCall={() => setIsFakeCallOpen(true)}
         onOpenKavachCockpit={FEATURES.hardwareCharm ? () => setIsKavachModalOpen(true) : undefined}
         onLockSafeHaven={handleLockSafeHaven}
-        currentCoordinates={activeUserCoordinates}
-        userCoordinates={activeUserCoordinates}
+        currentCoordinates={needsOriginInput ? null : activeUserCoordinates}
+        userCoordinates={needsOriginInput ? null : activeUserCoordinates}
         onSelectDestination={setDestination}
         theme={theme}
         onToggleTheme={handleToggleTheme}
@@ -1463,6 +1464,25 @@ export const App: React.FC = () => {
                     />
                   </ErrorBoundary>
                 </section>
+              ) : needsOriginInput ? (
+                <section className="sidebar-section">
+                  <div style={{
+                    padding: '14px',
+                    backgroundColor: 'var(--surface-elevated)',
+                    borderRadius: '12px',
+                    border: '1px solid var(--border-subtle)'
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+                      <span style={{ fontSize: '16px' }}>🗺️</span>
+                      <span style={{ fontSize: '13px', fontWeight: 800, color: 'var(--text-primary)' }}>
+                        India Overview (No Start Point Yet)
+                      </span>
+                    </div>
+                    <p style={{ fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.5, margin: 0 }}>
+                      Nearby safe havens and road hazards stay unloaded until you allow location permission or pick a starting point above.
+                    </p>
+                  </div>
+                </section>
               ) : (
                 <section className="sidebar-section">
                   <div style={{
@@ -1514,7 +1534,7 @@ export const App: React.FC = () => {
 
                 <ErrorBoundary fallbackTitle="Police Station Card Error">
                   <NearestPoliceCard
-                    currentCoordinates={activeUserCoordinates}
+                    currentCoordinates={needsOriginInput ? null : activeUserCoordinates}
                     onRerouteToPolice={handleRerouteToPolice}
                     currentLanguage={currentLanguage}
                   />
@@ -1522,7 +1542,7 @@ export const App: React.FC = () => {
 
                 <ErrorBoundary fallbackTitle="Safe Haven Error">
                   <QuickSafeHavenButton
-                    currentCoordinates={activeUserCoordinates}
+                    currentCoordinates={needsOriginInput ? null : activeUserCoordinates}
                     activeRoute={activeRoute}
                     onLockSafeHaven={handleLockSafeHaven}
                     onOpenSheltersModal={() => setIsSheltersModalOpen(true)}
@@ -1671,6 +1691,7 @@ export const App: React.FC = () => {
             <MapCockpit
               userRole={userRole}
               origin={origin}
+              hasOrigin={!needsOriginInput}
               destination={destination}
               activeRoute={activeRoute}
               alternativeRoutes={alternativeRoutes}
@@ -1810,7 +1831,7 @@ export const App: React.FC = () => {
       <SafeSheltersModal
         isOpen={isSheltersModalOpen}
         onClose={() => setIsSheltersModalOpen(false)}
-        currentCoordinates={activeUserCoordinates}
+        currentCoordinates={needsOriginInput ? null : activeUserCoordinates}
         activeRoute={activeRoute}
         onLockSafeHaven={handleLockSafeHaven}
         initialCategory={sheltersInitialCategory}

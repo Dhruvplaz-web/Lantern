@@ -31,7 +31,7 @@ export type FilterCategory =
 interface Props {
   isOpen: boolean;
   onClose: () => void;
-  currentCoordinates: [number, number];
+  currentCoordinates: [number, number] | null;
   activeRoute?: RouteOption;
   onLockSafeHaven: (haven: SafeHaven) => void;
   onViewOnMap?: (coordinates: [number, number]) => void;
@@ -81,6 +81,7 @@ export const SafeSheltersModal: React.FC<Props> = ({
 
   // Compute live distance for every safe haven from user position AND from route corridor
   const havensWithDistance = useMemo(() => {
+    if (!currentCoordinates) return [];
     return liveHavens.map(haven => {
       let distanceMeters: number;
       if (haven.coordinates) {

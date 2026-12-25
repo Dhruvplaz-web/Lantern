@@ -24,7 +24,7 @@ export type ShelterCategoryOption =
   | 'pharmacy';
 
 interface Props {
-  currentCoordinates: [number, number];
+  currentCoordinates: [number, number] | null;
   onOpenSheltersModal: (category?: ShelterCategoryOption) => void;
   onLockSafeHaven: (haven: SafeHaven) => void;
 }
@@ -73,6 +73,7 @@ export const SheltersDropdown: React.FC<Props> = ({
 
   // Compute live distance to every safe haven (uses reported distanceMeters when Mappls eLoc lacks lat/lng)
   const havensWithDistance = useMemo(() => {
+    if (!currentCoordinates) return [];
     return liveHavens.map(haven => {
       let distanceMeters: number;
       if (haven.coordinates) {

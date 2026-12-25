@@ -25,8 +25,8 @@ interface Props {
   onOpenFakeCall?: () => void;
   onOpenKavachCockpit?: () => void;
   onLockSafeHaven?: (haven: SafeHaven) => void;
-  currentCoordinates?: [number, number];
-  userCoordinates?: [number, number];
+  currentCoordinates?: [number, number] | null;
+  userCoordinates?: [number, number] | null;
   onSelectDestination?: (location: PuneLocation) => void;
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
@@ -138,7 +138,7 @@ export const Header: React.FC<Props> = ({
         {/* Safe Shelters Categorised Dropdown (Hospitals, Temples, Police, Helplines, Supermarts) */}
         {onOpenShelters && (
           <SheltersDropdown
-            currentCoordinates={currentCoordinates || [18.5204, 73.8567]}
+            currentCoordinates={currentCoordinates ?? null}
             onOpenSheltersModal={onOpenShelters}
             onLockSafeHaven={onLockSafeHaven || (() => { })}
           />
@@ -146,7 +146,7 @@ export const Header: React.FC<Props> = ({
 
         {/* Nearby Emergency Roadside Necessities Dropdown (Garages, Petrol Pumps, Towing, EV) */}
         <NecessityDropdown
-          userCoordinates={userCoordinates || currentCoordinates || [18.5204, 73.8567]}
+          userCoordinates={userCoordinates || currentCoordinates || undefined}
           onSelectDestination={onSelectDestination}
           currentLanguage={currentLanguage}
         />
@@ -169,7 +169,7 @@ export const Header: React.FC<Props> = ({
           compact
           activeWeatherMode={activeWeatherMode}
           onWeatherModeChange={onWeatherModeChange}
-          currentCoordinates={currentCoordinates || userCoordinates}
+          currentCoordinates={currentCoordinates || userCoordinates || undefined}
         />
 
         {/* Language Switcher Dropdown */}

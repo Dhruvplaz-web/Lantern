@@ -6,7 +6,7 @@ import { RouteOption, SafeHaven, DynamicEvent, TelemetryState, UserRole, Citizen
 import { getTranslation } from '../../services/localizationService';
 import { useLiveShelters } from '../../services/liveShelterService';
 import { PUNE_DARK_SPOTS } from '../../data/civicAdminData';
-import { PuneLocation } from '../../services/geocodingService';
+import { INDIA_NEUTRAL_CENTER, INDIA_NEUTRAL_ZOOM, PuneLocation } from '../../services/geocodingService';
 import {
   MAHARASHTRA_STATE_BOUNDARY,
   PUNE_DISTRICT_BOUNDARY,
@@ -19,6 +19,7 @@ import { NavigationCockpitHud } from '../Navigation/NavigationCockpitHud';
 interface Props {
   userRole: UserRole;
   origin: PuneLocation;
+  hasOrigin?: boolean;
   destination?: PuneLocation | null;
   activeRoute: RouteOption;
   alternativeRoutes: RouteOption[];
@@ -46,6 +47,7 @@ export type MapTileStyle = 'osm' | 'osm_dark' | 'nasa_night';
 export const MapCockpit: React.FC<Props> = ({
   userRole,
   origin,
+  hasOrigin = true,
   destination,
   activeRoute,
   alternativeRoutes,
@@ -73,7 +75,8 @@ export const MapCockpit: React.FC<Props> = ({
   const [showCityLabels, setShowCityLabels] = useState<boolean>(false);
   const [isLayerMenuOpen, setIsLayerMenuOpen] = useState(false);
   const layerMenuRef = useRef<HTMLDivElement>(null);
-  const { havens: liveHavens } = useLiveShelters(origin.coordinates);
+  const originReady = hasOrigin && origin.id !== 'gps_pending' && origin.id !== 'gps_unavailable';
+  const { havens: liveHavens } = useLiveShelters(originReady ? origin.coordinates : null);
 
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
@@ -125,11 +128,11 @@ export const MapCockpit: React.FC<Props> = ({
   useEffect(() => {
     if (!mapContainerRef.current || mapInstanceRef.current) return;
 
-    // Centered at user origin coordinates (defaults to user's real GPS or last known point)
-    const initialCenter: [number, number] = origin?.coordinates || [18.5500, 73.8100];
+    // Centered at user origin coordinates, or neutral India overview until start point exists
+    const initialCenter: [number, number] = originReady ? origin.coordinates : INDIA_NEUTRAL_CENTER;
     const map = L.map(mapContainerRef.current, {
       center: initialCenter,
-      zoom: 14,
+      zoom: originReady ? 14 : INDIA_NEUTRAL_ZOOM,
       zoomControl: false
     });
 
@@ -366,6 +369,7 @@ export const MapCockpit: React.FC<Props> = ({
     if (!layerGroup) return;
 
     layerGroup.clearLayers();
+    if (!originReady) return;
 
     // Render top 12 nearest verified safe havens with exact coordinates to prevent dense cluster pileups
     const displayHavens = liveHavens.filter((h: SafeHaven) => Boolean(h.coordinates)).slice(0, 12);
@@ -467,7 +471,7 @@ export const MapCockpit: React.FC<Props> = ({
 
       layerGroup.addLayer(marker);
     });
-  }, [theme, onLockSafeHaven, liveHavens]);
+  }, [theme, onLockSafeHaven, liveHavens, originReady]);
 
   // Render Routes and Custom Origin/Destination Markers
   useEffect(() => {
@@ -665,45 +669,64 @@ export const MapCockpit: React.FC<Props> = ({
       }
     }
 
-    // Modern Origin Marker (A)
-    const originIcon = L.divIcon({
-      className: 'pro-marker-origin',
-      html: `
-        <div style="position:relative; width:34px; height:34px; display:flex; align-items:center; justify-content:center;">
-          <div style="position:absolute; width:34px; height:34px; border-radius:50%; background:rgba(16,185,129,0.3); animation:proPulse 2.2s infinite;"></div>
-          <div style="position:relative; background:#10b981; border:2.5px solid #ffffff; border-radius:50%; width:24px; height:24px; display:flex; align-items:center; justify-content:center; color:#ffffff; font-size:11px; font-weight:800; box-shadow:0 3px 10px rgba(0,0,0,0.35);">
-            A
+    // Origin marker (A), radar aura, and destination framing
+    if (originReady) {
+      const originIcon = L.divIcon({
+        className: 'pro-marker-origin',
+        html: `
+          <div style="position:relative; width:34px; height:34px; display:flex; align-items:center; justify-content:center;">
+            <div style="position:absolute; width:34px; height:34px; border-radius:50%; background:rgba(16,185,129,0.3); animation:proPulse 2.2s infinite;"></div>
+            <div style="position:relative; background:#10b981; border:2.5px solid #ffffff; border-radius:50%; width:24px; height:24px; display:flex; align-items:center; justify-content:center; color:#ffffff; font-size:11px; font-weight:800; box-shadow:0 3px 10px rgba(0,0,0,0.35);">
+              A
+            </div>
           </div>
-        </div>
-      `,
-      iconSize: [34, 34],
-      iconAnchor: [17, 17]
-    });
-    const originMarker = L.marker(origin.coordinates, { icon: originIcon }).bindPopup(`
-      <div style="font-family:'Inter',sans-serif;">
-        <strong>Start Point:</strong> ${escapeHtml(origin.name)}<br/>
-        <span style="font-size:11px; opacity:0.8;">${escapeHtml(origin.subtitle)}</span>
-      </div>
-    `);
-    markersGroup.addLayer(originMarker);
-
-    // Radar Aura Circle & Destination Marker (B)
-    if (!destination || activeRoute.coordinates.length <= 1) {
-      // 500m Safety Radar Aura when in Exploration / Clean Slate Mode
-      // Strictly non-interactive so map dragging/panning is 100% smooth without cursor flickering
-      const radarCircle = L.circle(origin.coordinates, {
-        radius: 600,
-        color: '#10b981',
-        weight: 1.5,
-        fillColor: '#10b981',
-        fillOpacity: 0.12,
-        dashArray: '4, 6',
-        interactive: false
+        `,
+        iconSize: [34, 34],
+        iconAnchor: [17, 17]
       });
-      markersGroup.addLayer(radarCircle);
+      const originMarker = L.marker(origin.coordinates, { icon: originIcon }).bindPopup(`
+        <div style="font-family:'Inter',sans-serif;">
+          <strong>Start Point:</strong> ${escapeHtml(origin.name)}<br/>
+          <span style="font-size:11px; opacity:0.8;">${escapeHtml(origin.subtitle)}</span>
+        </div>
+      `);
+      markersGroup.addLayer(originMarker);
+    }
 
-      if (!isNavigating) {
-        map.setView(origin.coordinates, 15);
+    if (!destination || activeRoute.coordinates.length <= 1) {
+      if (originReady) {
+        const radarCircle = L.circle(origin.coordinates, {
+          radius: 600,
+          color: '#10b981',
+          weight: 1.5,
+          fillColor: '#10b981',
+          fillOpacity: 0.12,
+          dashArray: '4, 6',
+          interactive: false
+        });
+        markersGroup.addLayer(radarCircle);
+
+        if (!isNavigating) {
+          map.setView(origin.coordinates, 15);
+        }
+      } else if (!isNavigating && !destination) {
+        map.setView(INDIA_NEUTRAL_CENTER, INDIA_NEUTRAL_ZOOM);
+      } else if (!isNavigating && destination) {
+        const destIcon = L.divIcon({
+          className: 'pro-marker-dest',
+          html: `
+            <div style="position:relative; width:34px; height:34px; display:flex; align-items:center; justify-content:center;">
+              <div style="position:absolute; width:34px; height:34px; border-radius:50%; background:rgba(245,158,11,0.3); animation:proPulse 2.2s infinite;"></div>
+              <div style="position:relative; background:#f59e0b; border:2.5px solid #ffffff; border-radius:50%; width:24px; height:24px; display:flex; align-items:center; justify-content:center; color:#000000; font-size:11px; font-weight:800; box-shadow:0 3px 10px rgba(0,0,0,0.35);">
+                B
+              </div>
+            </div>
+          `,
+          iconSize: [34, 34],
+          iconAnchor: [17, 17]
+        });
+        markersGroup.addLayer(L.marker(destination.coordinates, { icon: destIcon }));
+        map.setView(INDIA_NEUTRAL_CENTER, INDIA_NEUTRAL_ZOOM);
       }
     } else {
       const destIcon = L.divIcon({
@@ -736,7 +759,7 @@ export const MapCockpit: React.FC<Props> = ({
         map.fitBounds(bounds, { padding: [50, 50], maxZoom: maxAllowedZoom });
       }
     }
-  }, [userRole, origin, destination, activeRoute, alternativeRoutes, selectedEdgeId, onSelectSegment, theme, isNavigating]);
+  }, [userRole, origin, originReady, destination, activeRoute, alternativeRoutes, selectedEdgeId, onSelectSegment, theme, isNavigating]);
 
   // Clean maneuver layer (turn arrow markers removed per user preference for uncluttered route line)
   useEffect(() => {
@@ -817,6 +840,14 @@ export const MapCockpit: React.FC<Props> = ({
     const map = mapInstanceRef.current;
     if (!map) return;
 
+    if (!originReady) {
+      if (commuterMarkerRef.current) {
+        map.removeLayer(commuterMarkerRef.current);
+        commuterMarkerRef.current = null;
+      }
+      return;
+    }
+
     if (!commuterMarkerRef.current) {
       const commuterIcon = L.divIcon({
         className: 'commuter-live-marker',
@@ -839,7 +870,7 @@ export const MapCockpit: React.FC<Props> = ({
     if (isFollowMe) {
       map.panTo(telemetry.currentPosition, { animate: false });
     }
-  }, [telemetry.currentPosition, isFollowMe]);
+  }, [telemetry.currentPosition, isFollowMe, originReady]);
 
   // Screen WakeLock: Prevents mobile device screen from dimming/sleeping during live navigation
   useEffect(() => {
@@ -897,6 +928,10 @@ export const MapCockpit: React.FC<Props> = ({
   const handleRecenter = () => {
     const map = mapInstanceRef.current;
     if (!map) return;
+    if (!originReady) {
+      map.setView(INDIA_NEUTRAL_CENTER, INDIA_NEUTRAL_ZOOM);
+      return;
+    }
     if (destination && activeRoute.coordinates.length > 1) {
       const bounds = L.latLngBounds([origin.coordinates, destination.coordinates, ...activeRoute.coordinates]);
       map.fitBounds(bounds, { padding: [50, 50], maxZoom: 15 });

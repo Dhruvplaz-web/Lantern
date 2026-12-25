@@ -6,7 +6,7 @@ import { analyzeRouteShelters } from '../../services/corridorShelterEngine';
 import { LifeBuoy, Navigation, ShieldCheck, Home, Pill, HeartPulse, Shield, ChevronRight, CheckCircle2 } from 'lucide-react';
 
 interface Props {
-  currentCoordinates: [number, number];
+  currentCoordinates: [number, number] | null;
   activeRoute?: RouteOption;
   onLockSafeHaven: (haven: SafeHaven) => void;
   onOpenSheltersModal?: () => void;
@@ -25,7 +25,7 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
 
   // If activeRoute is available, find closest verified haven along active route corridor; else null (never fabricate pins)
   const getTargetHaven = (): { haven: SafeHaven | null; distanceMeters: number; isOnCorridor: boolean } => {
-    if (!liveHavens || liveHavens.length === 0) {
+    if (!currentCoordinates || !liveHavens || liveHavens.length === 0) {
       return {
         haven: null,
         distanceMeters: 0,
@@ -91,7 +91,7 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
         }}
       >
         <div style={{ fontSize: '12px', fontWeight: 700, color: '#fecaca' }}>
-          No verified havens nearby. Call 112
+          {currentCoordinates ? 'No verified havens nearby. Call 112' : 'Set a starting point to search nearby havens. Emergency: 112'}
         </div>
         <a
           href="tel:112"

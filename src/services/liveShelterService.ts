@@ -493,14 +493,21 @@ export function subscribeToLiveShelters(cb: ShelterSubscriber): () => void {
 /**
  * Custom React Hook to consume live safe havens with automatic background refresh
  */
-export function useLiveShelters(centerCoords?: [number, number], radiusMeters: number = 6500) {
-  const [havens, setHavens] = useState<SafeHaven[]>(() => getKnownSafeHavensSync(centerCoords));
+export function useLiveShelters(centerCoords?: [number, number] | null, radiusMeters: number = 6500) {
+  const [havens, setHavens] = useState<SafeHaven[]>(() => (centerCoords ? getKnownSafeHavensSync(centerCoords) : []));
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isLiveOverpass, setIsLiveOverpass] = useState<boolean>(false);
 
   useEffect(() => {
+    if (!centerCoords) {
+      setHavens([]);
+      setIsLoading(false);
+      setIsLiveOverpass(false);
+      return;
+    }
+
     let isMounted = true;
-    const center: [number, number] = centerCoords || [18.5204, 73.8567];
+    const center: [number, number] = centerCoords;
 
     // Immediate sync check
     const current = getKnownSafeHavensSync(center);
