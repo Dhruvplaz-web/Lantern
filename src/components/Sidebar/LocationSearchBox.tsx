@@ -297,16 +297,6 @@ export const LocationSearchBox: React.FC<Props> = ({
           <Car size={14} />
           <span>{t.fourWheelerProfile}</span>
         </button>
-
-        <button
-          type="button"
-          onClick={() => onSelectTravelProfile?.('transit')}
-          className={`gmaps-mode-tab ${travelProfile === 'transit' ? 'active' : ''}`}
-          title="Transit Profile (PMPML & Metro)"
-        >
-          <Bus size={14} />
-          <span>{t.transitProfile}</span>
-        </button>
       </div>
 
       {/* Map Picking Active Callout */}

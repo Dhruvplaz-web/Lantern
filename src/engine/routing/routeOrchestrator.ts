@@ -1,5 +1,4 @@
 import { RouteOption, DynamicEvent, TravelProfile, RouteCollection } from '../../types/routing';
-import { calculatePuneRoutes } from '../graphRouter';
 import { planOnCityGraph } from '../cityGraph/cityGraphService';
 import { hourOfWeekIST } from '../cityGraph/scoring';
 import { isWithinIndia } from '../../services/geocodingService';
@@ -7,7 +6,6 @@ import { fetchMapplsRoutes } from '../../services/mapplsRoutingService';
 import { calculateSafestRoute } from './safestRouteEngine';
 import { calculateSwiftSafeRoute } from './swiftSafeRouteEngine';
 import { calculateFastestRoute } from './fastestRouteEngine';
-import { calculateTransitRoute } from './transitRouteEngine';
 import {
   fetchOsrmRoutes,
   clearOsrmRouteCache,
@@ -20,7 +18,6 @@ import {
   validateWaypointRoute,
   evaluateCorridorFactors,
   selectRoutesFromPool,
-  getDistanceMeters,
   OsrmRouteResult
 } from './routeHelpers';
 
@@ -65,8 +62,9 @@ function cloneRouteCollection(c: RouteCollection): RouteCollection {
     swiftSafe: cloneRouteOption(c.swiftSafe),
     fastest: cloneRouteOption(c.fastest),
     balanced: cloneRouteOption(c.balanced),
-    transit: cloneRouteOption(c.transit),
-    divergenceAnalysis: c.divergenceAnalysis ? { ...c.divergenceAnalysis } : undefined
+    ...(c.transit ? { transit: cloneRouteOption(c.transit) } : {}),
+    divergenceAnalysis: c.divergenceAnalysis ? { ...c.divergenceAnalysis } : undefined,
+    ...(c.safeUnavailableReason ? { safeUnavailableReason: c.safeUnavailableReason } : {})
   };
 }
 
@@ -132,7 +130,6 @@ export async function getOrchestratedRoutes(
   if (directKm > 3000) {
     throw new Error(`Route rejected: straight-line distance (${Math.round(directKm)} km) exceeds maximum supported range of 3000 km.`);
   }
-  const directMeters = Math.max(50, Math.round(directKm * 1000));
   const clampedBeta = Number.isFinite(beta) ? Math.max(0, Math.min(1.5, beta)) : 0.8;
 
   // Safety depends on the hour of travel, so cached routes are per hour + beta.
@@ -212,19 +209,7 @@ export async function getOrchestratedRoutes(
     const rawPool = [...directCandidates, ...validWaypoints];
 
     if (rawPool.length === 0) {
-      const offlineDist = Math.max(50, Math.round(getDistanceMeters(origin, dest)));
-      const safeOffline = calculateSafestRoute([origin, dest], offlineDist, profile, activeEvents, undefined, undefined, 'offline_fallback', true);
-      const balancedOffline = calculateSwiftSafeRoute([origin, dest], offlineDist, profile, activeEvents, undefined, undefined, 'offline_fallback', true, clampedBeta);
-      const fastestOffline = calculateFastestRoute([origin, dest], offlineDist, profile, activeEvents, undefined, undefined, 'offline_fallback', true);
-      const transitOffline = calculateTransitRoute([origin, dest], offlineDist, profile, activeEvents, undefined, undefined, 'offline_fallback', true);
-      return {
-        safe: safeOffline,
-        swiftSafe: balancedOffline,
-        fastest: fastestOffline,
-        transit: transitOffline,
-        balanced: balancedOffline,
-        divergenceAnalysis: undefined
-      };
+      throw new Error('Could not reach any road routing provider (Mappls or OSRM). Check your connection and retry.');
     }
 
     const scoredPool = rawPool.map(cand => {
@@ -304,17 +289,6 @@ export async function getOrchestratedRoutes(
       clampedBeta
     );
 
-    const transit = calculateTransitRoute(
-      fastPick.coordinates,
-      fastPick.distanceMeters,
-      profile,
-      activeEvents,
-      fastPick.durationMinutes,
-      fastPick.maneuvers,
-      fastPick.source === 'mappls' ? 'mappls' : 'osrm',
-      false
-    );
-
     // Phase 3: Topological Divergence & Identical Route Analysis (ONLY on real road-snapped geometry)
     const hasSyntheticGeometry = Boolean(safe.isOfflineSynthetic || fastest.isOfflineSynthetic);
     let divergence = undefined;
@@ -376,7 +350,6 @@ export async function getOrchestratedRoutes(
       safe,
       swiftSafe,
       fastest,
-      transit,
       balanced: swiftSafe,
       divergenceAnalysis: divergence,
       ...(selection.noSafestReason ? { safeUnavailableReason: selection.noSafestReason } : {})
@@ -387,60 +360,6 @@ export async function getOrchestratedRoutes(
     }
     return cloneRouteCollection(collection);
   } catch (err) {
-    // Phase 4: Offline fallback — explicitly flagged as synthetic, never emit fake divergence/identical claims
-    const fallback = calculatePuneRoutes(0.8, activeEvents, origin, dest, profile);
-
-    const safeFallback = calculateSafestRoute(
-      fallback.safe.coordinates,
-      Math.max(directMeters, fallback.safe.distanceMeters || 0),
-      profile,
-      activeEvents,
-      undefined,
-      undefined,
-      'offline_fallback',
-      true
-    );
-
-    const swiftSafeFallback = calculateSwiftSafeRoute(
-      fallback.balanced.coordinates,
-      Math.max(directMeters, fallback.balanced.distanceMeters || 0),
-      profile,
-      activeEvents,
-      undefined,
-      undefined,
-      'offline_fallback',
-      true
-    );
-
-    const fastestFallback = calculateFastestRoute(
-      fallback.fastest.coordinates,
-      Math.max(directMeters, fallback.fastest.distanceMeters || 0),
-      profile,
-      activeEvents,
-      undefined,
-      undefined,
-      'offline_fallback',
-      true
-    );
-
-    const transitFallback = calculateTransitRoute(
-      fallback.balanced.coordinates,
-      Math.max(directMeters, fallback.balanced.distanceMeters || 0),
-      profile,
-      activeEvents,
-      undefined,
-      undefined,
-      'offline_fallback',
-      true
-    );
-
-    return {
-      safe: safeFallback,
-      swiftSafe: swiftSafeFallback,
-      fastest: fastestFallback,
-      transit: transitFallback,
-      balanced: swiftSafeFallback,
-      divergenceAnalysis: undefined
-    };
+    throw err instanceof Error ? err : new Error('Unable to compute road routes. Please retry.');
   }
 }

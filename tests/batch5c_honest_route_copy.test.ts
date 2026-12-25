@@ -118,7 +118,7 @@ describe('Batch 5C: route card renders data-derived copy', () => {
     );
 
   it('contains none of the removed unbacked claims, for any active card', () => {
-    for (const id of ['route_safe', 'route_balanced', 'route_fastest', 'route_transit']) {
+    for (const id of ['route_safe', 'route_balanced', 'route_fastest']) {
       const html = render(id);
       for (const bad of FORBIDDEN) expect(html).not.toContain(bad);
       expect(html).toContain('route-score-advisory');

@@ -133,8 +133,8 @@ describe('Step 2: Mappls Routing Integration', () => {
       expect(result.swiftSafe.engineSource).toBe('osrm');
       expect(result.safe.isOfflineSynthetic).toBe(false);
       expect(result.fastest.isOfflineSynthetic).toBe(false);
-      // Never claim mappls anywhere on fallback
-      for (const route of [result.safe, result.fastest, result.swiftSafe, result.transit]) {
+      // Never claim mappls anywhere on fallback (Transit is hidden in P4)
+      for (const route of [result.safe, result.fastest, result.swiftSafe, ...(result.transit ? [result.transit] : [])]) {
         expect(route.engineSource).not.toBe('mappls');
       }
     }

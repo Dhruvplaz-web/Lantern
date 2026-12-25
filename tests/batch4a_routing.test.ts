@@ -63,19 +63,19 @@ describe('Batch 4A — Routing correctness (bearing, all-leg steps, fallback dis
     expect(maneuvers[maneuvers.length - 1].type).toBe('arrive');
   });
 
-  it('uses real ~25 km haversine fallback distance instead of 500/550m when network fails', async () => {
+  it('rejects instead of drawing a straight line when network fails, and getDistanceMeters computes ~25 km accurately', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Network offline')));
 
     // Pune (~18.5204, 73.8567) to ~25km north (18.745, 73.8567)
     const origin: [number, number] = [18.5204, 73.8567];
     const dest: [number, number] = [18.745, 73.8567];
-    const res = await getOrchestratedRoutes(origin, dest, 'pedestrian', []);
+    // Updated for P4: when all routers fail, orchestrator rejects with an error instead of returning a straight line
+    await expect(getOrchestratedRoutes(origin, dest, 'pedestrian', [])).rejects.toThrow(/routing provider|retry/i);
 
-    expect(res.fastest.isOfflineSynthetic).toBe(true);
-    expect(res.safe.isOfflineSynthetic).toBe(true);
-    expect(res.fastest.distanceMeters).toBeGreaterThan(20000);
-    expect(res.fastest.distanceMeters).toBeLessThan(30000);
-    expect(res.safe.distanceMeters).toBeGreaterThan(20000);
+    const { getDistanceMeters } = await import('../src/engine/routing/routeHelpers');
+    const d = getDistanceMeters(origin, dest);
+    expect(d).toBeGreaterThan(20000);
+    expect(d).toBeLessThan(30000);
   });
 
   it('produces distinct cache keys for same-length event sets with different IDs', () => {

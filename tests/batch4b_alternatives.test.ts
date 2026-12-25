@@ -157,19 +157,14 @@ describe('Batch 4B — Real alternatives, no invented waypoints, honest same-cor
     expect(routes.fastest.alternativesFound).toBe(1);
   });
 
-  it('produces exact 2-point [origin, dest] fallback routes with real haversine distance when network fails', async () => {
+  it('rejects with an error instead of returning synthetic 2-point lines when network fails (P4)', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Offline')));
 
     const origin: [number, number] = [23.0, 78.0];
     const dest: [number, number] = [23.05, 78.05];
-    const expectedDist = Math.round(getDistanceMeters(origin, dest));
+    expect(getDistanceMeters(origin, dest)).toBeGreaterThan(5000);
 
-    const routes = await getOrchestratedRoutes(origin, dest, 'pedestrian', []);
-    for (const r of [routes.safe, routes.balanced, routes.fastest]) {
-      expect(r.coordinates).toEqual([origin, dest]);
-      expect(r.isOfflineSynthetic).toBe(true);
-      expect(r.engineSource).toBe('offline_fallback');
-      expect(Math.abs(r.distanceMeters - expectedDist)).toBeLessThanOrEqual(5);
-    }
+    // Updated for P4: all routers failing raises an error (UI shows Retry) instead of drawing a straight line
+    await expect(getOrchestratedRoutes(origin, dest, 'pedestrian', [])).rejects.toThrow();
   });
 });

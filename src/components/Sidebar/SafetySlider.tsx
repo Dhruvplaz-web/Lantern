@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ShieldCheck, Zap, Sparkles, Bus, ChevronDown, ChevronUp, CheckCircle } from 'lucide-react';
+import { ShieldCheck, Zap, Sparkles, ChevronDown, ChevronUp, CheckCircle } from 'lucide-react';
 import { AppLanguage } from '../../types/routing';
 
 interface Props {
@@ -52,17 +52,6 @@ export const SafetySlider: React.FC<Props> = ({
       badge: currentLanguage === 'mr' ? '⏱️ सर्वात जलद' : currentLanguage === 'hi' ? '⏱️ सबसे तेज़' : '⏱️ Fastest Direct',
       title: currentLanguage === 'mr' ? 'सर्वात जलद' : currentLanguage === 'hi' ? 'सबसे तेज़' : 'Fastest',
       tagline: currentLanguage === 'mr' ? 'सर्वात कमी वेळ; सुरक्षेसाठी निवडलेला नाही' : currentLanguage === 'hi' ? 'सबसे कम समय; सुरक्षा के लिए नहीं चुना गया' : 'Shortest time; not chosen for safety'
-    },
-    {
-      id: 'route_transit',
-      val: 0.40,
-      icon: Bus,
-      color: '#c084fc',
-      bg: 'rgba(168, 85, 247, 0.12)',
-      border: 'rgba(168, 85, 247, 0.35)',
-      badge: currentLanguage === 'mr' ? '🚌 ट्रान्झिट मार्ग' : currentLanguage === 'hi' ? '🚌 ट्रांजिट मार्ग' : '🚌 Transit Corridor',
-      title: currentLanguage === 'mr' ? 'वाहतूक कॉरिडोअरजवळ' : currentLanguage === 'hi' ? 'परिवहन कॉरिडोर के पास' : 'Near transit corridors',
-      tagline: currentLanguage === 'mr' ? 'रस्ता मार्ग; थेट वेळापत्रक नाही' : currentLanguage === 'hi' ? 'सड़क मार्ग; लाइव समय-सारणी नहीं' : 'Road route; no live schedules'
     }
   ];
 

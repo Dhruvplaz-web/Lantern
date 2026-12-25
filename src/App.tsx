@@ -101,7 +101,7 @@ export const App: React.FC = () => {
     const betaParam = isNaN(betaRaw) ? 0.8 : Math.max(0.0, Math.min(1.5, betaRaw));
 
     const rawRoute = params.get('route') || 'route_safe';
-    const routeParam = ['route_safe', 'route_fastest', 'route_balanced', 'route_transit'].includes(rawRoute) ? rawRoute : 'route_safe';
+    const routeParam = ['route_safe', 'route_fastest', 'route_balanced'].includes(rawRoute) ? rawRoute : 'route_safe';
 
     const originParam = params.get('origin');
     const destParam = params.get('dest');
@@ -110,7 +110,7 @@ export const App: React.FC = () => {
     const rawRole = params.get('role') as UserRole;
     const roleParam = validRoles.includes(rawRole) && (FEATURES.demoDashboards || (rawRole !== 'volunteer' && rawRole !== 'enterprise')) ? rawRole : 'commuter';
 
-    const validProfiles: TravelProfile[] = ['pedestrian', 'two_wheeler', 'four_wheeler', 'transit'];
+    const validProfiles: TravelProfile[] = ['pedestrian', 'two_wheeler', 'four_wheeler'];
     const rawProfile = params.get('profile') as TravelProfile;
     const profileParam = validProfiles.includes(rawProfile) ? rawProfile : 'pedestrian';
 
@@ -527,12 +527,25 @@ export const App: React.FC = () => {
   const [routes, setRoutes] = useState<{ fastest: RouteOption; safe: RouteOption; balanced: RouteOption; transit?: RouteOption } | null>(null);
   const [routeError, setRouteError] = useState<string | null>(null);
   const [isCalculatingRoutes, setIsCalculatingRoutes] = useState<boolean>(false);
+  const [routeRetryTick, setRouteRetryTick] = useState<number>(0);
+  const [longWalkSuggestionKm, setLongWalkSuggestionKm] = useState<number | null>(null);
+
+  const needsOriginInput = origin.id === 'gps_unavailable' || origin.id === 'gps_pending';
 
   useEffect(() => {
     if (!destination) {
       setRoutes(null);
       setRouteError(null);
       setIsCalculatingRoutes(false);
+      setLongWalkSuggestionKm(null);
+      return;
+    }
+
+    if (needsOriginInput) {
+      setRoutes(null);
+      setRouteError(null);
+      setIsCalculatingRoutes(false);
+      setLongWalkSuggestionKm(null);
       return;
     }
 
@@ -540,16 +553,14 @@ export const App: React.FC = () => {
     setRouteError(null);
     setIsCalculatingRoutes(true);
 
-    // Smart Inter-City & Long-Distance Mode Switcher (eliminates walking 1500+ mins bug)
+    // Suggest two-wheeler for long walks (> 8 km); never switch automatically.
     const dLat = (destination.coordinates[0] - origin.coordinates[0]) * 111139;
     const dLng = (destination.coordinates[1] - origin.coordinates[1]) * 105000;
     const distKm = Math.sqrt(dLat * dLat + dLng * dLng) / 1000;
     if (distKm > 8 && distKm <= 3000 && travelProfile === 'pedestrian') {
-      setTravelProfile('two_wheeler');
-      audioGuidance.speakSafetyCue(
-        `Long-distance commute detected (${distKm.toFixed(0)} kilometers). Switched to Two-Wheeler travel profile for realistic navigation.`,
-        false
-      );
+      setLongWalkSuggestionKm(Math.round(distKm));
+    } else {
+      setLongWalkSuggestionKm(null);
     }
 
     // Debounce live route orchestration (250ms) to prevent overlapping request storms on rapid state transitions
@@ -576,7 +587,7 @@ export const App: React.FC = () => {
       isCancelled = true;
       clearTimeout(debounceTimer);
     };
-  }, [beta, dynamicEvents, origin.coordinates, destination?.coordinates, travelProfile, weatherProfile, departureTime, departureTime === null ? clockHour : -1, currentLanguage]);
+  }, [beta, dynamicEvents, origin.coordinates, needsOriginInput, destination?.coordinates, travelProfile, weatherProfile, departureTime, departureTime === null ? clockHour : -1, currentLanguage, routeRetryTick]);
 
   const emptyRoute: RouteOption = useMemo(() => ({
     id: 'route_radar',
@@ -593,19 +604,18 @@ export const App: React.FC = () => {
     reasons: ['Map centered on your live location. Select a destination to calculate illuminated safe corridors.']
   }), []);
 
-  // Active Route (Supports all 4 modular engines: Safest, SwiftSafe, Fastest, Transit)
+  // Active Route (Safest, Balanced, Fastest — Transit hidden as it is an ordinary road route)
   const activeRoute: RouteOption = useMemo(() => {
     if (!destination || !routes) return emptyRoute;
     if (activeRouteId === 'route_fastest') return routes.fastest;
     if (activeRouteId === 'route_balanced') return routes.balanced;
-    if (activeRouteId === 'route_transit' && routes.transit) return routes.transit;
     return routes.safe;
   }, [activeRouteId, routes, destination, emptyRoute]);
 
   // Alternative Routes
   const alternativeRoutes = useMemo(() => {
     if (!destination || !routes) return [];
-    const all = [routes.safe, routes.fastest, routes.balanced, ...(routes.transit ? [routes.transit] : [])];
+    const all = [routes.safe, routes.fastest, routes.balanced];
     return all.filter(r => r.id !== activeRoute.id);
   }, [routes, activeRoute.id, destination]);
 
@@ -1328,6 +1338,56 @@ export const App: React.FC = () => {
                 </div>
               )}
 
+              {/* Starting point needed when GPS failed/pending */}
+              {destination && needsOriginInput && (
+                <section className="sidebar-section" role="status">
+                  <div style={{
+                    padding: '12px 14px',
+                    backgroundColor: 'rgba(245, 158, 11, 0.12)',
+                    border: '1px solid rgba(245, 158, 11, 0.4)',
+                    borderRadius: '10px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '8px'
+                  }}>
+                    <div style={{ fontSize: '12px', fontWeight: 800, color: '#fbbf24' }}>
+                      Starting Point Required
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#fde68a', lineHeight: 1.4 }}>
+                      GPS location is unavailable. Please search or tap a starting point on the map before calculating routes.
+                    </div>
+                  </div>
+                </section>
+              )}
+
+              {/* Long-walk suggestion (never switches mode automatically) */}
+              {longWalkSuggestionKm !== null && travelProfile === 'pedestrian' && destination && !needsOriginInput && (
+                <section className="sidebar-section" role="status">
+                  <div style={{
+                    padding: '10px 12px',
+                    backgroundColor: 'rgba(59, 130, 246, 0.12)',
+                    border: '1px solid rgba(59, 130, 246, 0.35)',
+                    borderRadius: '10px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '8px',
+                    fontSize: '11px',
+                    color: '#bfdbfe'
+                  }}>
+                    <span>This trip is about {longWalkSuggestionKm} km on foot. Switch to Two-Wheeler?</span>
+                    <button
+                      type="button"
+                      onClick={() => setTravelProfile('two_wheeler')}
+                      className="btn-civic"
+                      style={{ padding: '5px 10px', fontSize: '11px', fontWeight: 700, flexShrink: 0 }}
+                    >
+                      Use Two-Wheeler
+                    </button>
+                  </div>
+                </section>
+              )}
+
               {/* Explicit Route Calculation Error / Loading State */}
               {routeError && (
                 <section className="sidebar-section" role="alert">
@@ -1346,17 +1406,27 @@ export const App: React.FC = () => {
                     <div style={{ fontSize: '11px', color: '#fecaca', lineHeight: 1.4 }}>
                       {routeError}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDestination(null);
-                        setRouteError(null);
-                      }}
-                      className="btn-civic"
-                      style={{ alignSelf: 'flex-start', padding: '5px 10px', fontSize: '11px', fontWeight: 700 }}
-                    >
-                      Clear Destination
-                    </button>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button
+                        type="button"
+                        onClick={() => setRouteRetryTick(n => n + 1)}
+                        className="btn-civic btn-primary-amber"
+                        style={{ padding: '5px 10px', fontSize: '11px', fontWeight: 700 }}
+                      >
+                        Retry
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDestination(null);
+                          setRouteError(null);
+                        }}
+                        className="btn-civic"
+                        style={{ padding: '5px 10px', fontSize: '11px', fontWeight: 700 }}
+                      >
+                        Clear Destination
+                      </button>
+                    </div>
                   </div>
                 </section>
               )}
@@ -1398,7 +1468,7 @@ export const App: React.FC = () => {
                       activeRouteId={activeRouteId}
                       onSelectRoute={(id) => {
                         setActiveRouteId(id);
-                        const selRoute = id === 'route_fastest' ? routes.fastest : id === 'route_balanced' ? routes.balanced : id === 'route_transit' && routes.transit ? routes.transit : routes.safe;
+                        const selRoute = id === 'route_fastest' ? routes.fastest : id === 'route_balanced' ? routes.balanced : routes.safe;
                         audioGuidance.speakSafetyCue(`Switched to ${selRoute.name}. Safety score: ${selRoute.safetyScore} out of 100.`);
                       }}
                       onOpenShelters={() => setIsSheltersModalOpen(true)}
@@ -1494,7 +1564,7 @@ export const App: React.FC = () => {
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <span className="brand-badge" style={{ fontSize: '10px', textTransform: 'none' }}>
-                      {activeRouteId === 'route_safe' ? '🛡️ Max Shield' : activeRouteId === 'route_balanced' ? '⚡ Swift & Safe' : activeRouteId === 'route_transit' ? '🚌 Transit' : '⏱️ Fastest'}
+                      {activeRouteId === 'route_safe' ? '🛡️ Max Shield' : activeRouteId === 'route_balanced' ? '⚡ Swift & Safe' : '⏱️ Fastest'}
                     </span>
                     <ChevronDown size={14} style={{ transform: isBetaOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s ease', color: 'var(--text-muted)' }} />
                   </div>

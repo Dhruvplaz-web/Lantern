@@ -75,18 +75,17 @@ describe('SurakshitPath Behavioral Test Suite (Real Modules + Recorded Fixtures)
     await expect(getOrchestratedRoutes([37.0, 74.0], [7.0, 96.0], 'four_wheeler', [])).rejects.toThrow(/3000/i);
   });
 
-  it('F-02/F-15: offline routing marks isOfflineSynthetic=true, engineSource=offline_fallback, and omits divergenceAnalysis', async () => {
+  it('F-02/F-15 (updated for P4): offline routing rejects instead of drawing a straight line; offline builder stays flagged', async () => {
     globalThis.fetch = async () => {
       throw new TypeError('Offline');
     };
-    const res = await getOrchestratedRoutes([22.5839, 88.3426], [22.5865, 88.3525], 'four_wheeler', []);
-    for (const r of [res.safe, res.swiftSafe, res.fastest]) {
-      expect(r.isOfflineSynthetic).toBe(true);
-      expect(r.engineSource).toBe('offline_fallback');
-      expect(r.tagline.toLowerCase()).not.toContain('road-aligned');
-      expect(r.isIdenticalToOtherRoutes).toBeUndefined();
-    }
-    expect(res.divergenceAnalysis).toBeUndefined();
+    // P4: when all routers fail, orchestrator rejects with an error instead of returning a straight line
+    await expect(getOrchestratedRoutes([22.5839, 88.3426], [22.5865, 88.3525], 'four_wheeler', [])).rejects.toThrow();
+
+    const synthetic = calculateSafestRoute([[22.5839, 88.3426], [22.5865, 88.3525]], 1000, 'four_wheeler', [], undefined, undefined, 'offline_fallback', true);
+    expect(synthetic.isOfflineSynthetic).toBe(true);
+    expect(synthetic.engineSource).toBe('offline_fallback');
+    expect(synthetic.tagline.toLowerCase()).not.toContain('road-aligned');
   });
 
   it('F-07: identical geometry yields identical scores across all 3 solvers & motorized modes share driving profile', async () => {

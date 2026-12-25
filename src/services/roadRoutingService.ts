@@ -22,7 +22,7 @@ export async function getRoadAlignedRoutes(
   safe: RouteOption;
   balanced: RouteOption;
   swiftSafe: RouteOption;
-  transit: RouteOption;
+  transit?: RouteOption;
 }> {
   const routes = await getOrchestratedRoutes(origin, dest, profile, activeEvents, departure, language, beta);
 

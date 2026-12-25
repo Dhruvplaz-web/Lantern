@@ -40,16 +40,13 @@ export const RouteComparisonCard: React.FC<Props> = ({
   const rawRouteList = [
     ...(routes.safe.noSafetySelection ? [] : [routes.safe]),
     routes.balanced,
-    routes.fastest,
-    ...(routes.transit ? [routes.transit] : [])
+    routes.fastest
   ].filter(Boolean);
 
   // Deduplicate routes that share the same physical road so identical choices show once with the true reason
   const displayCards: Array<{ primary: RouteOption; mergedRoutes: RouteOption[] }> = [];
   for (const r of rawRouteList) {
     const match = displayCards.find(c =>
-      r.routeType !== 'transit' &&
-      c.primary.routeType !== 'transit' &&
       c.primary.coordinates.length > 1 &&
       r.coordinates.length > 1 &&
       isSameCorridor(c.primary.coordinates, r.coordinates)
@@ -69,10 +66,9 @@ export const RouteComparisonCard: React.FC<Props> = ({
     return {
       safe: analyzeRouteShelters(routes.safe.coordinates, candidateHavens),
       fastest: analyzeRouteShelters(routes.fastest.coordinates, candidateHavens),
-      balanced: analyzeRouteShelters(routes.balanced.coordinates, candidateHavens),
-      ...(routes.transit ? { transit: analyzeRouteShelters(routes.transit.coordinates, candidateHavens) } : {})
+      balanced: analyzeRouteShelters(routes.balanced.coordinates, candidateHavens)
     };
-  }, [routes.safe.coordinates, routes.fastest.coordinates, routes.balanced.coordinates, routes.transit?.coordinates]);
+  }, [routes.safe.coordinates, routes.fastest.coordinates, routes.balanced.coordinates]);
 
   const getScoreColor = (score: number) => {
     if (score >= 75) return 'var(--safe-emerald)';

@@ -126,7 +126,7 @@ export interface RouteCollection {
   safe: RouteOption;        // 🛡️ Maximum Shield
   swiftSafe: RouteOption;   // ⚡ Swift & Safe
   fastest: RouteOption;     // ⏱️ Fastest Direct
-  transit: RouteOption;     // 🚌 Transit Boulevard
+  transit?: RouteOption;    // Hidden in UI (not real public transit)
   balanced: RouteOption;    // Backward-compatible alias for swiftSafe
   divergenceAnalysis?: RouteDivergenceAnalysis;
   safeUnavailableReason?: string;
