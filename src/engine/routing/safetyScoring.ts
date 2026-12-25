@@ -1,6 +1,6 @@
 import { apiUrl } from '../../config/apiBase';
 import { SAFETY_SCORE_CONFIG } from '../../config/safetyScoreConfig';
-import type { DynamicEvent, FactorBreakdown } from '../../types/routing';
+import type { DynamicEvent, FactorBreakdown, PedestrianAudit } from '../../types/routing';
 import {
   calculateBearing,
   calculateHazardPenalty,
@@ -13,6 +13,11 @@ export interface OsmWayFeature {
   lit: 'yes' | 'no' | 'unknown';
   highway: string;
   coords: [number, number][];
+  foot?: string;
+  sidewalk?: string;
+  bridge?: boolean;
+  motorroad?: boolean;
+  access?: string;
 }
 
 export interface OsmPlaceFeature {
@@ -235,6 +240,169 @@ function matchWayAtSample(
     }
   }
   return bestWay;
+}
+
+const DEDICATED_PEDESTRIAN_HIGHWAYS = new Set(['footway', 'pedestrian', 'path', 'steps', 'living_street']);
+const MOTORIZED_ONLY_HIGHWAYS = new Set(['motorway', 'motorway_link', 'busway', 'raceway']);
+const FOOT_ALLOWED_VALUES = new Set(['yes', 'designated', 'permissive']);
+const FOOT_PROHIBITED_VALUES = new Set(['no', 'prohibited', 'private', 'use_sidepath']);
+const SIDEWALK_PRESENT_VALUES = new Set(['yes', 'both', 'left', 'right', 'separate']);
+
+function isPedestrianProhibitedWay(way: OsmWayFeature): string | null {
+  const foot = (way.foot || '').toLowerCase();
+  const hw = (way.highway || '').toLowerCase();
+  const access = (way.access || '').toLowerCase();
+
+  if (FOOT_PROHIBITED_VALUES.has(foot)) {
+    return `foot=${foot}`;
+  }
+  if (way.motorroad === true) {
+    return 'motorroad=yes';
+  }
+  if (MOTORIZED_ONLY_HIGHWAYS.has(hw) && !FOOT_ALLOWED_VALUES.has(foot)) {
+    return `highway=${hw}`;
+  }
+  if (access === 'no' && !FOOT_ALLOWED_VALUES.has(foot)) {
+    return 'access=no';
+  }
+  return null;
+}
+
+function isRestrictedPrivateWay(way: OsmWayFeature): boolean {
+  const access = (way.access || '').toLowerCase();
+  const foot = (way.foot || '').toLowerCase();
+  return access === 'private' && !FOOT_ALLOWED_VALUES.has(foot);
+}
+
+function isExplicitPedestrianWay(way: OsmWayFeature): boolean {
+  const hw = (way.highway || '').toLowerCase();
+  const foot = (way.foot || '').toLowerCase();
+  const sw = (way.sidewalk || '').toLowerCase();
+  return (
+    DEDICATED_PEDESTRIAN_HIGHWAYS.has(hw) ||
+    FOOT_ALLOWED_VALUES.has(foot) ||
+    SIDEWALK_PRESENT_VALUES.has(sw)
+  );
+}
+
+/**
+ * Checks resampled route geometry against OSM pedestrian tags (foot, sidewalk, bridge, motorroad, access).
+ * Never claims pedestrian safety without positive OSM evidence.
+ */
+export function auditPedestrianRoute(
+  coords: [number, number][],
+  ctx: OsmSafetyContext
+): PedestrianAudit {
+  if (!ctx.available || !coords || coords.length < 2) {
+    return {
+      status: 'unknown',
+      prohibitedSamples: 0,
+      unverifiedBridgeSamples: 0,
+      verifiedPedestrianSamples: 0,
+      unknownAccessSamples: 0,
+      totalSamples: 0,
+      verifiedPedestrianPct: 0,
+      unknownAccessPct: 100,
+      prohibitedReasons: [],
+      warnings: [
+        'Pedestrian access & sidewalks could not be verified (OpenStreetMap context unavailable) — not confirmed pedestrian-safe.',
+      ],
+      hasPedestrianEvidence: false,
+    };
+  }
+
+  const samples = resamplePolylineMeters(coords, SAFETY_SCORE_CONFIG.sampleIntervalMeters);
+  const totalSamples = Math.max(1, samples.length);
+  const wayIndex = buildWaySpatialIndex(ctx.ways);
+
+  let prohibitedSamples = 0;
+  let unverifiedBridgeSamples = 0;
+  let verifiedPedestrianSamples = 0;
+  let unknownAccessSamples = 0;
+  let privateAccessSamples = 0;
+  const prohibitedReasonSet = new Set<string>();
+
+  for (let i = 0; i < samples.length; i++) {
+    const pt = samples[i];
+    const prev = samples[Math.max(0, i - 1)];
+    const next = samples[Math.min(samples.length - 1, i + 1)];
+    const brg = calculateBearing(prev, next);
+
+    const way = matchWayAtSample(pt, brg, getNearbyWays(pt, wayIndex));
+    if (!way) {
+      unknownAccessSamples++;
+      continue;
+    }
+
+    const prohibitedReason = isPedestrianProhibitedWay(way);
+    if (prohibitedReason) {
+      prohibitedSamples++;
+      prohibitedReasonSet.add(prohibitedReason);
+    }
+
+    const hasPedEvidence = isExplicitPedestrianWay(way);
+    if (way.bridge === true && !hasPedEvidence) {
+      unverifiedBridgeSamples++;
+    }
+    if (!prohibitedReason && isRestrictedPrivateWay(way)) {
+      privateAccessSamples++;
+    }
+
+    if (prohibitedReason) {
+      // Excluded from verified/unknown counts
+    } else if (hasPedEvidence && !isRestrictedPrivateWay(way)) {
+      verifiedPedestrianSamples++;
+    } else {
+      unknownAccessSamples++;
+    }
+  }
+
+  const verifiedPedestrianPct = Math.round((verifiedPedestrianSamples / totalSamples) * 100);
+  const unknownAccessPct = Math.round((unknownAccessSamples / totalSamples) * 100);
+  const prohibitedReasons = Array.from(prohibitedReasonSet);
+  const hasPedestrianEvidence =
+    prohibitedSamples === 0 &&
+    unverifiedBridgeSamples === 0 &&
+    verifiedPedestrianPct >= 50;
+
+  const status: PedestrianAudit['status'] =
+    prohibitedSamples > 0
+      ? 'prohibited'
+      : hasPedestrianEvidence
+        ? 'verified'
+        : verifiedPedestrianSamples > 0
+          ? 'partial'
+          : 'unknown';
+
+  const warnings: string[] = [];
+  if (prohibitedSamples > 0) {
+    warnings.push(`Prohibited walking segment(s) detected: ${prohibitedReasons.join(', ')}.`);
+  }
+  if (unverifiedBridgeSamples > 0) {
+    const estMeters = unverifiedBridgeSamples * SAFETY_SCORE_CONFIG.sampleIntervalMeters;
+    warnings.push(`Crosses bridge/flyover segments (~${estMeters} m) without OSM footway or sidewalk tags — verify footpath access.`);
+  }
+  if (privateAccessSamples > 0) {
+    const estMeters = privateAccessSamples * SAFETY_SCORE_CONFIG.sampleIntervalMeters;
+    warnings.push(`Touches/parallels ~${estMeters} m tagged access=private in OpenStreetMap — verify public gate/through-access.`);
+  }
+  if (!hasPedestrianEvidence) {
+    warnings.push(`Pedestrian access & sidewalks unverified on ${unknownAccessPct}% of this route in OpenStreetMap — proceed with caution.`);
+  }
+
+  return {
+    status,
+    prohibitedSamples,
+    unverifiedBridgeSamples,
+    verifiedPedestrianSamples,
+    unknownAccessSamples,
+    totalSamples,
+    verifiedPedestrianPct,
+    unknownAccessPct,
+    prohibitedReasons,
+    warnings,
+    hasPedestrianEvidence,
+  };
 }
 
 /**

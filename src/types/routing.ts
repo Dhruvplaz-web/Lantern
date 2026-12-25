@@ -113,6 +113,21 @@ export interface RouteOption {
   litCoveragePct?: number;
   dataSourceLabel?: string;
   sharedRoles?: Array<'safe' | 'balanced' | 'fastest'>;
+  pedestrianAudit?: PedestrianAudit;
+}
+
+export interface PedestrianAudit {
+  status: 'verified' | 'partial' | 'unknown' | 'prohibited';
+  prohibitedSamples: number;
+  unverifiedBridgeSamples: number;
+  verifiedPedestrianSamples: number;
+  unknownAccessSamples: number;
+  totalSamples: number;
+  verifiedPedestrianPct: number;
+  unknownAccessPct: number;
+  prohibitedReasons: string[];
+  warnings: string[];
+  hasPedestrianEvidence: boolean;
 }
 
 export interface RouteDivergenceAnalysis {

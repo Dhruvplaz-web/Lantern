@@ -20,7 +20,7 @@ import {
   selectRoutesFromPool,
   OsrmRouteResult
 } from './routeHelpers';
-import { fetchOsmSafetyContext, evaluateRouteWithOsmContext, OsmSafetyContext } from './safetyScoring';
+import { fetchOsmSafetyContext, evaluateRouteWithOsmContext, auditPedestrianRoute, OsmSafetyContext } from './safetyScoring';
 
 export type { RouteCollection };
 export { parseOsrmSteps, fetchOsrmRoutes };
@@ -199,9 +199,11 @@ export async function getOrchestratedRoutes(
     } else {
       if (cachedRaw) RAW_POOL_CACHE.delete(rawPoolKey);
 
-      // Phase 1: Fetch direct alternatives first; only request up to 2 corridor waypoints if direct gives < 2 distinct roads on a >= 1.2 km trip
-      const [mapplsDirectRaw, valhallaDirect] = await Promise.all([
+      // Phase 1: Fetch direct alternatives first. For pedestrian trips, always query OSRM routed-foot
+      // alongside Mappls (which mirrors driving flyovers) and Valhalla so true footways participate.
+      const [mapplsDirectRaw, osrmFootDirectRaw, valhallaDirect] = await Promise.all([
         fetchMapplsRoutes([origin, dest], mapplsProfile, true, signal),
+        profile === 'pedestrian' ? fetchOsrmRoutes([origin, dest], 'foot', true, signal) : Promise.resolve([] as OsrmRouteResult[]),
         profile === 'pedestrian' ? fetchValhallaRoutes(origin, dest, profile) : Promise.resolve([] as OsrmRouteResult[]),
       ]);
       if (signal?.aborted) {
@@ -211,14 +213,15 @@ export async function getOrchestratedRoutes(
       }
 
       const mapplsDirect = mapplsDirectRaw.filter(r => r.coordinates && r.coordinates.length > 1);
-      let directCandidates: OsrmRouteResult[] = [...mapplsDirect, ...valhallaDirect];
+      const osrmFootDirect = osrmFootDirectRaw.filter(r => r.coordinates && r.coordinates.length > 1);
+      let directCandidates: OsrmRouteResult[] = [...mapplsDirect, ...osrmFootDirect, ...valhallaDirect];
 
       const fetchViaProvider = async (wp: [number, number]) =>
         mapplsDirect.length > 0
           ? fetchMapplsRoutes([origin, wp, dest], mapplsProfile, false, signal)
           : fetchOsrmRoutes([origin, wp, dest], preferredMode, false, signal);
 
-      if (mapplsDirect.length === 0) {
+      if (profile !== 'pedestrian' && mapplsDirect.length === 0) {
         const osrmDirect = (await fetchOsrmRoutes([origin, dest], preferredMode, true, signal))
           .filter(r => r.coordinates && r.coordinates.length > 1);
         directCandidates = [...osrmDirect, ...valhallaDirect];
@@ -270,11 +273,40 @@ export async function getOrchestratedRoutes(
       cacheRawPool(rawPoolKey, { ts: Date.now(), rawPool, osmContext, rejectedLog: [...rejectedLog] });
     }
 
-    const scoredPool = rawPool.map(cand => {
+    const permittedPool: typeof rawPool = [];
+    const prohibitedReasonsAll: string[] = [];
+    for (const cand of rawPool) {
+      if (profile === 'pedestrian') {
+        const pedAudit = auditPedestrianRoute(cand.coordinates, osmContext);
+        if (pedAudit.prohibitedSamples > 0) {
+          const reason = `walking prohibited (${pedAudit.prohibitedReasons.join(', ') || 'OSM restriction'})`;
+          prohibitedReasonsAll.push(...pedAudit.prohibitedReasons);
+          rejectedLog.push({
+            source: cand.source || 'osrm',
+            distanceMeters: cand.distanceMeters,
+            durationMinutes: cand.durationMinutes,
+            reason,
+          });
+          continue;
+        }
+      }
+      permittedPool.push(cand);
+    }
+
+    if (profile === 'pedestrian' && permittedPool.length === 0) {
+      const uniqueReasons = Array.from(new Set(prohibitedReasonsAll)).join(', ') || 'OSM foot restriction';
+      throw new Error(
+        `No permitted walking route found — all candidates crossed walking-prohibited segments (${uniqueReasons}). Try Two-Wheeler or adjust points.`
+      );
+    }
+
+    const scoredPool = permittedPool.map(cand => {
       const osmScore = evaluateRouteWithOsmContext(cand.coordinates, osmContext, departure, activeEvents);
+      const pedestrianAudit = profile === 'pedestrian' ? auditPedestrianRoute(cand.coordinates, osmContext) : undefined;
       return {
         ...cand,
         osmScore,
+        pedestrianAudit,
         score: osmScore.hasSafetyScore ? osmScore.score : null
       };
     });
@@ -319,6 +351,7 @@ export async function getOrchestratedRoutes(
         litCoveragePct: litPct,
         dataSourceLabel: os.source,
         isRecommendedNightRoute: os.hasSafetyScore && isSafestRole,
+        ...(pick.pedestrianAudit ? { pedestrianAudit: pick.pedestrianAudit } : {}),
       };
     };
 

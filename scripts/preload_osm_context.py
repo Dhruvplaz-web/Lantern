@@ -197,7 +197,7 @@ def extract_osm_context(pbf_path: Path, bbox: Tuple[float, float, float, float])
                                 vals = _packed_uvarints(wv)
                             elif wf == 8:
                                 refs = _packed_svarints(wv)
-                        hw = lit_raw = am = ""
+                        hw = lit_raw = am = foot_raw = sw_raw = br_raw = mr_raw = ac_raw = ""
                         oh = None
                         for k, v in zip(keys, vals):
                             sk = strings[k]
@@ -205,6 +205,17 @@ def extract_osm_context(pbf_path: Path, bbox: Tuple[float, float, float, float])
                                 hw = strings[v]
                             elif sk == "lit":
                                 lit_raw = strings[v]
+                            elif sk == "foot":
+                                foot_raw = strings[v].strip().lower()
+                            elif sk in ("sidewalk", "sidewalk:both", "sidewalk:left", "sidewalk:right") and not sw_raw:
+                                val_s = strings[v].strip().lower()
+                                sw_raw = "no" if val_s == "none" else val_s
+                            elif sk == "bridge":
+                                br_raw = strings[v].strip().lower()
+                            elif sk == "motorroad":
+                                mr_raw = strings[v].strip().lower()
+                            elif sk == "access":
+                                ac_raw = strings[v].strip().lower()
                             elif sk == "amenity":
                                 am = strings[v].lower()
                             elif sk == "opening_hours":
@@ -221,7 +232,18 @@ def extract_osm_context(pbf_path: Path, bbox: Tuple[float, float, float, float])
                         if len(coords) < 2:
                             continue
                         if hw:
-                            ways.append({"lit": _normalize_lit(lit_raw), "highway": hw, "coords": coords})
+                            way_entry: Dict[str, object] = {"lit": _normalize_lit(lit_raw), "highway": hw, "coords": coords}
+                            if foot_raw:
+                                way_entry["foot"] = foot_raw
+                            if sw_raw:
+                                way_entry["sidewalk"] = sw_raw
+                            if br_raw in ("yes", "viaduct", "cantilever", "movable", "boardwalk"):
+                                way_entry["bridge"] = True
+                            if mr_raw == "yes":
+                                way_entry["motorroad"] = True
+                            if ac_raw:
+                                way_entry["access"] = ac_raw
+                            ways.append(way_entry)
                         if am in AMENITIES:
                             places.append({
                                 "amenity": am,

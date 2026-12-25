@@ -107,6 +107,17 @@ def _normalize_lit(raw: Any) -> str:
     return "unknown"
 
 
+def _normalize_sidewalk(tags: Dict[str, Any]) -> Optional[str]:
+    for key in ("sidewalk", "sidewalk:both", "sidewalk:left", "sidewalk:right"):
+        raw = tags.get(key)
+        if isinstance(raw, str) and raw.strip():
+            v = raw.strip().lower()
+            if v == "none":
+                return "no"
+            return v
+    return None
+
+
 def _parse_overpass_elements(elements: List[Dict[str, Any]]) -> Dict[str, Any]:
     ways: List[Dict[str, Any]] = []
     places: List[Dict[str, Any]] = []
@@ -126,11 +137,26 @@ def _parse_overpass_elements(elements: List[Dict[str, Any]]) -> Dict[str, Any]:
                 if isinstance(pt, dict) and isinstance(pt.get("lat"), (int, float)) and isinstance(pt.get("lon"), (int, float))
             ]
             if len(coords) >= 2:
-                ways.append({
+                way_entry: Dict[str, Any] = {
                     "lit": _normalize_lit(tags.get("lit")),
                     "highway": highway,
                     "coords": coords,
-                })
+                }
+                foot_raw = tags.get("foot")
+                if isinstance(foot_raw, str) and foot_raw.strip():
+                    way_entry["foot"] = foot_raw.strip().lower()
+                sidewalk = _normalize_sidewalk(tags)
+                if sidewalk:
+                    way_entry["sidewalk"] = sidewalk
+                bridge_raw = str(tags.get("bridge") or "").strip().lower()
+                if bridge_raw in ("yes", "viaduct", "cantilever", "movable", "boardwalk"):
+                    way_entry["bridge"] = True
+                if str(tags.get("motorroad") or "").strip().lower() == "yes":
+                    way_entry["motorroad"] = True
+                access_raw = tags.get("access")
+                if isinstance(access_raw, str) and access_raw.strip():
+                    way_entry["access"] = access_raw.strip().lower()
+                ways.append(way_entry)
 
         if amenity in ("police", "hospital", "pharmacy", "fuel"):
             lat = el.get("lat")
@@ -281,7 +307,17 @@ def _filter_to_bbox(ways: List[Dict[str, Any]], places: List[Dict[str, Any]], s:
     for wy in ways:
         coords = wy.get("coords") or []
         if any((s - pad) <= c[0] <= (n + pad) and (w - pad) <= c[1] <= (e + pad) for c in coords):
-            sig = (wy.get("highway"), wy.get("lit"), tuple(coords[0]), tuple(coords[-1]))
+            sig = (
+                wy.get("highway"),
+                wy.get("lit"),
+                wy.get("foot"),
+                wy.get("sidewalk"),
+                wy.get("bridge"),
+                wy.get("motorroad"),
+                wy.get("access"),
+                tuple(coords[0]),
+                tuple(coords[-1]),
+            )
             if sig not in seen_w:
                 seen_w.add(sig)
                 f_ways.append(wy)

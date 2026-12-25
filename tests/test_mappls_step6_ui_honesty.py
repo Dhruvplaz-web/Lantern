@@ -147,7 +147,9 @@ class TestMapplsStep6UIHonesty(unittest.TestCase):
                 ),
             )
 
-            page.goto(f"{BASE_URL}/?origin=28.6315,77.2167&dest=28.5562,77.1000", wait_until="domcontentloaded")
+            # Test Case B with explicit two_wheeler profile because the Mappls Delhi CP->IGI fixture uses
+            # ~26 min driving speeds, while Item 1 compares Mappls + OSRM foot in parallel for pedestrian.
+            page.goto(f"{BASE_URL}/?origin=28.6315,77.2167&dest=28.5562,77.1000&profile=two_wheeler", wait_until="domcontentloaded")
             page.wait_for_selector(".gmaps-route-card", timeout=15000)
             page.wait_for_timeout(1200)
 
@@ -203,7 +205,9 @@ class TestMapplsStep6UIHonesty(unittest.TestCase):
                 ),
             )
 
-            page.goto(f"{BASE_URL}/?origin=28.6315,77.2167&dest=28.5562,77.1000", wait_until="domcontentloaded")
+            # Test Case B with explicit two_wheeler profile because the Mappls Delhi CP->IGI fixture uses
+            # ~26 min driving speeds, while Item 1 compares Mappls + OSRM foot in parallel for pedestrian.
+            page.goto(f"{BASE_URL}/?origin=28.6315,77.2167&dest=28.5562,77.1000&profile=two_wheeler", wait_until="domcontentloaded")
             page.wait_for_selector("[data-testid^='route-card-']", timeout=15000)
             page.wait_for_timeout(1200)
 

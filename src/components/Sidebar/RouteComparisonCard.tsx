@@ -528,6 +528,33 @@ export const RouteComparisonCard: React.FC<Props> = ({
               </span>
             </div>
 
+            {route.travelProfile === 'pedestrian' && route.pedestrianAudit && route.pedestrianAudit.warnings.length > 0 && (
+              <div
+                data-testid={`pedestrian-warning-${route.id}`}
+                style={{
+                  marginBottom: '6px',
+                  padding: '6px 8px',
+                  borderRadius: '6px',
+                  backgroundColor: route.pedestrianAudit.unverifiedBridgeSamples > 0
+                    ? 'rgba(239, 68, 68, 0.14)'
+                    : 'rgba(245, 158, 11, 0.12)',
+                  border: route.pedestrianAudit.unverifiedBridgeSamples > 0
+                    ? '1px solid rgba(239, 68, 68, 0.4)'
+                    : '1px solid rgba(245, 158, 11, 0.35)',
+                  color: route.pedestrianAudit.unverifiedBridgeSamples > 0 ? '#fecaca' : '#fde68a',
+                  fontSize: '10px',
+                  lineHeight: 1.35,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '3px',
+                }}
+              >
+                {route.pedestrianAudit.warnings.map((w, wi) => (
+                  <div key={wi}>⚠️ {w}</div>
+                ))}
+              </div>
+            )}
+
             {/* Real-time Dynamic Safety Attributes & Shelter Corridor Meters (Expanded when Active) */}
             {isActive && (
               <>
