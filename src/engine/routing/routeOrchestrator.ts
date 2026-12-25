@@ -16,10 +16,10 @@ import {
   resolveOsrmMode,
   findCorridorWaypoints,
   validateWaypointRoute,
-  evaluateCorridorFactors,
   selectRoutesFromPool,
   OsrmRouteResult
 } from './routeHelpers';
+import { fetchOsmSafetyContext, evaluateRouteWithOsmContext } from './safetyScoring';
 
 export type { RouteCollection };
 export { parseOsrmSteps, fetchOsrmRoutes };
@@ -212,12 +212,15 @@ export async function getOrchestratedRoutes(
       throw new Error('Could not reach any road routing provider (Mappls or OSRM). Check your connection and retry.');
     }
 
+    // Phase 2: Query Overpass ONCE around all candidates, then score every candidate uniformly
+    const osmContext = await fetchOsmSafetyContext(rawPool);
+
     const scoredPool = rawPool.map(cand => {
-      const factors = evaluateCorridorFactors(cand.coordinates, activeEvents, cand.maneuvers);
+      const osmScore = evaluateRouteWithOsmContext(cand.coordinates, osmContext, departure, activeEvents);
       return {
         ...cand,
-        factors,
-        score: Number.isFinite(factors.compositeScore) ? factors.compositeScore : null
+        osmScore,
+        score: osmScore.hasSafetyScore ? osmScore.score : null
       };
     });
 
@@ -226,10 +229,12 @@ export async function getOrchestratedRoutes(
     if (isDev) {
       console.debug('[Lantern Routing] Candidate pool:', {
         totalRaw: rawPool.length,
+        osmAvailable: osmContext.available,
         candidates: scoredPool.map(c => ({
           source: c.source,
           durationMinutes: c.durationMinutes,
           distanceMeters: c.distanceMeters,
+          litCoveragePct: Math.round(c.osmScore.litCoverage * 100),
           score: c.score
         })),
         rejected: [
@@ -246,47 +251,75 @@ export async function getOrchestratedRoutes(
       });
     }
 
+    const applyOsmScore = (route: RouteOption, pick: typeof scoredPool[number], isSafestRole = false): RouteOption => {
+      const os = pick.osmScore;
+      const litPct = Math.round(os.litCoverage * 100);
+      return {
+        ...route,
+        safetyScore: os.hasSafetyScore && os.score !== null ? os.score : 0,
+        hasSafetyScore: os.hasSafetyScore,
+        scoreUnavailableReason: os.reason,
+        factors: os.factors,
+        litCoveragePct: litPct,
+        dataSourceLabel: os.source,
+        isRecommendedNightRoute: os.hasSafetyScore && isSafestRole,
+      };
+    };
+
     const fastPick = selection.fastest;
     const safePick = selection.safest ?? selection.fastest;
     const balancedPick = selection.balanced;
 
-    const fastest = calculateFastestRoute(
-      fastPick.coordinates,
-      fastPick.distanceMeters,
-      profile,
-      activeEvents,
-      fastPick.durationMinutes,
-      fastPick.maneuvers,
-      fastPick.source === 'mappls' ? 'mappls' : 'osrm',
+    const fastest = applyOsmScore(
+      calculateFastestRoute(
+        fastPick.coordinates,
+        fastPick.distanceMeters,
+        profile,
+        activeEvents,
+        fastPick.durationMinutes,
+        fastPick.maneuvers,
+        fastPick.source === 'mappls' ? 'mappls' : 'osrm',
+        false
+      ),
+      fastPick,
       false
     );
 
-    const safe = calculateSafestRoute(
-      safePick.coordinates,
-      safePick.distanceMeters,
-      profile,
-      activeEvents,
-      safePick.durationMinutes,
-      safePick.maneuvers,
-      safePick.source === 'mappls' ? 'mappls' : 'osrm',
-      false
+    const safe = applyOsmScore(
+      calculateSafestRoute(
+        safePick.coordinates,
+        safePick.distanceMeters,
+        profile,
+        activeEvents,
+        safePick.durationMinutes,
+        safePick.maneuvers,
+        safePick.source === 'mappls' ? 'mappls' : 'osrm',
+        false
+      ),
+      safePick,
+      true
     );
     if (!selection.safest) {
       safe.noSafetySelection = true;
       safe.hasSafetyScore = false;
+      safe.isRecommendedNightRoute = false;
       safe.scoreUnavailableReason = selection.noSafestReason;
     }
 
-    const swiftSafe = calculateSwiftSafeRoute(
-      balancedPick.coordinates,
-      balancedPick.distanceMeters,
-      profile,
-      activeEvents,
-      balancedPick.durationMinutes,
-      balancedPick.maneuvers,
-      balancedPick.source === 'mappls' ? 'mappls' : 'osrm',
-      false,
-      clampedBeta
+    const swiftSafe = applyOsmScore(
+      calculateSwiftSafeRoute(
+        balancedPick.coordinates,
+        balancedPick.distanceMeters,
+        profile,
+        activeEvents,
+        balancedPick.durationMinutes,
+        balancedPick.maneuvers,
+        balancedPick.source === 'mappls' ? 'mappls' : 'osrm',
+        false,
+        clampedBeta
+      ),
+      balancedPick,
+      false
     );
 
     // Phase 3: Topological Divergence & Identical Route Analysis (ONLY on real road-snapped geometry)

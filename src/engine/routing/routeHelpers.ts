@@ -4,8 +4,6 @@ import {
 import { PUNE_SAFE_HAVENS } from '../../data/safeHavens';
 import { getKnownSafeHavensSync } from '../../services/liveShelterService';
 import { PAN_INDIA_LANDMARKS } from '../../services/geocodingService';
-import { PUNE_DARK_SPOTS } from '../../data/civicAdminData';
-import PAN_INDIA_OPEN_DATA from '../../data/panIndiaOpenData.json';
 
 /**
  * Canonical OSRM routing profile resolver shared identically by ALL solvers.
@@ -49,20 +47,9 @@ export function evaluateCorridorFactors(
     (minHavenDist < 5000 ? Math.max(0.2, Math.min(0.95, Math.exp(-minHavenDist / 650))) : 0.2).toFixed(2)
   );
 
-  const polygons = (PAN_INDIA_OPEN_DATA as any).opencity_streetlight_polygons || [];
-  let polyCoverage = 0;
-  for (let i = 0; i < coords.length; i += sampleStep) {
-    const pt = coords[i];
-    for (const poly of polygons) {
-      if (poly.center && getDistanceMeters(pt, poly.center) <= 2200) {
-        polyCoverage = Math.max(polyCoverage, Number(poly.coverage || 0));
-      }
-    }
-  }
-  // P5: Never use road names (e.g. "Unnamed Road" / "Connecting Road") to estimate lighting.
-  const lighting = Number(
-    Math.max(0.25, Math.min(0.95, polyCoverage > 0 ? polyCoverage * 0.75 + 0.15 : 0.45)).toFixed(2)
-  );
+  // P5 & P6: Never use road names or the 3 hardcoded OpenCity lighting circles.
+  // Synchronous fallback keeps a neutral lighting prior until OSM Overpass context is evaluated.
+  const lighting = 0.45;
 
   const sampleCount = Math.max(1, Math.ceil(coords.length / sampleStep));
   const havenDensity = Math.min(1, nearbyHavenHits / (sampleCount * 1.5));
@@ -139,7 +126,7 @@ export function getMinDistanceToHavens(coords: [number, number][]): number {
 }
 
 /**
- * Checks for proximity to municipal dark spots and active community hazards
+ * Checks for proximity to verified active community hazards (never unsourced static dark spots).
  */
 export function calculateHazardPenalty(coords: [number, number][], activeEvents: DynamicEvent[] = []): number {
   let penalty = 0.0;
@@ -147,14 +134,6 @@ export function calculateHazardPenalty(coords: [number, number][], activeEvents:
 
   for (let i = 0; i < coords.length; i += step) {
     const pt = coords[i];
-    for (const ds of PUNE_DARK_SPOTS) {
-      for (const dsPt of ds.coordinates) {
-        if (getDistanceMeters(pt, dsPt) < 90) {
-          penalty += 0.08;
-          break;
-        }
-      }
-    }
     for (const evt of activeEvents) {
       if (evt.active && getDistanceMeters(pt, evt.coordinates) < 120) {
         penalty += evt.severity * 0.15;

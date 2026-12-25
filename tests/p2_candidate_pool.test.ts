@@ -97,7 +97,19 @@ describe('P2: Unified candidate pool, beta weighting, and honest card deduplicat
     };
 
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input).includes('/api/mappls/')) return new Response('{}', { status: 503 });
+      const u = String(input);
+      if (u.includes('/api/mappls/')) return new Response('{}', { status: 503 });
+      if (u.includes('/api/safety/osm-context')) {
+        return new Response(JSON.stringify({
+          available: true,
+          source: 'OpenStreetMap Overpass',
+          ways: [
+            { lit: 'no', highway: 'residential', coords: [[23.0, 78.0], [23.0, 78.03]] },
+            { lit: 'yes', highway: 'primary', coords: [[23.0, 78.0], [23.01, 78.015], [23.0, 78.03]] },
+          ],
+          places: [],
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
       return new Response(JSON.stringify({ routes: [candFast, candSafe] }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -107,13 +119,22 @@ describe('P2: Unified candidate pool, beta weighting, and honest card deduplicat
     const lowBeta = await getRoadAlignedRoutes(origin, dest, 0.0, [], 'four_wheeler');
     const highBeta = await getRoadAlignedRoutes(origin, dest, 1.5, [], 'four_wheeler');
     expect(lowBeta.balanced.durationMinutes).toBe(10);
-    // When candSafe has >= score of candFast and beta=1.5, Balanced prefers highest score (or tie-breaks)
+    expect(highBeta.balanced.durationMinutes).toBe(13);
     expect(highBeta.balanced.betaUsed).toBe(1.5);
 
     // 1-candidate case renders a single deduplicated card in RouteComparisonCard with the true reason
     clearOrchestratorCache();
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input).includes('/api/mappls/')) return new Response('{}', { status: 503 });
+      const u = String(input);
+      if (u.includes('/api/mappls/')) return new Response('{}', { status: 503 });
+      if (u.includes('/api/safety/osm-context')) {
+        return new Response(JSON.stringify({
+          available: true,
+          source: 'OpenStreetMap Overpass',
+          ways: [{ lit: 'yes', highway: 'primary', coords: [[23.0, 78.0], [23.0, 78.03]] }],
+          places: [],
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
       return new Response(JSON.stringify({ routes: [candFast] }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },

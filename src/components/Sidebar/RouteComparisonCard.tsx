@@ -109,8 +109,14 @@ export const RouteComparisonCard: React.FC<Props> = ({
     }
   };
 
-  // Only flag the fastest route when its OWN estimate is materially below the safe route's.
-  const safeScoreGap = (!routes.safe.isOfflineSynthetic && !routes.fastest.isOfflineSynthetic)
+  // Only flag the fastest route when both routes have real scores and fastest is materially lower.
+  const safeScoreGap = (
+    !routes.safe.isOfflineSynthetic &&
+    !routes.fastest.isOfflineSynthetic &&
+    routes.safe.hasSafetyScore !== false &&
+    routes.fastest.hasSafetyScore !== false &&
+    !routes.safe.noSafetySelection
+  )
     ? routes.safe.safetyScore - routes.fastest.safetyScore
     : 0;
 
@@ -296,8 +302,9 @@ export const RouteComparisonCard: React.FC<Props> = ({
         </div>
       )}
 
-      {displayCards.map(({ primary: route, mergedRoutes }) => {
-        const isActive = mergedRoutes.some(m => m.id === activeRouteId);
+      {displayCards.map(({ primary: route, mergedRoutes }, cardIndex) => {
+        const anyMatchedActive = displayCards.some(c => c.mergedRoutes.some(m => m.id === activeRouteId));
+        const isActive = anyMatchedActive ? mergedRoutes.some(m => m.id === activeRouteId) : cardIndex === 0;
         const hasScore = !route.isOfflineSynthetic && route.hasSafetyScore !== false;
         const scoreColor = hasScore ? getScoreColor(route.safetyScore) : 'var(--text-muted)';
         const badge = getRouteBadge(route.routeType);
@@ -467,6 +474,33 @@ export const RouteComparisonCard: React.FC<Props> = ({
                   Powered by Mappls (MapmyIndia)
                 </span>
               )}
+            </div>
+
+            {/* P6: Show data coverage, source, and explicit "Not enough data to rate" on every card */}
+            <div
+              data-testid={`route-coverage-${route.id}`}
+              style={{
+                fontSize: '10px',
+                color: hasScore ? 'var(--text-muted)' : '#fde68a',
+                marginBottom: '6px',
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: '6px',
+                alignItems: 'center'
+              }}
+            >
+              {!hasScore && (
+                <span style={{ fontWeight: 700 }}>
+                  {route.scoreUnavailableReason || 'Not enough data to rate'}
+                </span>
+              )}
+              <span>
+                {typeof route.litCoveragePct === 'number'
+                  ? `Lit data: ${route.litCoveragePct}%`
+                  : 'Lit data: night map / OSM'}
+                {' · '}
+                Source: {route.dataSourceLabel || (route.engineSource === 'lantern_city_graph' ? 'Lantern night map (OpenStreetMap)' : 'OpenStreetMap Overpass')}
+              </span>
             </div>
 
             {/* Real-time Dynamic Safety Attributes & Shelter Corridor Meters (Expanded when Active) */}

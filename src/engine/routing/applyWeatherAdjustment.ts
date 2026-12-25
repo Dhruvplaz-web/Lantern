@@ -22,7 +22,7 @@ function adjustSingleRoute(
   floorScore: number,
   penaltyMultiplier: number
 ): RouteOption {
-  if (route.isOfflineSynthetic) {
+  if (route.isOfflineSynthetic || route.hasSafetyScore === false) {
     return {
       ...route,
       factors: route.factors ? { ...route.factors } : route.factors,
@@ -77,14 +77,15 @@ export function applyWeatherAdjustment<T extends RouteBundle>(
   routes: T,
   weatherProfile: WeatherAdjustmentProfile | null | undefined
 ): T {
-  const safe = adjustSingleRoute(routes.safe, weatherProfile, 25, 1);
-  const fastest = adjustSingleRoute(routes.fastest, weatherProfile, 10, 1.4);
-  const balanced = adjustSingleRoute(routes.balanced, weatherProfile, 20, 1);
+  // P6: Same weather rule and penalty for every route (never penalize Fastest 1.4x).
+  const safe = adjustSingleRoute(routes.safe, weatherProfile, 10, 1);
+  const fastest = adjustSingleRoute(routes.fastest, weatherProfile, 10, 1);
+  const balanced = adjustSingleRoute(routes.balanced, weatherProfile, 10, 1);
   const swiftSafe = routes.swiftSafe
-    ? adjustSingleRoute(routes.swiftSafe, weatherProfile, 20, 1)
+    ? adjustSingleRoute(routes.swiftSafe, weatherProfile, 10, 1)
     : undefined;
   const transit = routes.transit
-    ? adjustSingleRoute(routes.transit, weatherProfile, 20, 1)
+    ? adjustSingleRoute(routes.transit, weatherProfile, 10, 1)
     : undefined;
 
   return {

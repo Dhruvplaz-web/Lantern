@@ -810,12 +810,14 @@ from api.live_share import router as live_share_router
 from api.ai_assess import router as ai_assess_router
 from api.accounts import router as accounts_router
 from api.civic import router as civic_router
+from api.safety_overpass import router as safety_overpass_router
 from api import state_store
 app.include_router(mappls_router)
 app.include_router(live_share_router)
 app.include_router(ai_assess_router)
 app.include_router(accounts_router)
 app.include_router(civic_router)
+app.include_router(safety_overpass_router)
 
 if __name__ == "__main__":
     import uvicorn

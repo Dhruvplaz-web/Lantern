@@ -109,6 +109,8 @@ export interface RouteOption {
   hasSafetyScore?: boolean;
   scoreUnavailableReason?: string;
   noSafetySelection?: boolean;
+  litCoveragePct?: number;
+  dataSourceLabel?: string;
   sharedRoles?: Array<'safe' | 'balanced' | 'fastest'>;
 }
 
