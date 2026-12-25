@@ -25,13 +25,13 @@ import { AppLanguage } from '../../types/routing';
 import { getTranslation } from '../../services/localizationService';
 
 interface Props {
-  userCoordinates?: [number, number]; // [lat, lng] from live telemetry / GPS
+  userCoordinates?: [number, number] | null; // [lat, lng] from live telemetry / GPS
   onSelectDestination?: (location: PuneLocation) => void;
   currentLanguage?: AppLanguage;
 }
 
 export const NecessityDropdown: React.FC<Props> = ({
-  userCoordinates = [18.5204, 73.8567],
+  userCoordinates = null,
   onSelectDestination,
   currentLanguage = 'en'
 }) => {
@@ -39,18 +39,21 @@ export const NecessityDropdown: React.FC<Props> = ({
   const [isOpen, setIsOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<EmergencyServiceCategory | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [currentCoords, setCurrentCoords] = useState<[number, number]>(userCoordinates);
+  const [currentCoords, setCurrentCoords] = useState<[number, number] | null>(userCoordinates);
   const [isLocating, setIsLocating] = useState(false);
-  const [gpsStatusText, setGpsStatusText] = useState<string>('Live Real-Time GPS Active');
+  const [gpsStatusText, setGpsStatusText] = useState<string>(userCoordinates ? 'Live Real-Time GPS Active' : 'Waiting for starting point');
 
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  // Sync coords from props if changed
+  // Sync coords from props only when scalar values change (prevents render loops on new array refs)
   useEffect(() => {
-    if (userCoordinates && userCoordinates.length === 2) {
-      setCurrentCoords(userCoordinates);
+    if (!userCoordinates || userCoordinates.length !== 2) {
+      setCurrentCoords(prev => (prev === null ? prev : null));
+      return;
     }
-  }, [userCoordinates]);
+    const [lat, lng] = userCoordinates;
+    setCurrentCoords(prev => (prev && prev[0] === lat && prev[1] === lng ? prev : [lat, lng]));
+  }, [userCoordinates?.[0], userCoordinates?.[1]]);
 
   // Handle outside click & escape key
   useEffect(() => {
@@ -115,6 +118,7 @@ export const NecessityDropdown: React.FC<Props> = ({
 
   // Compute sorted items with real-time distance from user's current coordinates
   const sortedNecessities = useMemo(() => {
+    if (!currentCoords) return [];
     const [userLat, userLng] = currentCoords;
     const itemsPool = getEmergencyNecessitiesSync([userLat, userLng]);
 

@@ -115,6 +115,17 @@ def _parse_trip(trip: Dict[str, Any]) -> Dict[str, Any] | None:
     }
 
 
+@router.get("/valhalla/status")
+async def valhalla_status():
+    """Returns whether optional Valhalla pedestrian routing is configured without triggering 503."""
+    valhalla_url = os.environ.get("VALHALLA_URL", "").strip().rstrip("/")
+    is_public_demo = bool(valhalla_url) and any(host in valhalla_url.lower() for host in _PUBLIC_DEMO_HOSTS)
+    return {
+        "available": bool(valhalla_url),
+        "is_public_demo": is_public_demo,
+    }
+
+
 @router.post("/valhalla")
 async def route_via_valhalla(req: ValhallaRouteRequest):
     valhalla_url = os.environ.get("VALHALLA_URL", "").strip().rstrip("/")
