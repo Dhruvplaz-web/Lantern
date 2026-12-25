@@ -27,12 +27,21 @@ export interface OsmPlaceFeature {
   opening_hours?: string | null;
 }
 
+export interface OsmBarrierFeature {
+  kind: string;
+  lat: number;
+  lon: number;
+  foot?: string;
+  access?: string;
+}
+
 export interface OsmSafetyContext {
   available: boolean;
   source: string;
   dataDate?: string;
   ways: OsmWayFeature[];
   places: OsmPlaceFeature[];
+  barriers?: OsmBarrierFeature[];
   reason?: string;
 }
 
@@ -360,24 +369,14 @@ export function auditPedestrianRoute(
 
   const verifiedPedestrianPct = Math.round((verifiedPedestrianSamples / totalSamples) * 100);
   const unknownAccessPct = Math.round((unknownAccessSamples / totalSamples) * 100);
-  const prohibitedReasons = Array.from(prohibitedReasonSet);
   const hasPedestrianEvidence =
     prohibitedSamples === 0 &&
     unverifiedBridgeSamples === 0 &&
     verifiedPedestrianPct >= 50;
 
-  const status: PedestrianAudit['status'] =
-    prohibitedSamples > 0
-      ? 'prohibited'
-      : hasPedestrianEvidence
-        ? 'verified'
-        : verifiedPedestrianSamples > 0
-          ? 'partial'
-          : 'unknown';
-
   const warnings: string[] = [];
   if (prohibitedSamples > 0) {
-    warnings.push(`Prohibited walking segment(s) detected: ${prohibitedReasons.join(', ')}.`);
+    warnings.push(`Prohibited walking segment(s) detected: ${Array.from(prohibitedReasonSet).join(', ')}.`);
   }
   if (unverifiedBridgeSamples > 0) {
     const estMeters = unverifiedBridgeSamples * SAFETY_SCORE_CONFIG.sampleIntervalMeters;
@@ -391,8 +390,49 @@ export function auditPedestrianRoute(
     warnings.push(`Pedestrian access & sidewalks unverified on ${unknownAccessPct}% of this route in OpenStreetMap — proceed with caution.`);
   }
 
+  // G2: Audit OSM barrier/gate nodes along the route (within 15 m).
+  let ambiguousGates = 0;
+  for (const br of ctx.barriers || []) {
+    if (!Number.isFinite(br.lat) || !Number.isFinite(br.lon)) continue;
+    const d = distanceToPolylineMeters([br.lat, br.lon], coords);
+    if (d > SAFETY_SCORE_CONFIG.wayMatchMaxDistanceMeters) continue;
+
+    const kind = (br.kind || 'gate').toLowerCase();
+    const bFoot = (br.foot || '').toLowerCase();
+    const bAccess = (br.access || '').toLowerCase();
+
+    if (FOOT_PROHIBITED_VALUES.has(bFoot) || (bAccess === 'no' && !FOOT_ALLOWED_VALUES.has(bFoot))) {
+      prohibitedSamples++;
+      prohibitedReasonSet.add(`barrier=${kind} (${bFoot ? `foot=${bFoot}` : 'access=no'})`);
+      continue;
+    }
+    if (kind === 'wicket_gate' || kind === 'kissing_gate' || FOOT_ALLOWED_VALUES.has(bFoot)) {
+      continue;
+    }
+    if (kind === 'gate' || kind === 'lift_gate' || kind === 'swing_gate' || bAccess === 'private') {
+      ambiguousGates++;
+    }
+  }
+  const updatedProhibitedReasons = Array.from(prohibitedReasonSet);
+  const updatedStatus: PedestrianAudit['status'] =
+    prohibitedSamples > 0
+      ? 'prohibited'
+      : hasPedestrianEvidence
+        ? 'verified'
+        : verifiedPedestrianSamples > 0
+          ? 'partial'
+          : 'unknown';
+  if (ambiguousGates > 0) {
+    warnings.push(
+      `Passes ${ambiguousGates} gate/barrier node(s) without explicit foot=yes permission — possible locked gate or private access at night.`
+    );
+  }
+  const gateBlockedWarnings = prohibitedSamples > 0 && updatedProhibitedReasons.some(r => r.startsWith('barrier='))
+    ? [`Prohibited gate/barrier detected: ${updatedProhibitedReasons.filter(r => r.startsWith('barrier=')).join(', ')}.`]
+    : [];
+
   return {
-    status,
+    status: updatedStatus,
     prohibitedSamples,
     unverifiedBridgeSamples,
     verifiedPedestrianSamples,
@@ -400,9 +440,9 @@ export function auditPedestrianRoute(
     totalSamples,
     verifiedPedestrianPct,
     unknownAccessPct,
-    prohibitedReasons,
-    warnings,
-    hasPedestrianEvidence,
+    prohibitedReasons: updatedProhibitedReasons,
+    warnings: [...gateBlockedWarnings, ...warnings],
+    hasPedestrianEvidence: prohibitedSamples === 0 && hasPedestrianEvidence,
   };
 }
 
@@ -590,6 +630,7 @@ export async function fetchOsmSafetyContext(
       ...(rawDate ? { dataDate: rawDate } : {}),
       ways: Array.isArray(data?.ways) ? data.ways : [],
       places: Array.isArray(data?.places) ? data.places : [],
+      ...(Array.isArray(data?.barriers) ? { barriers: data.barriers } : {}),
       reason: typeof data?.reason === 'string' ? data.reason : undefined,
     };
   } catch (err: any) {

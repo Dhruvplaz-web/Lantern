@@ -19,6 +19,7 @@ from typing import Dict, List, Tuple
 DEFAULT_BBOX = (18.43, 73.70, 18.70, 73.96)
 DEFAULT_OUT = Path(__file__).resolve().parents[1] / "api" / "data" / "pune_osm_context.json.gz"
 AMENITIES = {"police", "hospital", "pharmacy", "fuel"}
+BARRIER_KINDS = {"gate", "lift_gate", "swing_gate", "wicket_gate", "block", "bollard", "kissing_gate"}
 
 
 def _read_varint(buf: bytes, pos: int) -> Tuple[int, int]:
@@ -113,6 +114,7 @@ def extract_osm_context(pbf_path: Path, bbox: Tuple[float, float, float, float])
     min_lat, min_lon, max_lat, max_lon = bbox
     node_coords: Dict[int, Tuple[float, float]] = {}
     places: List[Dict[str, object]] = []
+    barriers: List[Dict[str, object]] = []
     ways: List[Dict[str, object]] = []
 
     with open(pbf_path, "rb") as fh:
@@ -163,6 +165,9 @@ def extract_osm_context(pbf_path: Path, bbox: Tuple[float, float, float, float])
                             cur_lat += d_lats[idx]
                             cur_lon += d_lons[idx]
                             am = ""
+                            br = ""
+                            b_foot = ""
+                            b_access = ""
                             oh = None
                             while kv_idx < kv_len:
                                 k = kv[kv_idx]
@@ -176,6 +181,12 @@ def extract_osm_context(pbf_path: Path, bbox: Tuple[float, float, float, float])
                                     am = strings[v].lower()
                                 elif sk == "opening_hours":
                                     oh = strings[v]
+                                elif sk == "barrier":
+                                    br = strings[v].strip().lower()
+                                elif sk == "foot":
+                                    b_foot = strings[v].strip().lower()
+                                elif sk == "access":
+                                    b_access = strings[v].strip().lower()
                             lat = 1e-9 * (lat_off + gran * cur_lat)
                             lon = 1e-9 * (lon_off + gran * cur_lon)
                             if min_lat <= lat <= max_lat and min_lon <= lon <= max_lon:
@@ -187,6 +198,14 @@ def extract_osm_context(pbf_path: Path, bbox: Tuple[float, float, float, float])
                                         "lat": rlat,
                                         "lon": rlon,
                                         **({"opening_hours": oh} if oh else {}),
+                                    })
+                                if br in BARRIER_KINDS:
+                                    barriers.append({
+                                        "kind": br,
+                                        "lat": rlat,
+                                        "lon": rlon,
+                                        **({"foot": b_foot} if b_foot else {}),
+                                        **({"access": b_access} if b_access else {}),
                                     })
                     elif gf == 3:  # Way
                         keys, vals, refs = [], [], []
@@ -257,6 +276,7 @@ def extract_osm_context(pbf_path: Path, bbox: Tuple[float, float, float, float])
         "bbox": [min_lat, min_lon, max_lat, max_lon],
         "ways": ways,
         "places": places,
+        "barriers": barriers,
     }
 
 

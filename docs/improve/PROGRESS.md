@@ -8,7 +8,7 @@ Branch: `improve/v2` (from `fix/master` at `9159a58`)
 - [x] **Phase 3 — Critical Review** (`docs/improve/REVIEW.md`)
 - [ ] **Phase 4 — Build (G1–G7)**
   - [x] `G1` — Real-only lighting + `"More help nearby"` + `TripFeedbackCreate` fix
-  - [ ] `G2` — OSM `barrier=gate` / `access=private` pedestrian blocking & warnings
+  - [x] `G2` — OSM `barrier=gate` / `access=private` pedestrian blocking & warnings
   - [ ] `G5` — Sanitize `src/engine/cityGraph/scoring.ts` (remove VIIRS/GHSL/`LIGHT_PRIOR`/pole-as-lamp)
   - [ ] `G3` — Android background tracking plan & web honesty check (no silent SMS)
   - [ ] `G4` — Persistent SQLite path health warning & migration idempotency

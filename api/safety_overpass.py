@@ -118,9 +118,13 @@ def _normalize_sidewalk(tags: Dict[str, Any]) -> Optional[str]:
     return None
 
 
+BARRIER_KINDS = ("gate", "lift_gate", "swing_gate", "wicket_gate", "block", "bollard", "kissing_gate")
+
+
 def _parse_overpass_elements(elements: List[Dict[str, Any]]) -> Dict[str, Any]:
     ways: List[Dict[str, Any]] = []
     places: List[Dict[str, Any]] = []
+    barriers: List[Dict[str, Any]] = []
     for el in elements:
         tags = el.get("tags") or {}
         if not isinstance(tags, dict):
@@ -177,7 +181,26 @@ def _parse_overpass_elements(elements: List[Dict[str, Any]]) -> Dict[str, Any]:
                     "lon": round(float(lon), 6),
                     "opening_hours": str(oh).strip() if isinstance(oh, str) and oh.strip() else None,
                 })
-    return {"ways": ways, "places": places}
+
+        barrier_raw = tags.get("barrier")
+        if el_type == "node" and isinstance(barrier_raw, str):
+            bkind = barrier_raw.strip().lower()
+            lat = el.get("lat")
+            lon = el.get("lon")
+            if bkind in BARRIER_KINDS and isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
+                b_entry: Dict[str, Any] = {
+                    "kind": bkind,
+                    "lat": round(float(lat), 6),
+                    "lon": round(float(lon), 6),
+                }
+                bf = tags.get("foot")
+                if isinstance(bf, str) and bf.strip():
+                    b_entry["foot"] = bf.strip().lower()
+                ba = tags.get("access")
+                if isinstance(ba, str) and ba.strip():
+                    b_entry["access"] = ba.strip().lower()
+                barriers.append(b_entry)
+    return {"ways": ways, "places": places, "barriers": barriers}
 
 
 async def _post_overpass(mirror: str, query: str) -> httpx.Response:
@@ -201,6 +224,7 @@ def _load_preload_index() -> Optional[Dict[str, Any]]:
         bbox = raw.get("bbox")
         ways = raw.get("ways") or []
         places = raw.get("places") or []
+        barriers = raw.get("barriers") or []
         if not (isinstance(bbox, list) and len(bbox) == 4):
             return None
         way_buckets: Dict[Tuple[int, int], List[int]] = {}
@@ -226,6 +250,13 @@ def _load_preload_index() -> Optional[Dict[str, Any]]:
                 int(math.floor(float(pl["lon"]) / _PRELOAD_GRID_STEP)),
             )
             place_buckets.setdefault(key, []).append(idx)
+        barrier_buckets: Dict[Tuple[int, int], List[int]] = {}
+        for idx, br in enumerate(barriers):
+            key = (
+                int(math.floor(float(br["lat"]) / _PRELOAD_GRID_STEP)),
+                int(math.floor(float(br["lon"]) / _PRELOAD_GRID_STEP)),
+            )
+            barrier_buckets.setdefault(key, []).append(idx)
         raw_date = raw.get("data_date") or raw.get("extracted_at") or raw.get("generated_at")
         data_date = str(raw_date).strip() if isinstance(raw_date, str) and raw_date.strip() else None
         _preload_index = {
@@ -234,8 +265,10 @@ def _load_preload_index() -> Optional[Dict[str, Any]]:
             "data_date": data_date,
             "ways": ways,
             "places": places,
+            "barriers": barriers,
             "way_buckets": way_buckets,
             "place_buckets": place_buckets,
+            "barrier_buckets": barrier_buckets,
         }
         return _preload_index
     except Exception:
@@ -259,20 +292,29 @@ def _lookup_preload(s: float, w: float, n: float, e: float) -> Optional[Dict[str
 
     way_ids: set[int] = set()
     place_ids: set[int] = set()
+    barrier_ids: set[int] = set()
     way_buckets = index["way_buckets"]
     place_buckets = index["place_buckets"]
+    barrier_buckets = index.get("barrier_buckets") or {}
     for rr in range(r0, r1 + 1):
         for cc in range(c0, c1 + 1):
             way_ids.update(way_buckets.get((rr, cc), ()))
             place_ids.update(place_buckets.get((rr, cc), ()))
+            barrier_ids.update(barrier_buckets.get((rr, cc), ()))
 
     all_ways = index["ways"]
     all_places = index["places"]
+    all_barriers = index.get("barriers") or []
     ways = [all_ways[i] for i in sorted(way_ids)]
     places = [
         all_places[i]
         for i in sorted(place_ids)
         if s <= all_places[i]["lat"] <= n and w <= all_places[i]["lon"] <= e
+    ]
+    barriers = [
+        all_barriers[i]
+        for i in sorted(barrier_ids)
+        if s <= all_barriers[i]["lat"] <= n and w <= all_barriers[i]["lon"] <= e
     ]
     out = {
         "available": True,
@@ -281,6 +323,7 @@ def _lookup_preload(s: float, w: float, n: float, e: float) -> Optional[Dict[str
         "bbox": [round(s, 3), round(w, 3), round(n, 3), round(e, 3)],
         "ways": ways,
         "places": places,
+        "barriers": barriers,
     }
     if index.get("data_date"):
         out["data_date"] = index["data_date"]
@@ -344,6 +387,7 @@ def _build_overpass_query(tb: Tuple[float, float, float, float]) -> str:
         f"[out:json][timeout:10];\n"
         f"(\n"
         f'  way["highway"]({tb[0]},{tb[1]},{tb[2]},{tb[3]});\n'
+        f'  node["barrier"~"^(gate|lift_gate|swing_gate|wicket_gate|block|bollard|kissing_gate)$"]({tb[0]},{tb[1]},{tb[2]},{tb[3]});\n'
         f'  node["amenity"~"^(police|hospital|pharmacy|fuel)$"]({tb[0]},{tb[1]},{tb[2]},{tb[3]});\n'
         f'  way["amenity"~"^(police|hospital|pharmacy|fuel)$"]({tb[0]},{tb[1]},{tb[2]},{tb[3]});\n'
         f");\n"
