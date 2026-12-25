@@ -187,11 +187,19 @@ export const RouteComparisonCard: React.FC<Props> = ({
     ).length;
   }, [routes.safe.coordinates]);
 
+  const outsidePuneCoverage = useMemo(() => {
+    const pt = routes.safe.coordinates[0];
+    if (!pt) return false;
+    const [lat, lon] = pt;
+    return lat < 18.43 || lat > 18.70 || lon < 73.70 || lon > 73.96;
+  }, [routes.safe.coordinates]);
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
       {/* Honest Per-City Data Coverage Indicator */}
-      {originHavensCount < 3 && (
+      {(originHavensCount < 3 || outsidePuneCoverage) && (
         <div
+          data-testid="limited-data-notice"
           style={{
             padding: '7px 10px',
             borderRadius: '8px',
@@ -202,7 +210,11 @@ export const RouteComparisonCard: React.FC<Props> = ({
             lineHeight: 1.35
           }}
         >
-          <strong>Limited data here:</strong> Only {originHavensCount} safe haven(s) with a known location are indexed near this route. In an emergency, dial 112.
+          <strong>Limited data here:</strong>{' '}
+          {outsidePuneCoverage
+            ? 'This area is outside Lantern’s preloaded Pune/PCMC OpenStreetMap extract. '
+            : ''}
+          Only {originHavensCount} safe haven(s) with a known location are indexed near this route. In an emergency, dial 112.
         </div>
       )}
       {/* Inline advisory: what the scores are and are not */}
