@@ -20,7 +20,7 @@ Branch: `improve/v2` (from `fix/master` at `9159a58`)
   - [x] FAST (1–7)
   - [x] LOOKS GOOD (8–13 + WCAG 2.2 AA + Hindi/Marathi review flag)
   - [x] SCALABLE (20–25: `ACTIVE_RIDE_SESSIONS` -> SQLite, `Idempotency-Key`, docs)
-- [ ] **Phase 6 — Verify & Report** (`docs/improve/FINAL_REPORT.md`)
+- [x] **Phase 6 — Verify & Report** (`docs/improve/FINAL_REPORT.md`)
 
 ## Dead / Disconnected Prototype Files (kept intact — NOT deleted per rules)
 - `src/engine/mlSafetyModel.ts` (disconnected heuristic model)
