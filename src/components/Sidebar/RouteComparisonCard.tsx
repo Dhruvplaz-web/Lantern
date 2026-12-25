@@ -18,6 +18,10 @@ interface Props {
     alternatives?: RouteOption[];
     candidateSummary?: CandidatePoolSummary;
     safeUnavailableReason?: string;
+    helpDataAvailable?: boolean;
+    moreHelpNearbyRouteId?: string;
+    helpDataSource?: string;
+    helpDataDate?: string;
   };
   activeRouteId: string;
   onSelectRoute: (id: string) => void;
@@ -308,6 +312,11 @@ export const RouteComparisonCard: React.FC<Props> = ({
           }}
         >
           <strong>No Safest route selected:</strong> {routes.safeUnavailableReason || routes.safe.scoreUnavailableReason}
+          {routes.helpDataAvailable === false && (
+            <div data-testid="help-data-missing-note" style={{ marginTop: '3px', color: 'var(--text-secondary)', fontSize: '10px' }}>
+              Open-place and emergency-help data is also unavailable for these routes — compare raw time and distance only.
+            </div>
+          )}
         </div>
       )}
 
@@ -468,6 +477,30 @@ export const RouteComparisonCard: React.FC<Props> = ({
                   }}
                 >
                   {route.isOfflineSynthetic ? 'Offline (no safety rating)' : 'Safety unknown'}
+                </span>
+              )}
+
+              {!hasScore && route.isMoreHelpNearby && route.helpNearbySummary && (
+                <span
+                  data-testid="more-help-nearby-badge"
+                  style={{
+                    fontSize: '9px',
+                    fontWeight: 700,
+                    padding: '2px 6px',
+                    borderRadius: '4px',
+                    backgroundColor: 'rgba(148, 163, 184, 0.16)',
+                    color: '#e2e8f0',
+                    border: '1px solid rgba(245, 158, 11, 0.45)',
+                    whiteSpace: 'normal',
+                    lineHeight: 1.3
+                  }}
+                  title="Ranked only by nearby open places, police stations, and hospitals — NOT a safety or lighting rating."
+                >
+                  {pick(
+                    `More help nearby · Not a safety rating (open ${route.helpNearbySummary.openPlacePct}%, police/hosp ${route.helpNearbySummary.emergencyPct}%, ${route.helpNearbySummary.source}${route.helpNearbySummary.dataDate ? ` · ${route.helpNearbySummary.dataDate}` : ''})`,
+                    `पास में अधिक सहायता · सुरक्षा रेटिंग नहीं (खुली जगहें ${route.helpNearbySummary.openPlacePct}%, पुलिस/अस्पताल ${route.helpNearbySummary.emergencyPct}%, ${route.helpNearbySummary.source}${route.helpNearbySummary.dataDate ? ` · ${route.helpNearbySummary.dataDate}` : ''})`,
+                    `जवळ अधिक मदत · सुरक्षा गुणांकन नाही (खुली ठिकाणे ${route.helpNearbySummary.openPlacePct}%, पोलीस/रुग्णालय ${route.helpNearbySummary.emergencyPct}%, ${route.helpNearbySummary.source}${route.helpNearbySummary.dataDate ? ` · ${route.helpNearbySummary.dataDate}` : ''})`
+                  )}
                 </span>
               )}
 

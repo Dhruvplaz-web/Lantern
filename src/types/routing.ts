@@ -114,6 +114,13 @@ export interface RouteOption {
   dataSourceLabel?: string;
   sharedRoles?: Array<'safe' | 'balanced' | 'fastest'>;
   pedestrianAudit?: PedestrianAudit;
+  isMoreHelpNearby?: boolean;
+  helpNearbySummary?: {
+    openPlacePct: number;
+    emergencyPct: number;
+    source: string;
+    dataDate?: string;
+  };
 }
 
 export interface PedestrianAudit {
@@ -163,6 +170,10 @@ export interface RouteCollection {
   candidateSummary?: CandidatePoolSummary;
   divergenceAnalysis?: RouteDivergenceAnalysis;
   safeUnavailableReason?: string;
+  helpDataAvailable?: boolean;
+  moreHelpNearbyRouteId?: string;
+  helpDataSource?: string;
+  helpDataDate?: string;
 }
 
 export type SafeHavenType =

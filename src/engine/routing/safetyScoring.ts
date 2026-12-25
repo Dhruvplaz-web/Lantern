@@ -30,6 +30,7 @@ export interface OsmPlaceFeature {
 export interface OsmSafetyContext {
   available: boolean;
   source: string;
+  dataDate?: string;
   ways: OsmWayFeature[];
   places: OsmPlaceFeature[];
   reason?: string;
@@ -577,9 +578,16 @@ export async function fetchOsmSafetyContext(
       return { available: false, source: 'OpenStreetMap Overpass', ways: [], places: [] };
     }
     const data = await res.json();
+    const rawDate =
+      typeof data?.data_date === 'string' && data.data_date.trim()
+        ? data.data_date.trim()
+        : typeof data?.snapshot_date === 'string' && data.snapshot_date.trim()
+          ? data.snapshot_date.trim()
+          : undefined;
     return {
       available: Boolean(data?.available),
       source: String(data?.source || 'OpenStreetMap Overpass'),
+      ...(rawDate ? { dataDate: rawDate } : {}),
       ways: Array.isArray(data?.ways) ? data.ways : [],
       places: Array.isArray(data?.places) ? data.places : [],
       reason: typeof data?.reason === 'string' ? data.reason : undefined,

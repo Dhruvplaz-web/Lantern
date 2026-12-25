@@ -786,7 +786,7 @@ async def update_ride_monitoring(
     return {"status": "ok", "ride_id": ride_id, "monitoring": req.monitoring_enabled}
 
 class TripFeedbackCreate(BaseModel):
-    route_type: Optional[Literal["safe", "balanced", "fastest", "transit"]] = None
+    route_type: Optional[Literal["safe", "balanced", "fastest", "transit", "alternative"]] = None
     rating: int = Field(..., ge=1, le=5)
     tags: List[Literal["lit", "shops", "police", "dark", "isolated", "dogs"]] = Field(default_factory=list, max_length=6)
     comment: Optional[str] = Field(default=None, max_length=500)
@@ -794,7 +794,7 @@ class TripFeedbackCreate(BaseModel):
     hour: Optional[int] = Field(default=None, ge=0, le=23)
     travel_mode: Optional[Literal["pedestrian", "two_wheeler", "four_wheeler", "transit"]] = None
     predicted_score: Optional[int] = Field(default=None, ge=0, le=100)
-    engine: Optional[Literal["lantern_city_graph", "mappls", "osrm", "nasa_blended", "offline_fallback"]] = None
+    engine: Optional[Literal["lantern_city_graph", "mappls", "osrm", "valhalla", "nasa_blended", "offline_fallback"]] = None
 
 
 @app.post("/api/feedback")

@@ -226,9 +226,12 @@ def _load_preload_index() -> Optional[Dict[str, Any]]:
                 int(math.floor(float(pl["lon"]) / _PRELOAD_GRID_STEP)),
             )
             place_buckets.setdefault(key, []).append(idx)
+        raw_date = raw.get("data_date") or raw.get("extracted_at") or raw.get("generated_at")
+        data_date = str(raw_date).strip() if isinstance(raw_date, str) and raw_date.strip() else None
         _preload_index = {
             "bbox": [float(v) for v in bbox],
             "source": str(raw.get("source") or "OpenStreetMap (preloaded extract, ODbL)"),
+            "data_date": data_date,
             "ways": ways,
             "places": places,
             "way_buckets": way_buckets,
@@ -271,7 +274,7 @@ def _lookup_preload(s: float, w: float, n: float, e: float) -> Optional[Dict[str
         for i in sorted(place_ids)
         if s <= all_places[i]["lat"] <= n and w <= all_places[i]["lon"] <= e
     ]
-    return {
+    out = {
         "available": True,
         "source": index["source"],
         "cached": True,
@@ -279,6 +282,9 @@ def _lookup_preload(s: float, w: float, n: float, e: float) -> Optional[Dict[str
         "ways": ways,
         "places": places,
     }
+    if index.get("data_date"):
+        out["data_date"] = index["data_date"]
+    return out
 
 
 def _tile_coords_for_bbox(s: float, w: float, n: float, e: float) -> List[Tuple[float, float, float, float]]:

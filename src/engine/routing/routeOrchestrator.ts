@@ -82,7 +82,11 @@ function cloneRouteCollection(c: RouteCollection): RouteCollection {
       }
     } : {}),
     divergenceAnalysis: c.divergenceAnalysis ? { ...c.divergenceAnalysis } : undefined,
-    ...(c.safeUnavailableReason ? { safeUnavailableReason: c.safeUnavailableReason } : {})
+    ...(c.safeUnavailableReason ? { safeUnavailableReason: c.safeUnavailableReason } : {}),
+    ...(typeof c.helpDataAvailable === 'boolean' ? { helpDataAvailable: c.helpDataAvailable } : {}),
+    ...(c.moreHelpNearbyRouteId ? { moreHelpNearbyRouteId: c.moreHelpNearbyRouteId } : {}),
+    ...(c.helpDataSource ? { helpDataSource: c.helpDataSource } : {}),
+    ...(c.helpDataDate ? { helpDataDate: c.helpDataDate } : {})
   };
 }
 
@@ -553,6 +557,67 @@ export async function getOrchestratedRoutes(
       ...duplicateOrUnshownRejects,
     ];
 
+    // When no safety score exists, never pick "Safest". Optionally rank "More help nearby"
+    // strictly by open places + police/hospitals with source & date (never a safety rating).
+    let helpDataAvailable: boolean | undefined;
+    let moreHelpNearbyRouteId: string | undefined;
+    let helpDataSource: string | undefined;
+    let helpDataDate: string | undefined;
+
+    if (!selection.safest) {
+      helpDataSource = osmContext.source;
+      helpDataDate = osmContext.dataDate;
+      const allDisplayed: Array<{ route: RouteOption; pick: typeof scoredPool[number] }> = [
+        { route: fastest, pick: fastPick },
+        { route: swiftSafe, pick: balancedPick },
+        ...alternatives.map(alt => {
+          const match = sortedPermitted.find(p => isSameCorridor(p.coordinates, alt.coordinates))!;
+          return { route: alt, pick: match };
+        }),
+      ].filter(x => x.pick);
+
+      // Deduplicate by corridor when evaluating help coverage
+      const uniqueDisplayed: typeof allDisplayed = [];
+      for (const item of allDisplayed) {
+        if (!uniqueDisplayed.some(u => isSameCorridor(u.route.coordinates, item.route.coordinates))) {
+          uniqueDisplayed.push(item);
+        }
+      }
+
+      const helpScoreOf = (p: typeof scoredPool[number]) =>
+        (p.osmScore.openPlaceShare || 0) + (p.osmScore.emergencyShare || 0);
+      const anyHelpSignal =
+        osmContext.available &&
+        osmContext.places.length > 0 &&
+        uniqueDisplayed.some(item => helpScoreOf(item.pick) > 0);
+      helpDataAvailable = anyHelpSignal;
+
+      if (anyHelpSignal && uniqueDisplayed.length >= 2) {
+        const ranked = [...uniqueDisplayed].sort((a, b) => {
+          const diff = helpScoreOf(b.pick) - helpScoreOf(a.pick);
+          if (Math.abs(diff) > 1e-6) return diff;
+          return a.pick.durationMinutes - b.pick.durationMinutes;
+        });
+        const top = ranked[0];
+        const bottom = ranked[ranked.length - 1];
+        if (helpScoreOf(top.pick) - helpScoreOf(bottom.pick) > 1e-6) {
+          moreHelpNearbyRouteId = top.route.id;
+          const summary = {
+            openPlacePct: Math.round((top.pick.osmScore.openPlaceShare || 0) * 100),
+            emergencyPct: Math.round((top.pick.osmScore.emergencyShare || 0) * 100),
+            source: osmContext.source,
+            ...(osmContext.dataDate ? { dataDate: osmContext.dataDate } : {}),
+          };
+          for (const r of [fastest, swiftSafe, ...alternatives]) {
+            if (isSameCorridor(r.coordinates, top.route.coordinates)) {
+              r.isMoreHelpNearby = true;
+              r.helpNearbySummary = summary;
+            }
+          }
+        }
+      }
+    }
+
     const collection: RouteCollection = {
       safe,
       swiftSafe,
@@ -565,7 +630,11 @@ export async function getOrchestratedRoutes(
         rejected: totalRejected,
       },
       divergenceAnalysis: divergence,
-      ...(selection.noSafestReason ? { safeUnavailableReason: selection.noSafestReason } : {})
+      ...(selection.noSafestReason ? { safeUnavailableReason: selection.noSafestReason } : {}),
+      ...(typeof helpDataAvailable === 'boolean' ? { helpDataAvailable } : {}),
+      ...(moreHelpNearbyRouteId ? { moreHelpNearbyRouteId } : {}),
+      ...(helpDataSource ? { helpDataSource } : {}),
+      ...(helpDataDate ? { helpDataDate } : {})
     };
 
     if (!hasSyntheticGeometry) {
