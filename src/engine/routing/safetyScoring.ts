@@ -361,8 +361,14 @@ export function evaluateRouteWithOsmContext(
  * Fetches OSM ways and amenities around ALL candidate routes in one backend query.
  */
 export async function fetchOsmSafetyContext(
-  candidates: Array<{ coordinates: [number, number][] }>
+  candidates: Array<{ coordinates: [number, number][] }>,
+  signal?: AbortSignal
 ): Promise<OsmSafetyContext> {
+  if (signal?.aborted) {
+    const err = new Error('The operation was aborted.');
+    err.name = 'AbortError';
+    throw err;
+  }
   const endpoint = apiUrl('/api/safety/osm-context');
   if (!endpoint) {
     return { available: false, source: 'OpenStreetMap Overpass', ways: [], places: [], reason: 'Backend API unavailable.' };
@@ -388,16 +394,17 @@ export async function fetchOsmSafetyContext(
     Math.min(98.0, maxLon + 0.005),
   ];
 
+  const controller = new AbortController();
+  const onExtAbort = () => controller.abort();
+  signal?.addEventListener('abort', onExtAbort, { once: true });
+  const timer = setTimeout(() => controller.abort(), 13000);
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 13000);
     const res = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ bbox }),
       signal: controller.signal,
     });
-    clearTimeout(timer);
     if (!res.ok) {
       return { available: false, source: 'OpenStreetMap Overpass', ways: [], places: [] };
     }
@@ -409,7 +416,17 @@ export async function fetchOsmSafetyContext(
       places: Array.isArray(data?.places) ? data.places : [],
       reason: typeof data?.reason === 'string' ? data.reason : undefined,
     };
-  } catch {
+  } catch (err: any) {
+    if (signal?.aborted || err?.name === 'AbortError') {
+      if (signal?.aborted) {
+        const abortErr = new Error('The operation was aborted.');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
+    }
     return { available: false, source: 'OpenStreetMap Overpass', ways: [], places: [] };
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onExtAbort);
   }
 }

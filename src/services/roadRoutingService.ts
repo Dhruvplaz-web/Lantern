@@ -16,7 +16,8 @@ export async function getRoadAlignedRoutes(
   activeEvents: DynamicEvent[] = [],
   profile: TravelProfile = 'pedestrian',
   departure: Date = new Date(),
-  language: 'en' | 'hi' | 'mr' = 'en'
+  language: 'en' | 'hi' | 'mr' = 'en',
+  signal?: AbortSignal
 ): Promise<{
   fastest: RouteOption;
   safe: RouteOption;
@@ -24,7 +25,7 @@ export async function getRoadAlignedRoutes(
   swiftSafe: RouteOption;
   transit?: RouteOption;
 }> {
-  const routes = await getOrchestratedRoutes(origin, dest, profile, activeEvents, departure, language, beta);
+  const routes = await getOrchestratedRoutes(origin, dest, profile, activeEvents, departure, language, beta, signal);
 
   return {
     fastest: routes.fastest,

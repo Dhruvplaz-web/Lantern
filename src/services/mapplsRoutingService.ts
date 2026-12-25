@@ -74,9 +74,20 @@ export async function fetchMapplsStatus(): Promise<MapplsStatusResponse> {
   }
 }
 
-// In-flight coalescing: the Safe and Fastest solvers (and React StrictMode double effects) issue the
-// same direct request concurrently. Share one network call per identical URL while it is pending.
-const inflightRouteRequests = new Map<string, Promise<MapplsRouteResult[]>>();
+interface InflightMapplsEntry {
+  promise: Promise<MapplsRouteResult[]>;
+  controller: AbortController;
+  waiters: number;
+}
+
+// In-flight coalescing: share one network call per identical URL while pending, and abort upstream if all waiters cancel.
+const inflightRouteRequests = new Map<string, InflightMapplsEntry>();
+
+function makeAbortError(): Error {
+  const err = new Error('The operation was aborted.');
+  err.name = 'AbortError';
+  return err;
+}
 
 function cloneRouteResults(results: MapplsRouteResult[]): MapplsRouteResult[] {
   return results.map(r => ({
@@ -89,13 +100,15 @@ function cloneRouteResults(results: MapplsRouteResult[]): MapplsRouteResult[] {
 /**
  * Queries backend Mappls proxy (/api/mappls/route) and returns all valid GeoJSON-decoded
  * road-aligned route candidates (primary + alternatives).
- * Returns [] cleanly on 503/429/5xx/network error so callers can fall back to OSRM honestly.
+ * Rejects with AbortError when cancelled via signal; returns [] cleanly on 503/429/5xx/network error.
  */
 export async function fetchMapplsRoutes(
   waypoints: [number, number][],
   profile: 'driving' | 'walking' | 'biking' = 'driving',
-  alternatives: boolean = true
+  alternatives: boolean = true,
+  signal?: AbortSignal
 ): Promise<MapplsRouteResult[]> {
+  if (signal?.aborted) throw makeAbortError();
   if (!waypoints || waypoints.length < 2) return [];
   const coordString = waypoints.map(w => `${w[1].toFixed(5)},${w[0].toFixed(5)}`).join(';');
   const url = apiUrl(
@@ -104,20 +117,61 @@ export async function fetchMapplsRoutes(
   );
   if (!url) return [];
 
-  let pending = inflightRouteRequests.get(url);
-  if (!pending) {
-    pending = requestMapplsRoutes(url).finally(() => inflightRouteRequests.delete(url));
-    inflightRouteRequests.set(url, pending);
+  let entry = inflightRouteRequests.get(url);
+  if (!entry) {
+    const controller = new AbortController();
+    const created: InflightMapplsEntry = {
+      controller,
+      waiters: 0,
+      promise: requestMapplsRoutes(url, controller).finally(() => inflightRouteRequests.delete(url)),
+    };
+    inflightRouteRequests.set(url, created);
+    entry = created;
   }
-  return cloneRouteResults(await pending);
+
+  entry.waiters++;
+  let decremented = false;
+  const releaseWaiter = () => {
+    if (decremented) return;
+    decremented = true;
+    entry!.waiters = Math.max(0, entry!.waiters - 1);
+    if (entry!.waiters === 0) {
+      entry!.controller.abort();
+    }
+  };
+
+  if (!signal) {
+    try {
+      return cloneRouteResults(await entry.promise);
+    } finally {
+      decremented = true;
+    }
+  }
+
+  return await new Promise<MapplsRouteResult[]>((resolve, reject) => {
+    const onAbort = () => {
+      releaseWaiter();
+      reject(makeAbortError());
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    entry!.promise.then(
+      res => {
+        signal.removeEventListener('abort', onAbort);
+        if (signal.aborted) reject(makeAbortError());
+        else resolve(cloneRouteResults(res));
+      },
+      err => {
+        signal.removeEventListener('abort', onAbort);
+        reject(signal.aborted ? makeAbortError() : err);
+      }
+    );
+  });
 }
 
-async function requestMapplsRoutes(url: string): Promise<MapplsRouteResult[]> {
+async function requestMapplsRoutes(url: string, controller: AbortController): Promise<MapplsRouteResult[]> {
+  const timeoutId = setTimeout(() => controller.abort(), 5000);
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 5000);
     const res = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } });
-    clearTimeout(timeoutId);
     if (!res.ok) return [];
     const data = await res.json();
     const rawList: any[] = Array.isArray(data?.routes) && data.routes.length > 0
@@ -136,8 +190,13 @@ async function requestMapplsRoutes(url: string): Promise<MapplsRouteResult[]> {
       });
     }
     return valid;
-  } catch {
+  } catch (err: any) {
+    if (err?.name === 'AbortError' || controller.signal.aborted) {
+      return [];
+    }
     return [];
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 

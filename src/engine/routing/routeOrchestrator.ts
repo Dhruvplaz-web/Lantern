@@ -20,7 +20,7 @@ import {
   selectRoutesFromPool,
   OsrmRouteResult
 } from './routeHelpers';
-import { fetchOsmSafetyContext, evaluateRouteWithOsmContext } from './safetyScoring';
+import { fetchOsmSafetyContext, evaluateRouteWithOsmContext, OsmSafetyContext } from './safetyScoring';
 
 export type { RouteCollection };
 export { parseOsrmSteps, fetchOsrmRoutes };
@@ -37,9 +37,19 @@ interface CachedOrchestratorEntry {
   collection: RouteCollection;
 }
 
+interface CachedRawPoolEntry {
+  ts: number;
+  rawPool: OsrmRouteResult[];
+  osmContext: OsmSafetyContext;
+  rejectedLog: Array<{ source: string; distanceMeters: number; durationMinutes: number; reason: string }>;
+}
+
 const ORCHESTRATOR_CACHE = new Map<string, CachedOrchestratorEntry>();
+const RAW_POOL_CACHE = new Map<string, CachedRawPoolEntry>();
 const MAX_ORCHESTRATOR_CACHE_SIZE = 30;
 const ORCHESTRATOR_CACHE_TTL_MS = 3 * 60 * 1000;
+const MAX_WAYPOINT_PROBES = 2;
+const MIN_WAYPOINT_TRIP_KM = 1.2;
 
 function cloneRouteOption(route: RouteOption): RouteOption {
   return {
@@ -88,7 +98,16 @@ export function buildOrchestratorCacheKey(
 
 export function clearOrchestratorCache(): void {
   ORCHESTRATOR_CACHE.clear();
+  RAW_POOL_CACHE.clear();
   clearOsrmRouteCache();
+}
+
+function cacheRawPool(key: string, entry: CachedRawPoolEntry): void {
+  if (RAW_POOL_CACHE.size >= MAX_ORCHESTRATOR_CACHE_SIZE) {
+    const oldestKey = RAW_POOL_CACHE.keys().next().value;
+    if (oldestKey) RAW_POOL_CACHE.delete(oldestKey);
+  }
+  RAW_POOL_CACHE.set(key, entry);
 }
 
 function cacheRouteCollection(key: string, collection: RouteCollection): void {
@@ -122,8 +141,14 @@ export async function getOrchestratedRoutes(
   activeEvents: DynamicEvent[] = [],
   departure: Date = new Date(),
   language: 'en' | 'hi' | 'mr' = 'en',
-  beta: number = 0.8
+  beta: number = 0.8,
+  signal?: AbortSignal
 ): Promise<RouteCollection> {
+  if (signal?.aborted) {
+    const abortErr = new Error('The operation was aborted.');
+    abortErr.name = 'AbortError';
+    throw abortErr;
+  }
   if (!isWithinIndia(origin) || !isWithinIndia(dest)) {
     throw new Error('Route rejected: origin and destination must both be within India bounds (lat 6.5–37.5, lon 68.0–97.5).');
   }
@@ -159,65 +184,91 @@ export async function getOrchestratedRoutes(
   const preferredMode = resolveOsrmMode(profile);
   const mapplsProfile: 'walking' | 'driving' = preferredMode === 'foot' ? 'walking' : 'driving';
   const isDev = Boolean((import.meta as any).env?.DEV);
+  const rawPoolKey = `${origin[0].toFixed(4)},${origin[1].toFixed(4)}->${dest[0].toFixed(4)},${dest[1].toFixed(4)}_${profile}`;
 
   try {
-    // Phase 1: Build ONE candidate pool (direct router alternatives + up to 5 real corridor places)
-    const waypoints = findCorridorWaypoints(origin, dest, 5);
-    const [mapplsDirectRaw, valhallaDirect] = await Promise.all([
-      fetchMapplsRoutes([origin, dest], mapplsProfile, true),
-      profile === 'pedestrian' ? fetchValhallaRoutes(origin, dest, profile) : Promise.resolve([] as OsrmRouteResult[]),
-    ]);
-    const mapplsDirect = mapplsDirectRaw.filter(r => r.coordinates && r.coordinates.length > 1);
+    let rawPool: OsrmRouteResult[];
+    let osmContext: OsmSafetyContext;
+    let rejectedLog: Array<{ source: string; distanceMeters: number; durationMinutes: number; reason: string }> = [];
 
-    let directCandidates: OsrmRouteResult[] = [...mapplsDirect, ...valhallaDirect];
-    let waypointCandidates: OsrmRouteResult[] = [];
-
-    if (mapplsDirect.length > 0) {
-      if (waypoints.length > 0) {
-        const wpResults = await Promise.all(
-          waypoints.map(wp => fetchMapplsRoutes([origin, wp, dest], mapplsProfile, false))
-        );
-        waypointCandidates = wpResults.flat().filter(r => r.coordinates && r.coordinates.length > 1);
-      }
+    const cachedRaw = RAW_POOL_CACHE.get(rawPoolKey);
+    if (cachedRaw && Date.now() - cachedRaw.ts < ORCHESTRATOR_CACHE_TTL_MS) {
+      rawPool = cachedRaw.rawPool;
+      osmContext = cachedRaw.osmContext;
+      rejectedLog = [...cachedRaw.rejectedLog];
     } else {
-      const osrmDirect = (await fetchOsrmRoutes([origin, dest], preferredMode, true))
-        .filter(r => r.coordinates && r.coordinates.length > 1);
-      directCandidates = [...osrmDirect, ...valhallaDirect];
-      if (osrmDirect.length > 0 && waypoints.length > 0) {
-        const wpResults = await Promise.all(
-          waypoints.map(wp => fetchOsrmRoutes([origin, wp, dest], preferredMode, false))
-        );
-        waypointCandidates = wpResults.flat().filter(r => r.coordinates && r.coordinates.length > 1);
+      if (cachedRaw) RAW_POOL_CACHE.delete(rawPoolKey);
+
+      // Phase 1: Fetch direct alternatives first; only request up to 2 corridor waypoints if direct gives < 2 distinct roads on a >= 1.2 km trip
+      const [mapplsDirectRaw, valhallaDirect] = await Promise.all([
+        fetchMapplsRoutes([origin, dest], mapplsProfile, true, signal),
+        profile === 'pedestrian' ? fetchValhallaRoutes(origin, dest, profile) : Promise.resolve([] as OsrmRouteResult[]),
+      ]);
+      if (signal?.aborted) {
+        const abortErr = new Error('The operation was aborted.');
+        abortErr.name = 'AbortError';
+        throw abortErr;
       }
-    }
 
-    const directFastest = directCandidates.length > 0
-      ? [...directCandidates].sort((a, b) => a.durationMinutes - b.durationMinutes || a.distanceMeters - b.distanceMeters)[0]
-      : null;
+      const mapplsDirect = mapplsDirectRaw.filter(r => r.coordinates && r.coordinates.length > 1);
+      let directCandidates: OsrmRouteResult[] = [...mapplsDirect, ...valhallaDirect];
 
-    const validWaypoints: OsrmRouteResult[] = [];
-    const rejectedLog: Array<{ source: string; distanceMeters: number; durationMinutes: number; reason: string }> = [];
-    for (const wpCand of waypointCandidates) {
-      if (validateWaypointRoute(wpCand, directFastest)) {
-        validWaypoints.push(wpCand);
-      } else {
-        rejectedLog.push({
-          source: wpCand.source || 'osrm',
-          distanceMeters: wpCand.distanceMeters,
-          durationMinutes: wpCand.durationMinutes,
-          reason: 'failed waypoint validation (>1.3x distance, U-turn, or repeated stretch)'
-        });
+      const fetchViaProvider = async (wp: [number, number]) =>
+        mapplsDirect.length > 0
+          ? fetchMapplsRoutes([origin, wp, dest], mapplsProfile, false, signal)
+          : fetchOsrmRoutes([origin, wp, dest], preferredMode, false, signal);
+
+      if (mapplsDirect.length === 0) {
+        const osrmDirect = (await fetchOsrmRoutes([origin, dest], preferredMode, true, signal))
+          .filter(r => r.coordinates && r.coordinates.length > 1);
+        directCandidates = [...osrmDirect, ...valhallaDirect];
       }
+
+      const directFastest = directCandidates.length > 0
+        ? [...directCandidates].sort((a, b) => a.durationMinutes - b.durationMinutes || a.distanceMeters - b.distanceMeters)[0]
+        : null;
+
+      const validWaypoints: OsrmRouteResult[] = [];
+      const needMoreRoads = countDistinctCorridors(directCandidates) < 2 && directKm >= MIN_WAYPOINT_TRIP_KM;
+      if (needMoreRoads && directCandidates.length > 0) {
+        const waypoints = findCorridorWaypoints(origin, dest, MAX_WAYPOINT_PROBES);
+        for (const wp of waypoints) {
+          if (signal?.aborted) {
+            const abortErr = new Error('The operation was aborted.');
+            abortErr.name = 'AbortError';
+            throw abortErr;
+          }
+          const wpRoutes = (await fetchViaProvider(wp)).filter(r => r.coordinates && r.coordinates.length > 1);
+          let foundDistinctValid = false;
+          for (const wpCand of wpRoutes) {
+            if (validateWaypointRoute(wpCand, directFastest)) {
+              validWaypoints.push(wpCand);
+              if (!directCandidates.some(d => isSameCorridor(d.coordinates, wpCand.coordinates))) {
+                foundDistinctValid = true;
+              }
+            } else {
+              rejectedLog.push({
+                source: wpCand.source || 'osrm',
+                distanceMeters: wpCand.distanceMeters,
+                durationMinutes: wpCand.durationMinutes,
+                reason: 'failed waypoint validation (>1.3x distance, U-turn, or repeated stretch)'
+              });
+            }
+          }
+          if (foundDistinctValid) break;
+        }
+      }
+
+      rawPool = [...directCandidates, ...validWaypoints];
+
+      if (rawPool.length === 0) {
+        throw new Error('Could not reach any road routing provider (Mappls or OSRM). Check your connection and retry.');
+      }
+
+      // Phase 2: Query Overpass ONCE around all candidates, then score every candidate uniformly
+      osmContext = await fetchOsmSafetyContext(rawPool, signal);
+      cacheRawPool(rawPoolKey, { ts: Date.now(), rawPool, osmContext, rejectedLog: [...rejectedLog] });
     }
-
-    const rawPool = [...directCandidates, ...validWaypoints];
-
-    if (rawPool.length === 0) {
-      throw new Error('Could not reach any road routing provider (Mappls or OSRM). Check your connection and retry.');
-    }
-
-    // Phase 2: Query Overpass ONCE around all candidates, then score every candidate uniformly
-    const osmContext = await fetchOsmSafetyContext(rawPool);
 
     const scoredPool = rawPool.map(cand => {
       const osmScore = evaluateRouteWithOsmContext(cand.coordinates, osmContext, departure, activeEvents);
@@ -399,7 +450,12 @@ export async function getOrchestratedRoutes(
       cacheRouteCollection(cacheKey, collection);
     }
     return cloneRouteCollection(collection);
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.name === 'AbortError' || signal?.aborted) {
+      const abortErr = new Error('The operation was aborted.');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
     throw err instanceof Error ? err : new Error('Unable to compute road routes. Please retry.');
   }
 }

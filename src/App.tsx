@@ -182,19 +182,19 @@ export const App: React.FC = () => {
     const cachedGps = readCachedGps();
     const defaultOrigin: PuneLocation = cachedGps.entry
       ? {
-          id: 'last_known_gps',
-          name: cachedGps.isFresh ? '📍 Your Recent GPS' : '📍 Last known location (may be outdated)',
-          subtitle: `${cachedGps.entry.coords[0].toFixed(4)}°N, ${cachedGps.entry.coords[1].toFixed(4)}°E (${cachedGps.isFresh ? 'Recent GPS' : 'Outdated cache — refreshing...'})`,
-          coordinates: cachedGps.entry.coords,
-          category: 'landmark'
-        }
+        id: 'last_known_gps',
+        name: cachedGps.isFresh ? '📍 Your Recent GPS' : '📍 Last known location (may be outdated)',
+        subtitle: `${cachedGps.entry.coords[0].toFixed(4)}°N, ${cachedGps.entry.coords[1].toFixed(4)}°E (${cachedGps.isFresh ? 'Recent GPS' : 'Outdated cache — refreshing...'})`,
+        coordinates: cachedGps.entry.coords,
+        category: 'landmark'
+      }
       : {
-          id: 'gps_pending',
-          name: 'Locating your position...',
-          subtitle: 'Waiting for GPS permission',
-          coordinates: INDIA_NEUTRAL_CENTER,
-          category: 'landmark'
-        };
+        id: 'gps_pending',
+        name: 'Locating your position...',
+        subtitle: 'Waiting for GPS permission',
+        coordinates: INDIA_NEUTRAL_CENTER,
+        category: 'landmark'
+      };
 
     const originLoc = originParam && !isGpsDerivedOriginId(originParam)
       ? resolveLocation(originParam, defaultOrigin)
@@ -351,12 +351,12 @@ export const App: React.FC = () => {
       setOrigin(prev =>
         isGpsDerivedOriginId(prev.id)
           ? {
-              id: 'gps_unavailable',
-              name: 'Location unavailable',
-              subtitle: 'Search for your starting point',
-              coordinates: prev.id === 'last_known_gps' ? prev.coordinates : INDIA_NEUTRAL_CENTER,
-              category: 'landmark'
-            }
+            id: 'gps_unavailable',
+            name: 'Location unavailable',
+            subtitle: 'Search for your starting point',
+            coordinates: prev.id === 'last_known_gps' ? prev.coordinates : INDIA_NEUTRAL_CENTER,
+            category: 'landmark'
+          }
           : prev
       );
       return;
@@ -380,12 +380,12 @@ export const App: React.FC = () => {
         setOrigin(prev =>
           isGpsDerivedOriginId(prev.id)
             ? {
-                id: 'gps_unavailable',
-                name: 'Location unavailable',
-                subtitle: 'Allow location permission or search a starting point',
-                coordinates: prev.id === 'last_known_gps' ? prev.coordinates : INDIA_NEUTRAL_CENTER,
-                category: 'landmark'
-              }
+              id: 'gps_unavailable',
+              name: 'Location unavailable',
+              subtitle: 'Allow location permission or search a starting point',
+              coordinates: prev.id === 'last_known_gps' ? prev.coordinates : INDIA_NEUTRAL_CENTER,
+              category: 'landmark'
+            }
             : prev
         );
       });
@@ -530,6 +530,7 @@ export const App: React.FC = () => {
     }
 
     let isCancelled = false;
+    const abortController = new AbortController();
     setRouteError(null);
     setIsCalculatingRoutes(true);
 
@@ -543,11 +544,20 @@ export const App: React.FC = () => {
       setLongWalkSuggestionKm(null);
     }
 
-    // Debounce live route orchestration (250ms) to prevent overlapping request storms on rapid state transitions
+    // Debounce live route orchestration (250ms) and cancel stale in-flight searches immediately via AbortSignal
     const debounceTimer = setTimeout(() => {
-      getRoadAlignedRoutes(origin.coordinates, destination.coordinates, beta, dynamicEvents, travelProfile, departureTime ?? new Date(), currentLanguage)
+      getRoadAlignedRoutes(
+        origin.coordinates,
+        destination.coordinates,
+        beta,
+        dynamicEvents,
+        travelProfile,
+        departureTime ?? new Date(),
+        currentLanguage,
+        abortController.signal
+      )
         .then(liveRoutes => {
-          if (!isCancelled && liveRoutes) {
+          if (!isCancelled && !abortController.signal.aborted && liveRoutes) {
             const adjustedRoutes = applyWeatherAdjustment(liveRoutes, weatherProfile);
             setRoutes(adjustedRoutes);
             setRouteError(null);
@@ -555,7 +565,7 @@ export const App: React.FC = () => {
           }
         })
         .catch((err: any) => {
-          if (!isCancelled) {
+          if (!isCancelled && err?.name !== 'AbortError' && !abortController.signal.aborted) {
             setRoutes(null);
             setRouteError(err?.message || 'Unable to compute safe route for the selected coordinates.');
             setIsCalculatingRoutes(false);
@@ -565,6 +575,7 @@ export const App: React.FC = () => {
 
     return () => {
       isCancelled = true;
+      abortController.abort();
       clearTimeout(debounceTimer);
     };
   }, [beta, dynamicEvents, origin.coordinates, needsOriginInput, destination?.coordinates, travelProfile, weatherProfile, departureTime, departureTime === null ? clockHour : -1, currentLanguage, routeRetryTick]);
@@ -1785,57 +1796,57 @@ export const App: React.FC = () => {
       {/* Legal & Compliance Modals */}
       {isPrivacyOpen && (
         <Suspense fallback={null}>
-        <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
+          <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
         </Suspense>
       )}
       {isTermsOpen && (
         <Suspense fallback={null}>
-        <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
+          <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
         </Suspense>
       )}
       {isCookiesOpen && (
         <Suspense fallback={null}>
-        <CookiePolicyModal isOpen={isCookiesOpen} onClose={() => setIsCookiesOpen(false)} />
+          <CookiePolicyModal isOpen={isCookiesOpen} onClose={() => setIsCookiesOpen(false)} />
         </Suspense>
       )}
       {isA11yOpen && (
         <Suspense fallback={null}>
-        <AccessibilityStatementModal isOpen={isA11yOpen} onClose={() => setIsA11yOpen(false)} />
+          <AccessibilityStatementModal isOpen={isA11yOpen} onClose={() => setIsA11yOpen(false)} />
         </Suspense>
       )}
 
       {/* Core Pages */}
       {isAboutOpen && (
         <Suspense fallback={null}>
-        <AboutUsModal isOpen={isAboutOpen} onClose={() => setIsAboutOpen(false)} />
+          <AboutUsModal isOpen={isAboutOpen} onClose={() => setIsAboutOpen(false)} />
         </Suspense>
       )}
       {isContactOpen && (
         <Suspense fallback={null}>
-        <ContactUsModal isOpen={isContactOpen} onClose={() => setIsContactOpen(false)} />
+          <ContactUsModal isOpen={isContactOpen} onClose={() => setIsContactOpen(false)} />
         </Suspense>
       )}
 
       {/* Industry-Grade Firebase Commuter Auth Modal */}
       <Suspense fallback={null}>
-      <AuthModal />
+        <AuthModal />
       </Suspense>
 
       {/* Trusted Guardians Circle Management Modal */}
       <Suspense fallback={null}>
-      <TrustedGuardianModal />
+        <TrustedGuardianModal />
       </Suspense>
 
       {/* 24/7 Verified Safe Shelters & Emergency Refuges Modal */}
       <Suspense fallback={null}>
-      <SafeSheltersModal
-        isOpen={isSheltersModalOpen}
-        onClose={() => setIsSheltersModalOpen(false)}
-        currentCoordinates={needsOriginInput ? null : activeUserCoordinates}
-        activeRoute={activeRoute}
-        onLockSafeHaven={handleLockSafeHaven}
-        initialCategory={sheltersInitialCategory}
-      />
+        <SafeSheltersModal
+          isOpen={isSheltersModalOpen}
+          onClose={() => setIsSheltersModalOpen(false)}
+          currentCoordinates={needsOriginInput ? null : activeUserCoordinates}
+          activeRoute={activeRoute}
+          onLockSafeHaven={handleLockSafeHaven}
+          initialCategory={sheltersInitialCategory}
+        />
       </Suspense>
 
       {/* Emergency 112 SOS Cockpit Modal */}
@@ -1867,18 +1878,18 @@ export const App: React.FC = () => {
 
       {/* 2-Tier Commuter End-of-Trip Feedback Modal */}
       <Suspense fallback={null}>
-      <TripFeedbackModal
-        isOpen={isFeedbackOpen}
-        onClose={() => setIsFeedbackOpen(false)}
-        onOpenHazardReport={() => setIsReportModalOpen(true)}
-        routeType={activeRoute.routeType}
-        routeName={activeRoute.name}
-        destinationName={destination ? destination.name.replace(/^📍\s*/, '') : ''}
-        travelProfile={travelProfile}
-        predictedScore={routes && !activeRoute.isOfflineSynthetic ? activeRoute.safetyScore : null}
-        engine={routes ? activeRoute.engineSource : undefined}
-        tripTime={departureTime ?? undefined}
-      />
+        <TripFeedbackModal
+          isOpen={isFeedbackOpen}
+          onClose={() => setIsFeedbackOpen(false)}
+          onOpenHazardReport={() => setIsReportModalOpen(true)}
+          routeType={activeRoute.routeType}
+          routeName={activeRoute.name}
+          destinationName={destination ? destination.name.replace(/^📍\s*/, '') : ''}
+          travelProfile={travelProfile}
+          predictedScore={routes && !activeRoute.isOfflineSynthetic ? activeRoute.safetyScore : null}
+          engine={routes ? activeRoute.engineSource : undefined}
+          tripTime={departureTime ?? undefined}
+        />
       </Suspense>
 
       {/* Ground-Level Street Audit 360° Modal */}
@@ -1892,19 +1903,19 @@ export const App: React.FC = () => {
 
       {/* Simulated Incoming Decoy Fake Call Screen */}
       <Suspense fallback={null}>
-      <FakeCallModal
-        isOpen={isFakeCallOpen}
-        onClose={() => setIsFakeCallOpen(false)}
-      />
+        <FakeCallModal
+          isOpen={isFakeCallOpen}
+          onClose={() => setIsFakeCallOpen(false)}
+        />
       </Suspense>
 
       {/* Consent-Based Live GPS Location Sharing Modal */}
       <Suspense fallback={null}>
-      <LocationShareModal
-        isOpen={isShareLocationModalOpen}
-        onClose={() => setIsShareLocationModalOpen(false)}
-        suggestedReachByMinutes={destination && routes ? Math.min(480, Math.max(5, Math.ceil((activeRoute.durationMinutes + 10) / 5) * 5)) : undefined}
-      />
+        <LocationShareModal
+          isOpen={isShareLocationModalOpen}
+          onClose={() => setIsShareLocationModalOpen(false)}
+          suggestedReachByMinutes={destination && routes ? Math.min(480, Math.max(5, Math.ceil((activeRoute.durationMinutes + 10) / 5) * 5)) : undefined}
+        />
       </Suspense>
 
       {!isTrackingMode && <SafeArrivalBar onSos={() => setIsSosOpen(true)} onArrived={() => setTimeout(() => setIsFeedbackOpen(true), 1500)} />}
@@ -1921,17 +1932,17 @@ export const App: React.FC = () => {
       {/* Active Corridor Safety Check-in Anomaly Modal */}
       {anomalyState.isOpen && (
         <Suspense fallback={null}>
-        <SafetyCheckModal
-          anomalyState={anomalyState}
-          telemetry={telemetry}
-          activeRoute={activeRoute}
-          tripId={trackingTripId}
-          onDismiss={() => handleDismissAnomaly(90000)}
-          onSosDispatched={() => {
-            setAnomalyState(prev => ({ ...prev, sosDispatched: true }));
-            setIsSosOpen(true);
-          }}
-        />
+          <SafetyCheckModal
+            anomalyState={anomalyState}
+            telemetry={telemetry}
+            activeRoute={activeRoute}
+            tripId={trackingTripId}
+            onDismiss={() => handleDismissAnomaly(90000)}
+            onSosDispatched={() => {
+              setAnomalyState(prev => ({ ...prev, sosDispatched: true }));
+              setIsSosOpen(true);
+            }}
+          />
         </Suspense>
       )}
 

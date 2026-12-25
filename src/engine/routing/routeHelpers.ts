@@ -951,8 +951,14 @@ export function clearOsrmRouteCache(): void {
 export async function fetchOsrmRoutes(
   waypoints: [number, number][],
   mode: string = 'driving',
-  alternatives: boolean = true
+  alternatives: boolean = true,
+  signal?: AbortSignal
 ): Promise<OsrmRouteResult[]> {
+  if (signal?.aborted) {
+    const err = new Error('The operation was aborted.');
+    err.name = 'AbortError';
+    throw err;
+  }
   const coordString = waypoints.map(w => `${w[1].toFixed(5)},${w[0].toFixed(5)}`).join(';');
   const cacheKey = `${mode}|${alternatives ? 'alt' : 'one'}|${coordString}`;
   const now = Date.now();
@@ -981,8 +987,11 @@ export async function fetchOsrmRoutes(
     const candidateUrls = mode === 'driving' ? [url1, url2] : [url1];
 
     for (const url of candidateUrls) {
+      if (signal?.aborted) break;
       try {
         const controller = new AbortController();
+        const onExtAbort = () => controller.abort();
+        signal?.addEventListener('abort', onExtAbort, { once: true });
         const timeoutId = setTimeout(() => controller.abort(), 4500);
 
         const response = await fetch(url, {
@@ -990,6 +999,7 @@ export async function fetchOsrmRoutes(
           headers: { 'Accept': 'application/json' }
         });
         clearTimeout(timeoutId);
+        signal?.removeEventListener('abort', onExtAbort);
 
         if (response.status === 429) {
           osrmBackoffUntil = Date.now() + osrmBackoffMs;
