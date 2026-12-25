@@ -22,7 +22,7 @@ export function resolveOsrmMode(profile: TravelProfile): 'foot' | 'driving' {
 export function evaluateCorridorFactors(
   coords: [number, number][],
   activeEvents: DynamicEvent[] = [],
-  maneuvers?: RouteManeuver[]
+  _maneuvers?: RouteManeuver[]
 ): FactorBreakdown {
   if (!coords || coords.length === 0) {
     return { lighting: 0.5, activity: 0.4, transit: 0.4, emergency: 0.2, incidentPenalty: 0, compositeScore: 40 };
@@ -59,18 +59,9 @@ export function evaluateCorridorFactors(
       }
     }
   }
-  let arterialRatio = 0.5;
-  if (maneuvers && maneuvers.length > 0) {
-    let namedMajor = 0;
-    for (const m of maneuvers) {
-      if (/(highway|expressway|marg|road|ring|avenue|boulevard|nh-|sh-)/i.test(m.roadName || '')) {
-        namedMajor++;
-      }
-    }
-    arterialRatio = namedMajor / maneuvers.length;
-  }
+  // P5: Never use road names (e.g. "Unnamed Road" / "Connecting Road") to estimate lighting.
   const lighting = Number(
-    Math.max(0.25, Math.min(0.95, polyCoverage > 0 ? polyCoverage * 0.65 + arterialRatio * 0.35 : 0.45 + arterialRatio * 0.35)).toFixed(2)
+    Math.max(0.25, Math.min(0.95, polyCoverage > 0 ? polyCoverage * 0.75 + 0.15 : 0.45)).toFixed(2)
   );
 
   const sampleCount = Math.max(1, Math.ceil(coords.length / sampleStep));
