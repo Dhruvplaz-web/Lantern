@@ -18,7 +18,7 @@ import { calculateCrossTrackDistance, evaluateTelemetryAnomaly } from './engine/
 import { TelematicsKalmanFilter } from './engine/kalmanFilter';
 import { audioGuidance } from './services/audioGuidance';
 import { offlineStore, saveOfflineCorridor } from './services/offlineRoutingStore';
-import { DynamicEvent, TelemetryState, AnomalyCheckState, RouteOption, SafeHaven, UserRole, CitizenReport, AppLanguage, TravelProfile } from './types/routing';
+import { DynamicEvent, TelemetryState, AnomalyCheckState, RouteOption, SafeHaven, UserRole, CitizenReport, AppLanguage, TravelProfile, RouteCollection } from './types/routing';
 import { createDynamicEventFromReport } from './services/hazardService';
 import { getOverpassStatus, subscribeOverpassStatus } from './services/overpassClient';
 import { submitCitizenReport, fetchNearbyReports, ReportSubmitOutcome } from './services/reportService';
@@ -506,7 +506,7 @@ export const App: React.FC = () => {
     window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}${window.location.hash}`);
   }, [userRole, currentLanguage, beta, activeRouteId, origin, destination, travelProfile]);
 
-  const [routes, setRoutes] = useState<{ fastest: RouteOption; safe: RouteOption; balanced: RouteOption; transit?: RouteOption } | null>(null);
+  const [routes, setRoutes] = useState<RouteCollection | null>(null);
   const [routeError, setRouteError] = useState<string | null>(null);
   const [isCalculatingRoutes, setIsCalculatingRoutes] = useState<boolean>(false);
   const [routeRetryTick, setRouteRetryTick] = useState<number>(0);
@@ -595,18 +595,22 @@ export const App: React.FC = () => {
     reasons: ['Map centered on your live location. Select a destination to calculate illuminated safe corridors.']
   }), []);
 
-  // Active Route (Safest, Balanced, Fastest — Transit hidden as it is an ordinary road route)
+  // Active Route (Safest, Balanced, Fastest, or Alternative — Transit hidden as it is an ordinary road route)
   const activeRoute: RouteOption = useMemo(() => {
     if (!destination || !routes) return emptyRoute;
-    if (activeRouteId === 'route_fastest') return routes.fastest;
-    if (activeRouteId === 'route_balanced') return routes.balanced;
-    return routes.safe;
+    const all = [routes.safe, routes.fastest, routes.balanced, ...(routes.alternatives || [])];
+    return all.find(r => r.id === activeRouteId) || (routes.safe.noSafetySelection ? routes.balanced : routes.safe);
   }, [activeRouteId, routes, destination, emptyRoute]);
 
-  // Alternative Routes
+  // Alternative Routes drawn faintly underneath active route
   const alternativeRoutes = useMemo(() => {
     if (!destination || !routes) return [];
-    const all = [routes.safe, routes.fastest, routes.balanced];
+    const all = [
+      ...(routes.safe.noSafetySelection ? [] : [routes.safe]),
+      routes.fastest,
+      routes.balanced,
+      ...(routes.alternatives || [])
+    ];
     return all.filter(r => r.id !== activeRoute.id);
   }, [routes, activeRoute.id, destination]);
 
@@ -1460,8 +1464,12 @@ export const App: React.FC = () => {
                       activeRouteId={activeRouteId}
                       onSelectRoute={(id) => {
                         setActiveRouteId(id);
-                        const selRoute = id === 'route_fastest' ? routes.fastest : id === 'route_balanced' ? routes.balanced : routes.safe;
-                        audioGuidance.speakSafetyCue(`Switched to ${selRoute.name}. Safety score: ${selRoute.safetyScore} out of 100.`);
+                        const all = [routes.safe, routes.balanced, routes.fastest, ...(routes.alternatives || [])];
+                        const selRoute = all.find(r => r.id === id) || routes.balanced;
+                        const safetyLabel = selRoute.hasSafetyScore !== false
+                          ? `Safety score: ${selRoute.safetyScore} out of 100.`
+                          : 'Safety unknown.';
+                        audioGuidance.speakSafetyCue(`Switched to ${selRoute.name}. ${safetyLabel}`);
                       }}
                       onOpenShelters={() => setIsSheltersModalOpen(true)}
                       onOpenRideShield={FEATURES.demoDashboards ? () => setIsCabShieldOpen(true) : undefined}

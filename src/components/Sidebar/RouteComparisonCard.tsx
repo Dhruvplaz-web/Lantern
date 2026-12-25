@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { safetyText } from '../../i18n/safetyText';
 import { keyActivate } from '../../utils/a11y';
-import { RouteOption, AppLanguage } from '../../types/routing';
+import { RouteOption, AppLanguage, CandidatePoolSummary } from '../../types/routing';
 import { getTranslation } from '../../services/localizationService';
 import { ShieldCheck, Bus, AlertTriangle, Building, Compass, Shield, Store, Sparkles, Car, Clock, Scale } from 'lucide-react';
 import { analyzeRouteShelters } from '../../services/corridorShelterEngine';
@@ -15,6 +15,8 @@ interface Props {
     safe: RouteOption;
     balanced: RouteOption;
     transit?: RouteOption;
+    alternatives?: RouteOption[];
+    candidateSummary?: CandidatePoolSummary;
     safeUnavailableReason?: string;
   };
   activeRouteId: string;
@@ -40,7 +42,8 @@ export const RouteComparisonCard: React.FC<Props> = ({
   const rawRouteList = [
     ...(routes.safe.noSafetySelection ? [] : [routes.safe]),
     routes.balanced,
-    routes.fastest
+    routes.fastest,
+    ...(routes.alternatives || [])
   ].filter(Boolean);
 
   // Deduplicate routes that share the same physical road so identical choices show once with the true reason
@@ -59,16 +62,16 @@ export const RouteComparisonCard: React.FC<Props> = ({
   }
   const routeList = displayCards.map(c => c.primary);
 
-  // Pre-calculate real-time corridor shelter metrics for each candidate route dynamically
+  // Pre-calculate real-time corridor shelter metrics keyed by route id so alternative cards also resolve
   const shelterMetricsMap: Record<string, ReturnType<typeof analyzeRouteShelters>> = useMemo(() => {
     const originCoords = routes.safe.coordinates[0];
     const candidateHavens = getKnownSafeHavensSync(originCoords);
-    return {
-      safe: analyzeRouteShelters(routes.safe.coordinates, candidateHavens),
-      fastest: analyzeRouteShelters(routes.fastest.coordinates, candidateHavens),
-      balanced: analyzeRouteShelters(routes.balanced.coordinates, candidateHavens)
-    };
-  }, [routes.safe.coordinates, routes.fastest.coordinates, routes.balanced.coordinates]);
+    const out: Record<string, ReturnType<typeof analyzeRouteShelters>> = {};
+    for (const r of rawRouteList) {
+      out[r.id] = analyzeRouteShelters(r.coordinates, candidateHavens);
+    }
+    return out;
+  }, [rawRouteList]);
 
   const getScoreColor = (score: number) => {
     if (score >= 75) return 'var(--safe-emerald)';
@@ -97,6 +100,12 @@ export const RouteComparisonCard: React.FC<Props> = ({
         return {
           icon: <Scale size={13} color="var(--haven-blue)" />,
           label: `${t.balancedRoute} · ${pick('Time & safety balance', 'समय व सुरक्षा संतुलन', 'वेळ व सुरक्षा संतुलन')}`,
+          className: 'gmaps-badge-balanced'
+        };
+      case 'alternative':
+        return {
+          icon: <Compass size={13} color="var(--text-secondary)" />,
+          label: pick('Alternative Road · Compare options', 'वैकल्पिक मार्ग · विकल्प तुलना', 'पर्यायी मार्ग · तुलना करा'),
           className: 'gmaps-badge-balanced'
         };
       case 'transit':
@@ -302,6 +311,39 @@ export const RouteComparisonCard: React.FC<Props> = ({
         </div>
       )}
 
+      {routes.candidateSummary && (
+        <div
+          data-testid="candidate-audit-summary"
+          style={{
+            padding: '7px 10px',
+            borderRadius: '8px',
+            backgroundColor: 'rgba(15, 23, 42, 0.55)',
+            border: '1px solid rgba(255, 255, 255, 0.08)',
+            color: 'var(--text-secondary)',
+            fontSize: '10.5px',
+            lineHeight: 1.4
+          }}
+        >
+          <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
+            {routes.candidateSummary.totalFound} candidate{routes.candidateSummary.totalFound === 1 ? '' : 's'} found · {routes.candidateSummary.distinctCorridors} permitted road{routes.candidateSummary.distinctCorridors === 1 ? '' : 's'}
+          </div>
+          {routes.candidateSummary.distinctCorridors <= 1 && (
+            <div style={{ color: '#fde68a', marginTop: '2px' }}>
+              {routes.fastest.sameRouteReason || 'Only 1 permitted road corridor exists between these points from available routing providers.'}
+            </div>
+          )}
+          {routes.candidateSummary.rejected.length > 0 && (
+            <ul style={{ margin: '4px 0 0', padding: '0 0 0 15px', fontSize: '10px', color: 'var(--text-muted)' }}>
+              {routes.candidateSummary.rejected.map((rej, idx) => (
+                <li key={idx}>
+                  {rej.source.toUpperCase()} ({rej.durationMinutes} min, {(rej.distanceMeters / 1000).toFixed(1)} km): {rej.reason}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       {displayCards.map(({ primary: route, mergedRoutes }, cardIndex) => {
         const anyMatchedActive = displayCards.some(c => c.mergedRoutes.some(m => m.id === activeRouteId));
         const isActive = anyMatchedActive ? mergedRoutes.some(m => m.id === activeRouteId) : cardIndex === 0;
@@ -312,7 +354,7 @@ export const RouteComparisonCard: React.FC<Props> = ({
           ? mergedRoutes.map(m => getRouteBadge(m.routeType))
           : [badge];
         const viaName = getViaName(route);
-        const shelterMetrics = shelterMetricsMap[route.routeType];
+        const shelterMetrics = shelterMetricsMap[route.id] || shelterMetricsMap[route.routeType];
 
         // Circular gauge parameters
         const radius = 18;
@@ -690,7 +732,7 @@ export const RouteComparisonCard: React.FC<Props> = ({
                 )}
 
                 {/* Identical Road Corridor Notice */}
-                {route.isIdenticalToOtherRoutes && (
+                {route.isIdenticalToOtherRoutes && !(routes.alternatives && routes.alternatives.length > 0) && (
                   <div style={{
                     marginTop: '8px',
                     padding: '8px 10px',

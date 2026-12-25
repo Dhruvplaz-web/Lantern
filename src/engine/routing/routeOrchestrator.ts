@@ -74,6 +74,13 @@ function cloneRouteCollection(c: RouteCollection): RouteCollection {
     fastest: cloneRouteOption(c.fastest),
     balanced: cloneRouteOption(c.balanced),
     ...(c.transit ? { transit: cloneRouteOption(c.transit) } : {}),
+    ...(c.alternatives ? { alternatives: c.alternatives.map(cloneRouteOption) } : {}),
+    ...(c.candidateSummary ? {
+      candidateSummary: {
+        ...c.candidateSummary,
+        rejected: c.candidateSummary.rejected.map(r => ({ ...r })),
+      }
+    } : {}),
     divergenceAnalysis: c.divergenceAnalysis ? { ...c.divergenceAnalysis } : undefined,
     ...(c.safeUnavailableReason ? { safeUnavailableReason: c.safeUnavailableReason } : {})
   };
@@ -470,11 +477,93 @@ export async function getOrchestratedRoutes(
       }
     }
 
+    // Collect distinct remaining corridors so missing safety data never hides real alternative roads
+    const shownPicks = [
+      fastPick,
+      balancedPick,
+      ...(selection.safest ? [safePick] : []),
+    ];
+    const alternatives: RouteOption[] = [];
+    const sortedPermitted = [...scoredPool].sort(
+      (a, b) => a.durationMinutes - b.durationMinutes || a.distanceMeters - b.distanceMeters
+    );
+    const duplicateOrUnshownRejects: Array<{ source: string; distanceMeters: number; durationMinutes: number; reason: string }> = [];
+
+    for (const cand of sortedPermitted) {
+      const alreadyShown =
+        shownPicks.some(s => isSameCorridor(s.coordinates, cand.coordinates)) ||
+        alternatives.some(a => isSameCorridor(a.coordinates, cand.coordinates));
+      if (alreadyShown) {
+        if (!shownPicks.includes(cand)) {
+          duplicateOrUnshownRejects.push({
+            source: cand.source || 'osrm',
+            distanceMeters: cand.distanceMeters,
+            durationMinutes: cand.durationMinutes,
+            reason: 'same physical corridor as an already listed route',
+          });
+        }
+        continue;
+      }
+
+      const altIdx = alternatives.length;
+      const altBase = calculateFastestRoute(
+        cand.coordinates,
+        cand.distanceMeters,
+        profile,
+        activeEvents,
+        cand.durationMinutes,
+        cand.maneuvers,
+        resolveEngineSource(cand.source),
+        false
+      );
+      const altRoute = applyOsmScore(
+        {
+          ...altBase,
+          id: `route_alt_${altIdx}`,
+          routeType: 'alternative',
+          name: `Alternative Road ${altIdx + 1}`,
+          tagline: cand.osmScore.hasSafetyScore
+            ? 'Distinct road alternative found in candidate pool.'
+            : 'Distinct road corridor (unranked — safety unknown).',
+          reasons: [
+            cand.osmScore.hasSafetyScore
+              ? `Scored ${cand.score}/100 on OpenStreetMap factors (${cand.durationMinutes} min, ${(cand.distanceMeters / 1000).toFixed(1)} km).`
+              : `Shown as an alternative road corridor because overall route safety is unknown (${cand.durationMinutes} min, ${(cand.distanceMeters / 1000).toFixed(1)} km).`,
+          ],
+        },
+        cand,
+        false
+      );
+      altRoute.sameCorridorAsFastest = false;
+      altRoute.alternativesFound = countDistinctCorridors(scoredPool);
+      altRoute.isRecommendedNightRoute = false;
+      alternatives.push(altRoute);
+    }
+
+    const totalRejected = [
+      ...rejectedLog,
+      ...selection.rejected
+        .filter(r => !shownPicks.includes(r.candidate) && !alternatives.some(a => isSameCorridor(a.coordinates, r.candidate.coordinates)))
+        .map(r => ({
+          source: r.candidate.source || 'osrm',
+          distanceMeters: r.candidate.distanceMeters,
+          durationMinutes: r.candidate.durationMinutes,
+          reason: r.reason,
+        })),
+      ...duplicateOrUnshownRejects,
+    ];
+
     const collection: RouteCollection = {
       safe,
       swiftSafe,
       fastest,
       balanced: swiftSafe,
+      ...(alternatives.length > 0 ? { alternatives } : {}),
+      candidateSummary: {
+        totalFound: rawPool.length + rejectedLog.filter(r => r.reason.startsWith('failed waypoint')).length,
+        distinctCorridors: countDistinctCorridors(scoredPool),
+        rejected: totalRejected,
+      },
       divergenceAnalysis: divergence,
       ...(selection.noSafestReason ? { safeUnavailableReason: selection.noSafestReason } : {})
     };
