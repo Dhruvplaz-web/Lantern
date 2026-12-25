@@ -80,8 +80,13 @@ class TestBatch5ABackendStability(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.text)
         owner_token = r.json().get("owner_token")
         self.assertTrue(owner_token)
-        from api.main import ACTIVE_RIDE_SESSIONS
-        self.assertIsNone(ACTIVE_RIDE_SESSIONS["rs_test_123"]["safety_score"])
+        # Updated under Checklist #22 (improve/v2): ride sessions are persisted in SQLite
+        # rather than process memory (ACTIVE_RIDE_SESSIONS), so assert against get_ride_session.
+        import time as _time
+        from api.database import get_ride_session
+        stored = get_ride_session("rs_test_123", _time.time())
+        self.assertIsNotNone(stored)
+        self.assertIsNone(stored["safety_score"])
         r2 = self.client.post(
             "/api/ride/rs_test_123/monitoring",
             json={"monitoring_enabled": True, "status": "monitoring_started"},
