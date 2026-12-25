@@ -861,7 +861,7 @@ const searchMemoryCache = new Map<string, { timestamp: number; results: PuneLoca
 const reverseMemoryCache = new Map<string, PuneLocation>();
 
 /**
- * Searches locations across all 36 Maharashtra districts + live OpenStreetMap Nominatim
+ * Searches locations across India via local index, Mappls autosuggest, and Photon (never Nominatim search-as-you-type)
  */
 export async function searchPuneLocations(
   query: string, 
@@ -988,7 +988,7 @@ export async function searchPuneLocations(
         return combined;
       }
     } catch {
-      // Fall through cleanly to Photon/Nominatim
+      // Fall through cleanly to Photon
     }
   }
 
@@ -1050,45 +1050,7 @@ export async function searchPuneLocations(
       }
     }
   } catch {
-    // Photon timeout, fallback to Nominatim
-  }
-
-  // 3. Fallback: OpenStreetMap Nominatim Pan-India Geocoding (strictly bounded to India)
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 3500);
-
-    const nominatimUrl = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=in&viewbox=68,37.5,97.5,6.5&bounded=1&q=${encodeURIComponent(query)}&limit=8`;
-    const res = await fetch(nominatimUrl, {
-      signal: controller.signal,
-      headers: { 'Accept': 'application/json' }
-    });
-    clearTimeout(timeoutId);
-
-    if (res.ok) {
-      const data = await res.json();
-      if (Array.isArray(data) && data.length > 0) {
-        const nomLocations: PuneLocation[] = data
-          .map((item: any, idx: number) => ({
-            id: `nom_${item.place_id || idx}`,
-            name: item.display_name.split(',')[0].trim(),
-            subtitle: item.display_name.split(',').slice(1, 4).join(',').trim(),
-            coordinates: [
-              Number(parseFloat(item.lat).toFixed(5)),
-              Number(parseFloat(item.lon).toFixed(5))
-            ] as [number, number],
-            category: 'landmark' as const,
-            region: 'all' as const
-          }))
-          .filter(loc => isWithinIndia(loc.coordinates));
-        if (nomLocations.length > 0) {
-          searchMemoryCache.set(cacheKey, { timestamp: Date.now(), results: nomLocations });
-          return nomLocations;
-        }
-      }
-    }
-  } catch {
-    // Return local matches if network fails
+    // Photon timeout or network failure; fall back to local matches only (never call Nominatim in search-as-you-type)
   }
 
   const finalLocal = localMatches.slice(0, 8);
