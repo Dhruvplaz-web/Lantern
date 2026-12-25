@@ -1,4 +1,4 @@
-import { RouteOption, DynamicEvent, TravelProfile } from '../types/routing';
+import { DynamicEvent, TravelProfile } from '../types/routing';
 import { getOrchestratedRoutes, RouteCollection } from '../engine/routing/routeOrchestrator';
 
 export { getOrchestratedRoutes };
@@ -18,20 +18,11 @@ export async function getRoadAlignedRoutes(
   departure: Date = new Date(),
   language: 'en' | 'hi' | 'mr' = 'en',
   signal?: AbortSignal
-): Promise<{
-  fastest: RouteOption;
-  safe: RouteOption;
-  balanced: RouteOption;
-  swiftSafe: RouteOption;
-  transit?: RouteOption;
-}> {
+): Promise<RouteCollection> {
   const routes = await getOrchestratedRoutes(origin, dest, profile, activeEvents, departure, language, beta, signal);
 
   return {
-    fastest: routes.fastest,
-    safe: routes.safe,
+    ...routes,
     balanced: routes.swiftSafe, // Backward-compatible alias
-    swiftSafe: routes.swiftSafe,
-    transit: routes.transit
   };
 }

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { getOrchestratedRoutes, clearOrchestratorCache } from '../src/engine/routing/routeOrchestrator';
+import { getRoadAlignedRoutes } from '../src/services/roadRoutingService';
 import { RouteComparisonCard } from '../src/components/Sidebar/RouteComparisonCard';
 
 const ORIGIN: [number, number] = [18.5913, 73.7389];
@@ -61,7 +62,7 @@ describe('New Item 2: Show Distinct Alternative Routes & Candidate Rejections Wh
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    const res = await getOrchestratedRoutes(ORIGIN, DEST, 'two_wheeler', [], new Date(), 'en', 0.8);
+    const res = await getRoadAlignedRoutes(ORIGIN, DEST, 0.8, [], 'two_wheeler', new Date(), 'en');
     expect(res.safe.noSafetySelection).toBe(true);
     expect(res.alternatives && res.alternatives.length).toBeGreaterThanOrEqual(1);
     expect(res.candidateSummary?.totalFound).toBe(2);
