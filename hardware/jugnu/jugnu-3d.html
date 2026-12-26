@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lantern Jugnu — Standalone 3D Concept Preview (Option A: 52 × 36 × 15 mm)</title>
+  <style>
+    :root {
+      --bg: #111317;
+      --surface: #181b21;
+      --line: rgba(255,255,255,0.12);
+      --text: #f4f4f5;
+      --muted: #a1a1aa;
+      --accent: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg); color: var(--text);
+      display: grid; grid-template-columns: 1fr 300px; min-height: 100vh;
+    }
+    header {
+      grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center;
+      padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--surface); gap: 12px; flex-wrap: wrap;
+    }
+    .badge {
+      font-size: 12px; font-weight: 700; color: #111; background: var(--accent);
+      padding: 4px 10px; border-radius: 999px;
+    }
+    main { position: relative; display: flex; flex-direction: column; min-width: 0; }
+    canvas { width: 100%; height: calc(100vh - 120px); display: block; cursor: grab; touch-action: none; }
+    canvas:active { cursor: grabbing; }
+    .controls {
+      display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+      padding: 12px 16px; border-top: 1px solid var(--line); background: var(--surface); font-size: 13px;
+    }
+    button {
+      background: #272b34; color: var(--text); border: 1px solid var(--line);
+      border-radius: 6px; padding: 6px 12px; cursor: pointer; font-weight: 600;
+    }
+    button:hover { border-color: var(--accent); }
+    aside {
+      border-left: 1px solid var(--line); background: var(--surface); padding: 12px 16px;
+      overflow-y: auto; max-height: calc(100vh - 58px);
+    }
+    .part {
+      display: block; width: 100%; text-align: left; margin-bottom: 8px; padding: 8px 10px;
+      background: #14171c; border: 1px solid var(--line); border-radius: 6px; color: var(--text);
+    }
+    .part.active { border-color: var(--accent); background: #232018; }
+    .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+    .meta { color: var(--muted); font-size: 11px; margin-top: 2px; }
+    @media (max-width: 760px) {
+      body { grid-template-columns: 1fr; }
+      canvas { height: 55vh; }
+      aside { border-left: 0; border-top: 1px solid var(--line); max-height: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <strong>Lantern Jugnu — Option A Preview</strong>
+      <span class="meta"> · 52.0 × 36.0 × 15.0 mm (matches jugnu-shell.scad) · offline zero-CDN preview</span>
+    </div>
+    <span class="badge">Concept model, not a built device</span>
+  </header>
+
+  <main>
+    <canvas id="view" aria-label="Interactive 3D preview of Lantern Jugnu"></canvas>
+    <div class="controls">
+      <button id="btnOpen" type="button">Open / Close Lid</button>
+      <label>Explode <input id="explode" type="range" min="0" max="1" step="0.01" value="0" /></label>
+      <label><input id="xray" type="checkbox" /> See-through shell</label>
+      <button id="btnReset" type="button">Reset view</button>
+      <span class="meta">Drag to rotate · Scroll to zoom</span>
+    </div>
+  </main>
+
+  <aside>
+    <h3 style="margin:0 0 8px;font-size:14px;">Parts (mm coordinates)</h3>
+    <div id="partsList"></div>
+    <p class="meta" style="margin-top:12px;">
+      Note: Offline orthographic/perspective preview matching <code>hardware/jugnu/jugnu-shell.scad</code>.
+      Illustrative placement only — not waterproof, no built device, measure real parts before printing.
+    </p>
+  </aside>
+
+  <script>
+    // Exact Option A dimensions from hardware/jugnu/jugnu-shell.scad (mm)
+    const PARTS = [
+      { id: 'base',   name: 'Base shell (1.6 mm walls)', x: 0,    y: 0,    z: 0,    l: 52,   w: 36,   h: 13.4, color: '#2b323d', layer: 0, shell: true,  note: '52 × 36 × 13.4 mm to split; USB-C cutout at x=0' },
+      { id: 'clip',   name: 'Bag-strap clip (rear)',     x: 13,   y: 12,   z: -4.5, l: 26,   w: 12,   h: 4.5,  color: '#3f4754', layer: 0, shell: true,  note: 'Fits ~20–25 mm strap externally' },
+      { id: 'ring',   name: 'Keyring loop',              x: 52,   y: 13,   z: 0,    l: 8,    w: 10,   h: 3.2,  color: '#3f4754', layer: 0, shell: true,  note: 'Integrated loop on +X edge' },
+      { id: 'lipo',   name: 'LiPo 302030 (est.)',        x: 14,   y: 8,    z: 1.6,  l: 32,   w: 20,   h: 3.0,  color: '#9ca3af', layer: 0.25, note: '30×20×3 + 2 mm protection PCB allowance (~110–130 mAh est.)' },
+      { id: 'motor',  name: 'Coin vibration motor 1027', x: 2.4,  y: 13,   z: 1.6,  l: 10,   w: 10,   h: 2.7,  color: '#6b7280', layer: 0.25, note: 'Ø10 × 2.7 mm on floor beside battery' },
+      { id: 'shelf',  name: 'Internal rigid shelf',      x: 1.6,  y: 1.6,  z: 5.4,  l: 48.8, w: 32.8, h: 1.2,  color: '#475569', layer: 0.5,  shell: true,  note: 'Keeps button & XIAO pressure off LiPo pouch' },
+      { id: 'xiao',   name: 'Seeed XIAO nRF52840',       x: 1.6,  y: 9.1,  z: 6.6,  l: 21,   w: 17.8, h: 1.2,  color: '#15803d', layer: 0.8,  note: '21 × 17.8 mm PCB; max ~4.5 mm over USB-C' },
+      { id: 'usbc',   name: 'USB-C port',                x: 1.6,  y: 14.35,z: 7.8,  l: 7.3,  w: 7.3,  h: 3.2,  color: '#d1d5db', layer: 0.8,  note: 'Flush at x=1.6 mm wall opening' },
+      { id: 'driver', name: 'Driver (transistor+diode)', x: 24,   y: 2.5,  z: 6.6,  l: 10,   w: 6,    h: 2.0,  color: '#0d9488', layer: 0.8,  note: 'Illustrative placement (SOT-23 + SOD-123)' },
+      { id: 'button', name: '6×6 switch + red cap',      x: 31,   y: 18.5, z: 6.6,  l: 6,    w: 6,    h: 9.4,  color: '#dc2626', layer: 0.8,  note: '4.3 mm body on shelf; cap protrudes to z=16.0' },
+      { id: 'piezo',  name: 'Piezo siren (Ø12 × 3)',     x: 37,   y: 2.5,  z: 10.2, l: 12,   w: 12,   h: 3.0,  color: '#ea580c', layer: 0.8,  note: 'Below 7 sound holes at (43, 8.5)' },
+      { id: 'sensor', name: 'VEML7700 carrier (baffled)',x: 24,   y: 27.5, z: 10.2, l: 10,   w: 6,    h: 3.0,  color: '#9333ea', layer: 0.8,  note: 'Bare IC 6.8×2.35×3.0 inside opaque baffle' },
+      { id: 'led',    name: 'Alert LED (off while meas.)',x: 24.5,y: 3.5,  z: 10.0, l: 5,    w: 5,    h: 5.5,  color: '#facc15', layer: 0.8,  note: 'Ø5 mm, isolated from sensor across baffle' },
+      { id: 'lid',    name: 'Lid + lip + guard ring',    x: 0,    y: 0,    z: 13.4, l: 52,   w: 36,   h: 1.6,  color: '#334155', layer: 1.4,  shell: true,  note: '1.6 mm thick, 1.8 mm inner lip, Ø13 guard ring' }
+    ];
+
+    const canvas = document.getElementById('view');
+    const ctx = canvas.getContext('2d');
+    const explodeEl = document.getElementById('explode');
+    const xrayEl = document.getElementById('xray');
+    const listEl = document.getElementById('partsList');
+
+    let yaw = -0.68, pitch = 0.62, zoom = 6.2, selectedId = null, targetOpen = 0, currentOpen = 0;
+
+    PARTS.forEach(p => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'part';
+      btn.dataset.id = p.id;
+      btn.innerHTML = `<span class="swatch" style="background:${p.color}"></span><strong>${p.name}</strong><div class="meta">${p.note}</div>`;
+      btn.onclick = () => {
+        selectedId = selectedId === p.id ? null : p.id;
+        updateList();
+      };
+      listEl.appendChild(btn);
+    });
+
+    function updateList() {
+      for (const el of listEl.children) {
+        el.classList.toggle('active', el.dataset.id === selectedId);
+      }
+    }
+
+    document.getElementById('btnOpen').onclick = () => { targetOpen = targetOpen > 0.5 ? 0 : 1; };
+    document.getElementById('btnReset').onclick = () => { yaw = -0.68; pitch = 0.62; zoom = 6.2; targetOpen = 0; explodeEl.value = '0'; selectedId = null; updateList(); };
+
+    let dragging = false, lx = 0, ly = 0;
+    canvas.addEventListener('pointerdown', e => { dragging = true; lx = e.clientX; ly = e.clientY; canvas.setPointerCapture(e.pointerId); });
+    canvas.addEventListener('pointermove', e => {
+      if (!dragging) return;
+      yaw += (e.clientX - lx) * 0.008;
+      pitch = Math.max(-1.4, Math.min(1.4, pitch + (e.clientY - ly) * 0.008));
+      lx = e.clientX; ly = e.clientY;
+    });
+    canvas.addEventListener('pointerup', () => { dragging = false; });
+    canvas.addEventListener('wheel', e => {
+      e.preventDefault();
+      zoom = Math.max(2.5, Math.min(14, zoom - e.deltaY * 0.005));
+    }, { passive: false });
+
+    function project([x, y, z], w, h) {
+      // Center around (26, 18, 7.5)
+      const cx = x - 26, cy = y - 18, cz = z - 7.5;
+      const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+      const cosP = Math.cos(pitch), sinP = Math.sin(pitch);
+      const rx = cx * cosY - cy * sinY;
+      const ry = cx * sinY + cy * cosY;
+      const rz = ry * sinP + cz * cosP;
+      const depth = ry * cosP - cz * sinP;
+      const persp = 280 / (280 + depth);
+      return [w / 2 + rx * zoom * persp, h / 2 - rz * zoom * persp, depth];
+    }
+
+    const FACES = [
+      [0,1,2,3, 0.72], [4,5,6,7, 1.00], [0,1,5,4, 0.85],
+      [2,3,7,6, 0.78], [1,2,6,5, 0.92], [3,0,4,7, 0.82]
+    ];
+
+    function shade(hex, f) {
+      const n = parseInt(hex.slice(1), 16);
+      const r = Math.min(255, Math.round(((n >> 16) & 255) * f));
+      const g = Math.min(255, Math.round(((n >> 8) & 255) * f));
+      const b = Math.min(255, Math.round((n & 255) * f));
+      return `rgb(${r},${g},${b})`;
+    }
+
+    function draw() {
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      if (canvas.width !== Math.round(rect.width * dpr) || canvas.height !== Math.round(rect.height * dpr)) {
+        canvas.width = Math.round(rect.width * dpr);
+        canvas.height = Math.round(rect.height * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, rect.width, rect.height);
+
+      currentOpen += (targetOpen - currentOpen) * 0.12;
+      const ex = Number(explodeEl.value) * 22;
+      const xray = xrayEl.checked;
+      const quads = [];
+
+      for (const p of PARTS) {
+        const zOff = p.layer * ex + (p.id === 'lid' ? currentOpen * 22 : 0);
+        const x0 = p.x, y0 = p.y, z0 = p.z + zOff;
+        const x1 = x0 + p.l, y1 = y0 + p.w, z1 = z0 + p.h;
+        const pts = [
+          [x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],
+          [x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]
+        ].map(v => project(v, rect.width, rect.height));
+        const isSel = selectedId === p.id;
+        const alpha = p.shell && xray && !isSel ? 0.22 : (p.id === 'lid' ? 0.88 : 0.96);
+
+        for (const [a,b,c,d,sh] of FACES) {
+          const depth = (pts[a][2] + pts[b][2] + pts[c][2] + pts[d][2]) / 4;
+          quads.push({
+            depth, alpha, isSel,
+            color: shade(isSel ? '#f59e0b' : p.color, sh),
+            pts: [pts[a], pts[b], pts[c], pts[d]]
+          });
+        }
+      }
+
+      quads.sort((a, b) => b.depth - a.depth);
+      for (const q of quads) {
+        ctx.beginPath();
+        ctx.moveTo(q.pts[0][0], q.pts[0][1]);
+        ctx.lineTo(q.pts[1][0], q.pts[1][1]);
+        ctx.lineTo(q.pts[2][0], q.pts[2][1]);
+        ctx.lineTo(q.pts[3][0], q.pts[3][1]);
+        ctx.closePath();
+        ctx.globalAlpha = q.alpha;
+        ctx.fillStyle = q.color;
+        ctx.fill();
+        ctx.globalAlpha = q.isSel ? 0.95 : 0.35;
+        ctx.strokeStyle = q.isSel ? '#fde68a' : '#0b0d11';
+        ctx.lineWidth = q.isSel ? 1.5 : 0.7;
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      requestAnimationFrame(draw);
+    }
+    requestAnimationFrame(draw);
+  </script>
+</body>
+</html>
