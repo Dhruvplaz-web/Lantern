@@ -9,6 +9,7 @@
   --j-danger: #ef4444;
 
   min-height: 100vh;
+  overflow-x: clip;
   background: var(--j-surface);
   color: var(--j-text);
   display: flex;
@@ -66,7 +67,7 @@
   margin: 0;
   font-size: 16px;
   font-weight: 700;
-  white-space: nowrap;
+  line-height: 1.25;
 }
 
 .jugnu-subtitle {
@@ -100,6 +101,15 @@
   flex-direction: column;
   min-width: 0;
   border-right: 1px solid var(--j-border);
+}
+
+.jugnu-stage-frame {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 460px;
 }
 
 .jugnu-viewport {
@@ -390,9 +400,15 @@
     border-bottom: 1px solid var(--j-border);
   }
 
+  .jugnu-stage-frame {
+    min-height: 0;
+    flex: none;
+  }
+
   .jugnu-viewport {
-    min-height: 360px;
-    height: 52vh;
+    flex: none;
+    min-height: 320px;
+    height: 320px;
   }
 
   .jugnu-sidebar {
@@ -403,6 +419,18 @@
     position: static;
     max-width: none;
     margin: 12px 16px 0;
+  }
+
+  .jugnu-header-left {
+    flex-wrap: wrap;
+  }
+
+  .jugnu-concept-badge {
+    white-space: normal;
+  }
+
+  .jugnu-slider {
+    width: 96px;
   }
 }
 

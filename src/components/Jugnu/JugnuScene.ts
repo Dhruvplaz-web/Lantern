@@ -393,7 +393,7 @@ export class JugnuSceneController {
     const exOffset = this.state.explode * 28 * spec.explodeLayer + (partId === 'lid' && this.state.isOpen ? 24 : 0);
     const target = toThree(spec.focusMm[0], spec.focusMm[1], spec.focusMm[2] + exOffset);
     const dir = this.camera.position.clone().sub(this.controls.target).normalize();
-    const pos = target.clone().add(dir.multiplyScalar(48));
+    const pos = target.clone().add(dir.multiplyScalar(68));
     if (this.reducedMotion) {
       this.controls.target.copy(target);
       this.camera.position.copy(pos);

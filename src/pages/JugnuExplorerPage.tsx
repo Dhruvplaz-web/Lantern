@@ -224,20 +224,22 @@ export const JugnuExplorerPage: React.FC = () => {
               )}
             </div>
           ) : (
-            <div className="jugnu-viewport" ref={viewportRef}>
-              <div className="jugnu-overlay-note">
-                Drag to rotate · Scroll/pinch to zoom · Wires are illustrative, not a wiring diagram
-              </div>
-
-              {hoverName && hoverInfo && (
-                <div
-                  className="jugnu-hover-pill"
-                  style={{ left: Math.max(8, hoverInfo.x), top: Math.max(8, hoverInfo.y) }}
-                  data-testid="jugnu-hover-label"
-                >
-                  {hoverName}
+            <div className="jugnu-stage-frame">
+              <div className="jugnu-viewport" ref={viewportRef}>
+                <div className="jugnu-overlay-note">
+                  Drag to rotate · Scroll/pinch to zoom · Wires are illustrative, not a wiring diagram
                 </div>
-              )}
+
+                {hoverName && hoverInfo && (
+                  <div
+                    className="jugnu-hover-pill"
+                    style={{ left: Math.max(8, hoverInfo.x), top: Math.max(8, hoverInfo.y) }}
+                    data-testid="jugnu-hover-label"
+                  >
+                    {hoverName}
+                  </div>
+                )}
+              </div>
 
               {selectedPart && (
                 <section className="jugnu-card" data-testid="jugnu-part-card" aria-label="Selected part details">
