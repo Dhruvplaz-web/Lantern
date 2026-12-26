@@ -112,6 +112,7 @@ export default defineConfig(({ command, mode }) => ({
             if (/[\\/]node_modules[\\/](\.pnpm[\\/])?(react|react-dom|scheduler)[@\\/]/.test(id)) return 'vendor-react';
             if (id.includes('leaflet') || id.includes('@turf')) return 'vendor-geo';
             if (id.includes('@firebase')) return 'vendor-firebase';
+            if (id.includes('/three/') || id.includes('\\three\\') || id.includes('three@')) return 'vendor-three';
             return 'vendor-misc';
           }
           if (id.includes('puneCorridorGraph')) {

@@ -1,0 +1,414 @@
+/* Lantern Jugnu 3D Concept Explorer — 8pt rhythm, 5 semantic tokens, 375 px & 1440 px */
+.jugnu-page {
+  --j-surface: #111317;
+  --j-surface-elevated: #181c22;
+  --j-border: rgba(255, 255, 255, 0.11);
+  --j-text: #f4f4f5;
+  --j-muted: #a1a1aa;
+  --j-accent: #f59e0b;
+  --j-danger: #ef4444;
+
+  min-height: 100vh;
+  background: var(--j-surface);
+  color: var(--j-text);
+  display: flex;
+  flex-direction: column;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+.jugnu-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  background: var(--j-surface-elevated);
+  border-bottom: 1px solid var(--j-border);
+  flex-wrap: wrap;
+}
+
+.jugnu-header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.jugnu-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--j-border);
+  background: transparent;
+  color: var(--j-text);
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.jugnu-back-link:hover,
+.jugnu-btn:hover,
+.jugnu-part-btn:hover {
+  border-color: var(--j-accent);
+}
+
+.jugnu-back-link:focus-visible,
+.jugnu-btn:focus-visible,
+.jugnu-part-btn:focus-visible,
+.jugnu-slider:focus-visible {
+  outline: 2px solid var(--j-accent);
+  outline-offset: 2px;
+}
+
+.jugnu-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.jugnu-subtitle {
+  margin: 0;
+  font-size: 12px;
+  color: var(--j-muted);
+}
+
+.jugnu-concept-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--j-accent);
+  color: #111111;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.jugnu-layout {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  min-height: 0;
+}
+
+.jugnu-stage-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-right: 1px solid var(--j-border);
+}
+
+.jugnu-viewport {
+  position: relative;
+  flex: 1;
+  min-height: 460px;
+  background: radial-gradient(circle at 50% 40%, #1d232d 0%, #0e1014 75%);
+  overflow: hidden;
+}
+
+.jugnu-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+
+.jugnu-hover-pill {
+  position: absolute;
+  pointer-events: none;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(17, 19, 23, 0.92);
+  border: 1px solid var(--j-accent);
+  color: var(--j-text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  z-index: 4;
+}
+
+.jugnu-overlay-note {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(17, 19, 23, 0.86);
+  border: 1px solid var(--j-border);
+  font-size: 11px;
+  color: var(--j-muted);
+  pointer-events: none;
+}
+
+.jugnu-card {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  right: 12px;
+  max-width: 420px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: rgba(24, 28, 34, 0.96);
+  border: 1px solid var(--j-accent);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  z-index: 5;
+}
+
+.jugnu-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.jugnu-card h2 {
+  margin: 0;
+  font-size: 15px;
+  color: var(--j-text);
+}
+
+.jugnu-card dl {
+  margin: 8px 0 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  font-size: 12px;
+}
+
+.jugnu-card dt {
+  color: var(--j-muted);
+  font-weight: 600;
+}
+
+.jugnu-card dd {
+  margin: 0;
+  color: var(--j-text);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.jugnu-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  background: var(--j-surface-elevated);
+  border-top: 1px solid var(--j-border);
+}
+
+.jugnu-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--j-border);
+  background: #232832;
+  color: var(--j-text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.jugnu-btn-active {
+  border-color: var(--j-accent);
+  background: #2c2416;
+  color: #fde68a;
+}
+
+.jugnu-control-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--j-muted);
+}
+
+.jugnu-slider {
+  accent-color: var(--j-accent);
+  width: 112px;
+}
+
+.jugnu-tour-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px;
+  background: #14171d;
+  border-top: 1px solid var(--j-border);
+}
+
+.jugnu-tour-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.jugnu-tour-step {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--j-surface-elevated);
+  border: 1px solid var(--j-accent);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.jugnu-tour-step p {
+  margin: 4px 0 8px;
+  color: var(--j-muted);
+}
+
+.jugnu-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+  background: var(--j-surface-elevated);
+  overflow-y: auto;
+  max-height: calc(100vh - 64px);
+  min-width: 0;
+}
+
+.jugnu-section-title {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--j-muted);
+}
+
+.jugnu-parts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.jugnu-part-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--j-border);
+  background: #14171c;
+  color: var(--j-text);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.jugnu-part-btn.selected {
+  border-color: var(--j-accent);
+  background: #272116;
+}
+
+.jugnu-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.jugnu-part-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.jugnu-part-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jugnu-part-cost {
+  font-size: 11px;
+  color: var(--j-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jugnu-limits {
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  background: rgba(245, 158, 11, 0.08);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.jugnu-limits ul {
+  margin: 6px 0 0;
+  padding-left: 16px;
+  color: #fde68a;
+}
+
+.jugnu-limits li {
+  margin-bottom: 4px;
+}
+
+.jugnu-fallback {
+  padding: 24px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.jugnu-fallback-note {
+  padding: 12px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--j-accent);
+  background: rgba(245, 158, 11, 0.1);
+  color: #fde68a;
+  font-size: 13px;
+}
+
+.jugnu-cost-link {
+  color: #93c5fd;
+  text-decoration: underline;
+}
+
+@media (max-width: 900px) {
+  .jugnu-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .jugnu-stage-col {
+    border-right: 0;
+    border-bottom: 1px solid var(--j-border);
+  }
+
+  .jugnu-viewport {
+    min-height: 360px;
+    height: 52vh;
+  }
+
+  .jugnu-sidebar {
+    max-height: none;
+  }
+
+  .jugnu-card {
+    position: static;
+    max-width: none;
+    margin: 12px 16px 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jugnu-page * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
