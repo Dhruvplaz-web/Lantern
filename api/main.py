@@ -560,37 +560,50 @@ def calculate_mode_duration_minutes(distance_meters: float, mode: str = "pedestr
     config = MODE_TRAVEL_CONFIG.get(mode, MODE_TRAVEL_CONFIG["pedestrian"])
     return max(1, round((distance_meters / 1000.0) / config["speed_kmh"] * 60.0 + config["wait_minutes"]))
 
+MAX_PEDESTRIAN_DISTANCE_METERS = 50_000  # 50 km hard cap for walking requests
+
 @app.post("/api/routes/calculate")
 async def calculate_routes(req: RouteRequest):
     """
-    Returns dual-route comparison (Fastest vs High-Visibility Safe Route) with real road geometry.
-    Dynamically works across any origin/destination pair in India.
+    Returns route comparison with real road geometry.
+    Enforces a 50 km walking distance cap and never invents safety scores without lighting data.
     """
     d_lat = (req.destination.lat - req.origin.lat) * 111320.0
-    d_lon = (req.destination.lon - req.origin.lon) * 105000.0
-    direct_dist_m = max(100, round(math.sqrt(d_lat * d_lat + d_lon * d_lon)))
+    d_lon = (req.destination.lon - req.origin.lon) * 105000.0 * max(0.2, math.cos(math.radians((req.origin.lat + req.destination.lat) / 2.0)))
+    # Use proper latitude-corrected longitudinal distance
+    direct_dist_m = max(100, round(math.sqrt(d_lat * d_lat + ((req.destination.lon - req.origin.lon) * 111320.0 * math.cos(math.radians((req.origin.lat + req.destination.lat) / 2.0))) ** 2)))
+
+    if req.mode == "pedestrian" and direct_dist_m > MAX_PEDESTRIAN_DISTANCE_METERS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Walking route distance ({direct_dist_m / 1000.0:.1f} km straight-line) exceeds the 50 km maximum. Choose two-wheeler or four-wheeler, or pick a closer destination."
+        )
 
     coords_safe = []
-    dist_safe = round(direct_dist_m * 1.22)
+    dist_safe = direct_dist_m
     dur_safe = calculate_mode_duration_minutes(dist_safe, req.mode)
     coords_fast = []
     dist_fast = direct_dist_m
     dur_fast = calculate_mode_duration_minutes(dist_fast, req.mode)
 
     try:
-        url_fast = f"https://router.project-osrm.org/route/v1/driving/{req.origin.lon:.5f},{req.origin.lat:.5f};{req.destination.lon:.5f},{req.destination.lat:.5f}?overview=full&geometries=geojson&alternatives=true"
-        mid_lat = (req.origin.lat + req.destination.lat) / 2.0 + (d_lon / 105000.0) * 0.12
-        mid_lon = (req.origin.lon + req.destination.lon) / 2.0 - (d_lat / 111320.0) * 0.12
-        url_safe = f"https://router.project-osrm.org/route/v1/driving/{req.origin.lon:.5f},{req.origin.lat:.5f};{mid_lon:.5f},{mid_lat:.5f};{req.destination.lon:.5f},{req.destination.lat:.5f}?overview=full&geometries=geojson"
-
-        async with httpx.AsyncClient(timeout=3.5) as client:
-            res_fast, res_safe = await asyncio.gather(
-                client.get(url_fast),
-                client.get(url_safe),
-                return_exceptions=True
+        if req.mode == "pedestrian":
+            url_fast = (
+                f"https://routing.openstreetmap.de/routed-foot/route/v1/foot/"
+                f"{req.origin.lon:.5f},{req.origin.lat:.5f};{req.destination.lon:.5f},{req.destination.lat:.5f}"
+                f"?overview=full&geometries=geojson&alternatives=true"
+            )
+        else:
+            url_fast = (
+                f"https://router.project-osrm.org/route/v1/driving/"
+                f"{req.origin.lon:.5f},{req.origin.lat:.5f};{req.destination.lon:.5f},{req.destination.lat:.5f}"
+                f"?overview=full&geometries=geojson&alternatives=true"
             )
 
-            if not isinstance(res_fast, Exception) and res_fast.status_code == 200:
+        async with httpx.AsyncClient(timeout=4.5) as client:
+            res_fast = await client.get(url_fast)
+
+            if res_fast.status_code == 200:
                 data_fast = res_fast.json()
                 routes_fast = data_fast.get("routes", [])
                 if routes_fast:
@@ -598,74 +611,53 @@ async def calculate_routes(req: RouteRequest):
                     coords_fast = [[round(c[1], 5), round(c[0], 5)] for c in r_fast["geometry"]["coordinates"]]
                     dist_fast = round(r_fast["distance"])
                     dur_fast = calculate_mode_duration_minutes(dist_fast, req.mode)
-
-            if not isinstance(res_safe, Exception) and res_safe.status_code == 200:
-                data_safe = res_safe.json()
-                routes_safe = data_safe.get("routes", [])
-                if routes_safe:
-                    r_safe = routes_safe[0]
-                    coords_safe = [[round(c[1], 5), round(c[0], 5)] for c in r_safe["geometry"]["coordinates"]]
-                    dist_safe = round(r_safe["distance"])
-                    dur_safe = calculate_mode_duration_minutes(dist_safe, req.mode)
-            elif coords_fast:
-                coords_safe = coords_fast
-                dist_safe = dist_fast
-                dur_safe = dur_fast
+                    if len(routes_fast) > 1:
+                        r_alt = routes_fast[1]
+                        coords_safe = [[round(c[1], 5), round(c[0], 5)] for c in r_alt["geometry"]["coordinates"]]
+                        dist_safe = round(r_alt["distance"])
+                        dur_safe = calculate_mode_duration_minutes(dist_safe, req.mode)
+                    else:
+                        coords_safe = coords_fast
+                        dist_safe = dist_fast
+                        dur_safe = dur_fast
     except Exception:
         pass
 
-    # Compute data-backed safety scores from verified havens proximity (never hardcoded 88/42)
-    verified_havens = get_all_safe_havens()
-    def _score_coords(coords: List[List[float]]) -> Dict[str, Any]:
-        if not coords or not verified_havens:
-            return {"safety_score": None, "data_status": "insufficient_verified_data", "factors": None}
-        sample = coords[::max(1, len(coords) // 12)]
-        min_d = float("inf")
-        for pt in sample:
-            for h in verified_havens:
-                hc = h.get("coordinates")
-                if not hc or len(hc) != 2 or hc[0] is None or hc[1] is None:
-                    continue
-                d = math.hypot((pt[0] - hc[0]) * 111320.0, (pt[1] - hc[1]) * 105000.0)
-                if d < min_d:
-                    min_d = d
-        if min_d > 5000.0:
-            return {"safety_score": None, "data_status": "no_verified_havens_nearby", "factors": None}
-        emerg = round(math.exp(-min_d / 600.0), 2)
-        score = max(1, min(100, round(emerg * 100)))
-        return {"safety_score": score, "data_status": "computed_from_verified_havens", "factors": {"emergency": emerg}}
+    if req.mode == "pedestrian" and dist_fast > MAX_PEDESTRIAN_DISTANCE_METERS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Walking route distance ({dist_fast / 1000.0:.1f} km by road) exceeds the 50 km maximum. Choose two-wheeler or four-wheeler, or pick a closer destination."
+        )
 
-    safe_eval = _score_coords(coords_safe)
-    fast_eval = _score_coords(coords_fast)
-
-    safe_route = {
-        "id": "route_safe",
-        "name": "Candidate Safe Corridor",
-        "distance_meters": dist_safe,
-        "duration_minutes": dur_safe,
-        "safety_score": safe_eval["safety_score"],
-        "data_status": safe_eval["data_status"],
-        "coordinates": coords_safe,
-        "factors": safe_eval["factors"],
-    }
-
-    fastest_route = {
-        "id": "route_fastest",
-        "name": "Fastest Route (Shortest Path)",
+    # Without street-lighting coverage data, never invent a haven-only safety score or "Safe Corridor" claim.
+    primary_route = {
+        "id": "route_primary",
+        "name": "Primary Route",
         "distance_meters": dist_fast,
         "duration_minutes": dur_fast,
-        "safety_score": fast_eval["safety_score"],
-        "data_status": fast_eval["data_status"],
+        "safety_score": None,
+        "data_status": "safety_unknown_insufficient_data",
         "coordinates": coords_fast,
-        "factors": fast_eval["factors"],
+        "factors": None,
+    }
+
+    alt_route = {
+        "id": "route_alternative",
+        "name": "Alternative Route",
+        "distance_meters": dist_safe,
+        "duration_minutes": dur_safe,
+        "safety_score": None,
+        "data_status": "safety_unknown_insufficient_data",
+        "coordinates": coords_safe,
+        "factors": None,
     }
 
     return {
         "origin": req.origin.name,
         "destination": req.destination.name,
         "beta_weight": req.safety_beta,
-        "active_recommendation": safe_route if req.safety_beta >= 0.5 else fastest_route,
-        "alternative_routes": [fastest_route if req.safety_beta >= 0.5 else safe_route]
+        "active_recommendation": primary_route,
+        "alternative_routes": [alt_route] if coords_safe and coords_safe != coords_fast else []
     }
 
 def point_to_segment_distance_meters(lat: float, lon: float, a_lat: float, a_lon: float, b_lat: float, b_lon: float) -> float:
