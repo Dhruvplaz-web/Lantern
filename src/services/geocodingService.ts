@@ -932,7 +932,7 @@ export async function searchPuneLocations(
   const isForeignAddress = (text: string): boolean =>
     /\b(pakistan|lahore|karachi|islamabad|nepal|kathmandu|bangladesh|dhaka|sri lanka|colombo|bhutan|myanmar|china|united kingdom|london)\b/i.test(text);
 
-  const resolveIndiaCoordsViaPhoton = async (textQuery: string): Promise<[number, number] | null> => {
+  const resolveIndiaCoordsViaPhoton = async (textQuery: string, expectedName?: string): Promise<[number, number] | null> => {
     try {
       const ctrl = new AbortController();
       const tid = setTimeout(() => ctrl.abort(), 2500);
@@ -944,6 +944,10 @@ export async function searchPuneLocations(
       if (!r.ok) return null;
       const d = await r.json();
       const feats = Array.isArray(d?.features) ? d.features : [];
+      const expectedTokens = expectedName
+        ? expectedName.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(w => w.length >= 3)
+        : [];
+      let firstValid: [number, number] | null = null;
       for (const f of feats) {
         const raw = f?.geometry?.coordinates;
         if (!Array.isArray(raw) || raw.length < 2) continue;
@@ -953,8 +957,12 @@ export async function searchPuneLocations(
         const country = String(f?.properties?.country || '').toLowerCase();
         if (cc && cc !== 'IN') continue;
         if (country && !country.includes('india')) continue;
-        return c;
+        if (!firstValid) firstValid = c;
+        if (expectedTokens.length === 0) return c;
+        const featName = String(f?.properties?.name || '').toLowerCase();
+        if (expectedTokens.every(tok => featName.includes(tok))) return c;
       }
+      return expectedTokens.length === 0 ? firstValid : null;
     } catch {
       // ignore
     }
@@ -985,7 +993,13 @@ export async function searchPuneLocations(
             resolvedCoords = localHit.coordinates;
           } else if (photonLookupBudget > 0) {
             photonLookupBudget--;
-            resolvedCoords = await resolveIndiaCoordsViaPhoton(`${s.name}, ${s.subtitle}`);
+            // Extract city/state (skip street address) so Photon matches the actual landmark name,
+            // never a nearby arterial street (e.g. India Gate -> Kartavya Path / Central Secretariat).
+            const parts = (s.subtitle || '').split(',').map(p => p.trim()).filter(Boolean);
+            const nonPinParts = parts.filter(p => !/^\d{5,6}$/.test(p));
+            const cityHint = nonPinParts.slice(-2).join(', ');
+            const shortQuery = cityHint ? `${s.name}, ${cityHint}` : s.name;
+            resolvedCoords = await resolveIndiaCoordsViaPhoton(shortQuery, s.name);
           }
         }
 

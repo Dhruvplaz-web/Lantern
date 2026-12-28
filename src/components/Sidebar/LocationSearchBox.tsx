@@ -37,6 +37,7 @@ export const LocationSearchBox: React.FC<Props> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [results, setResults] = useState<PuneLocation[]>([]);
   const [isSearching, setIsSearching] = useState(false);
+  const [lastSearchedQuery, setLastSearchedQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState<number>(-1);
   const [isLocatingGps, setIsLocatingGps] = useState(false);
   const [gpsError, setGpsError] = useState<string | null>(null);
@@ -208,17 +209,20 @@ export const LocationSearchBox: React.FC<Props> = ({
     if (!searchQuery.trim()) {
       setIsSearching(false);
       setResults([]);
+      setLastSearchedQuery('');
       return;
     }
 
     setIsSearching(true);
     let isCancelled = false;
+    const targetQuery = searchQuery;
 
     const timer = setTimeout(() => {
-      searchPuneLocations(searchQuery, 'all', origin?.coordinates)
+      searchPuneLocations(targetQuery, 'all', origin?.coordinates)
         .then(res => {
           if (!isCancelled) {
             setResults(res);
+            setLastSearchedQuery(targetQuery);
             setIsSearching(false);
           }
         })
@@ -686,9 +690,9 @@ export const LocationSearchBox: React.FC<Props> = ({
                       category: 'landmark'
                     };
                     handleSelectLocation(coordLoc);
-                  } else if (selectedIndex >= 0 && selectedIndex < results.length) {
+                  } else if (!isSearching && lastSearchedQuery === searchQuery && selectedIndex >= 0 && selectedIndex < results.length) {
                     handleSelectLocation(results[selectedIndex]);
-                  } else if (results.length > 0) {
+                  } else if (!isSearching && lastSearchedQuery === searchQuery && results.length > 0) {
                     handleSelectLocation(results[0]);
                   }
                 }
