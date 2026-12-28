@@ -332,10 +332,7 @@ export function findCorridorWaypoint(
   havensOverride?: SafeHaven[]
 ): [number, number] | null {
   const directDist = getDistanceMeters(origin, dest);
-  const candidateHavens = havensOverride ?? (() => {
-    const liveHavens = getKnownSafeHavensSync(origin);
-    return liveHavens.length > 0 ? liveHavens : PUNE_SAFE_HAVENS;
-  })();
+  const candidateHavens = havensOverride ?? getKnownSafeHavensSync(origin);
 
   // Micro trips under 120m do not need an intermediate waypoint
   if (directDist < 120) {
@@ -448,10 +445,7 @@ export function findCorridorWaypoints(
   const directDist = getDistanceMeters(origin, dest);
   if (directDist < 120 || maxCount <= 0) return [];
 
-  const candidateHavens = havensOverride ?? (() => {
-    const liveHavens = getKnownSafeHavensSync(origin);
-    return liveHavens.length > 0 ? liveHavens : PUNE_SAFE_HAVENS;
-  })();
+  const candidateHavens = havensOverride ?? getKnownSafeHavensSync(origin);
 
   const scored: Array<{ coords: [number, number]; priority: number }> = [];
   const seenCells = new Set<string>();
@@ -659,6 +653,17 @@ export function validateWaypointRoute(
   const repeatedCorridorMeters = (matchedSamples * STEP_M) / 2;
   if (repeatedCorridorMeters > 50) {
     return false;
+  }
+
+  // (d) Reject circular/square/lollipop loops: any revisit within 25 m after >= 80 m of arc length
+  const loopResampled = resamplePolylineMeters(candidate.coordinates, 10);
+  const MIN_LOOP_ARC_GAP = 8; // 8 * 10 m = 80 m along path
+  for (let i = 0; i < loopResampled.length; i++) {
+    for (let j = i + MIN_LOOP_ARC_GAP; j < loopResampled.length; j++) {
+      if (getDistanceMeters(loopResampled[i], loopResampled[j]) <= 25) {
+        return false;
+      }
+    }
   }
 
   return true;
