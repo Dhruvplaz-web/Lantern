@@ -244,6 +244,52 @@ describe('Batch 2 — Distance-weighted corridor scoring & identical-road detect
     expect(html).not.toContain('ROUTE CAUTION');
   });
 
+  it('RouteComparisonCard labels distinct routes differing by < 3 safety points as Similar Safety (not safer)', () => {
+    const coordsA: [number, number][] = [
+      [18.5320, 73.8520],
+      [18.5190, 73.8490],
+      [18.5018, 73.8586],
+    ];
+    const coordsB: [number, number][] = [
+      [18.5320, 73.8520],
+      [18.5180, 73.8570],
+      [18.5018, 73.8586],
+    ];
+    const safe = {
+      ...calculateSafestRoute(coordsA, 5100, 'four_wheeler', [], 6),
+      safetyScore: 48,
+      isIdenticalToOtherRoutes: false,
+      sameCorridorAsFastest: false,
+    };
+    const balanced = {
+      ...calculateSwiftSafeRoute(coordsB, 4640, 'four_wheeler', [], 6),
+      safetyScore: 47,
+      isIdenticalToOtherRoutes: false,
+      sameCorridorAsFastest: false,
+    };
+    const fastest = {
+      ...calculateFastestRoute(coordsB, 4640, 'four_wheeler', [], 6),
+      safetyScore: 47,
+      isIdenticalToOtherRoutes: false,
+      sameCorridorAsFastest: false,
+    };
+
+    const html = renderToStaticMarkup(
+      React.createElement(RouteComparisonCard, {
+        routes: { safe, balanced, fastest },
+        activeRouteId: safe.id,
+        onSelectRoute: () => {},
+      })
+    );
+
+    expect(html).toContain('Similar Safety (48 vs 47)');
+    expect(html).toContain('SIMILAR SAFETY (48 VS 47)');
+    expect(html).toContain('+0.5 km · same time vs Fastest');
+    expect(html).not.toContain('Higher-Safety Alternative');
+    expect(html).not.toContain('Continuous Lighting');
+    expect(html).not.toContain('ROUTE CAUTION');
+  });
+
   it('findCorridorWaypoint picks distinct real parallel waypoints in Pune and returns null outside covered regions', () => {
     const wpSafe = findCorridorWaypoint([18.6186, 73.7483], [18.5590, 73.7860], 'safe_haven');
     const wpNec = findCorridorWaypoint([18.6186, 73.7483], [18.5590, 73.7860], 'necessity');
