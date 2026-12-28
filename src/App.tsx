@@ -324,6 +324,7 @@ export const App: React.FC = () => {
   const [isContactOpen, setIsContactOpen] = useState(false);
   const [isNotFound, setIsNotFound] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const lastAutoCollapsedRouteRef = useRef<string | null>(null);
   const [isBetaOpen, setIsBetaOpen] = useState(false);
   const [isSegmentsOpen, setIsSegmentsOpen] = useState(false);
   const [isExplainOpen, setIsExplainOpen] = useState(false);
@@ -568,6 +569,11 @@ export const App: React.FC = () => {
             setRoutes(adjustedRoutes);
             setRouteError(null);
             setIsCalculatingRoutes(false);
+            // On mobile, collapse the drawer once per new destination so map, A, B, route & Start stay visible.
+            if (typeof window !== 'undefined' && window.innerWidth <= 960 && lastAutoCollapsedRouteRef.current !== destination.id) {
+              lastAutoCollapsedRouteRef.current = destination.id;
+              setIsSidebarCollapsed(true);
+            }
           }
         })
         .catch((err: any) => {

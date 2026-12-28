@@ -758,7 +758,13 @@ export const MapCockpit: React.FC<Props> = ({
         lastFittedRouteKeyRef.current = currentRouteKey;
         const bounds = L.latLngBounds([origin.coordinates, destination.coordinates, ...activeRoute.coordinates]);
         const maxAllowedZoom = activeRoute.distanceMeters < 1500 ? 17 : 15;
-        map.fitBounds(bounds, { padding: [50, 50], maxZoom: maxAllowedZoom });
+        const isMobile = typeof window !== 'undefined' && window.innerWidth <= 960;
+        map.fitBounds(
+          bounds,
+          isMobile
+            ? { paddingTopLeft: [40, 88], paddingBottomRight: [40, Math.round(window.innerHeight * 0.42) + 32], maxZoom: maxAllowedZoom }
+            : { paddingTopLeft: [50, 50], paddingBottomRight: [50, 96], maxZoom: maxAllowedZoom }
+        );
       }
     }
   }, [userRole, origin, originReady, destination, activeRoute, alternativeRoutes, selectedEdgeId, onSelectSegment, theme, isNavigating]);
@@ -936,7 +942,13 @@ export const MapCockpit: React.FC<Props> = ({
     }
     if (destination && activeRoute.coordinates.length > 1) {
       const bounds = L.latLngBounds([origin.coordinates, destination.coordinates, ...activeRoute.coordinates]);
-      map.fitBounds(bounds, { padding: [50, 50], maxZoom: 15 });
+      const isMobile = typeof window !== 'undefined' && window.innerWidth <= 960;
+      map.fitBounds(
+        bounds,
+        isMobile
+          ? { paddingTopLeft: [40, 88], paddingBottomRight: [40, Math.round(window.innerHeight * 0.42) + 32], maxZoom: 15 }
+          : { paddingTopLeft: [50, 50], paddingBottomRight: [50, 96], maxZoom: 15 }
+      );
     } else {
       map.setView(origin.coordinates, 16);
     }
@@ -1236,15 +1248,14 @@ export const MapCockpit: React.FC<Props> = ({
         </button>
       </div>
 
-      {/* Google Maps Floating "Start Navigation" Button */}
+      {/* Google Maps Floating "Start Navigation" Button (right-aligned on desktop clear of Full Route & attribution) */}
       {!isNavigating && activeRoute.coordinates.length > 1 && (
         <div
           className="map-floating-start-nav"
           style={{
             position: 'absolute',
-            bottom: '24px',
-            left: '50%',
-            transform: 'translateX(-50%)',
+            bottom: '34px',
+            right: '16px',
             zIndex: 1000,
             display: 'flex',
             alignItems: 'center',
