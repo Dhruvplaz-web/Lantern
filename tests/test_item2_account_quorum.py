@@ -147,18 +147,28 @@ class TestAccountVerifiedReportQuorum(unittest.TestCase):
             self.assertFalse(any(r["affects_routing"] for r in pre["reports"]))
             self.assertTrue(all(r["quorum_count"] == 0 for r in pre["reports"]))
 
-        # Now 3 distinct verified accounts from the same NAT IP submit -> quorum = 3, verified affects routing
-        for idx, who in enumerate(("alice", "bob", "carol")):
-            with self._client("203.0.113.5") as c:
-                r = c.post(
-                    "/api/reports",
-                    json={**BASE, "coordinates": [18.5204 + idx * 0.0002, 73.8567]},
-                    headers={"Authorization": f"Bearer {who}"},
-                )
-                self.assertEqual(r.status_code, 200, r.text)
-                expected_routing = idx == 2
-                self.assertEqual(r.json()["report"]["quorum_count"], idx + 1)
-                self.assertEqual(r.json()["report"]["affects_routing"], expected_routing)
+        # Now 3 distinct verified accounts from the same NAT IP submit.
+        # I2 defaults REPORT_REQUIRE_ADMIN_APPROVAL=true (see test_panindia_i2_admin_gate.py);
+        # explicitly set false here to keep verifying legacy quorum-only mode.
+        prev_flag = os.environ.get("REPORT_REQUIRE_ADMIN_APPROVAL")
+        os.environ["REPORT_REQUIRE_ADMIN_APPROVAL"] = "false"
+        try:
+            for idx, who in enumerate(("alice", "bob", "carol")):
+                with self._client("203.0.113.5") as c:
+                    r = c.post(
+                        "/api/reports",
+                        json={**BASE, "coordinates": [18.5204 + idx * 0.0002, 73.8567]},
+                        headers={"Authorization": f"Bearer {who}"},
+                    )
+                    self.assertEqual(r.status_code, 200, r.text)
+                    expected_routing = idx == 2
+                    self.assertEqual(r.json()["report"]["quorum_count"], idx + 1)
+                    self.assertEqual(r.json()["report"]["affects_routing"], expected_routing)
+        finally:
+            if prev_flag is None:
+                os.environ.pop("REPORT_REQUIRE_ADMIN_APPROVAL", None)
+            else:
+                os.environ["REPORT_REQUIRE_ADMIN_APPROVAL"] = prev_flag
 
 
 if __name__ == "__main__":

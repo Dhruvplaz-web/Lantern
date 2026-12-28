@@ -367,16 +367,28 @@ async def list_safe_havens(
 # Citizen Incident Reports API
 # ------------------------------------------------------------------------------
 
+def _require_admin_approval() -> bool:
+    """Fail-closed default (I2): citizen reports never affect routing until municipality staff approve them."""
+    return os.getenv("REPORT_REQUIRE_ADMIN_APPROVAL", "true").strip().lower() not in ("false", "0", "no")
+
 def _with_quorum(report: Dict[str, Any], now: float) -> Dict[str, Any]:
     lat, lon = report["coordinates"]
     verified = bool(report.get("verified_account"))
     count = count_distinct_reporters_nearby(lat, lon, _REPORT_CLUSTER_RADIUS_M, now - _REPORT_EXPIRY_SEC)
     created_ms = report.get("reportedAt")
     within_window = isinstance(created_ms, (int, float)) and (now - created_ms / 1000.0) <= _REPORT_EXPIRY_SEC
+    status = report.get("status") or "pending"
+    closed = status in ("fixed", "not_reproducible", "duplicate")
+    admin_approved = status in ("acknowledged", "in_progress")
+    require_admin = _require_admin_approval()
     report["quorum_count"] = count
     report["quorum_required"] = _REPORT_QUORUM_REQUIRED
-    closed = report.get("status") in ("fixed", "not_reproducible", "duplicate")
-    report["affects_routing"] = bool(verified and within_window and not closed and count >= _REPORT_QUORUM_REQUIRED)
+    report["admin_approved"] = admin_approved
+    report["requires_admin_approval"] = require_admin
+    if require_admin:
+        report["affects_routing"] = bool(verified and within_window and not closed and admin_approved)
+    else:
+        report["affects_routing"] = bool(verified and within_window and not closed and count >= _REPORT_QUORUM_REQUIRED)
     return report
 
 @app.get("/api/reports")
@@ -398,6 +410,7 @@ async def list_citizen_reports(
         "quorum_required": _REPORT_QUORUM_REQUIRED,
         "quorum_radius_meters": _REPORT_CLUSTER_RADIUS_M,
         "quorum_window_hours": _REPORT_EXPIRY_SEC / 3600.0,
+        "requires_admin_approval": _require_admin_approval(),
     }
 
 @app.post("/api/reports")
@@ -983,6 +996,7 @@ from api.accounts import router as accounts_router
 from api.civic import router as civic_router
 from api.safety_overpass import router as safety_overpass_router
 from api.valhalla import router as valhalla_router
+from api.sachet_alerts import router as sachet_router
 from api import state_store
 app.include_router(mappls_router)
 app.include_router(live_share_router)
@@ -991,6 +1005,7 @@ app.include_router(accounts_router)
 app.include_router(civic_router)
 app.include_router(safety_overpass_router)
 app.include_router(valhalla_router)
+app.include_router(sachet_router)
 
 if __name__ == "__main__":
     import uvicorn

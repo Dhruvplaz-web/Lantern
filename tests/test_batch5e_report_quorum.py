@@ -58,21 +58,31 @@ class TestBatch5EReportQuorum(unittest.TestCase):
         self.assertEqual(r3.status_code, 409)
 
     def test_three_distinct_reporters_reach_quorum_and_it_persists(self):
-        statuses = []
-        for i, who in enumerate(("alice", "bob", "carol")):
-            body = dict(BASE, coordinates=[28.6315 + i * 0.0003, 77.2167])  # within ~70 m
-            r = self.client(f"10.0.0.{i+1}").post("/api/reports", json=body, headers=self.as_(who))
-            self.assertEqual(r.status_code, 200, r.text)
-            statuses.append((r.json()["report"]["quorum_count"], r.json()["report"]["affects_routing"]))
-        self.assertEqual(statuses, [(1, False), (2, False), (3, True)])
+        # I2 changed the production default to REPORT_REQUIRE_ADMIN_APPROVAL=true (tested in
+        # test_panindia_i2_admin_gate.py). This legacy test explicitly verifies the opt-in quorum-only mode.
+        prev_flag = os.environ.get("REPORT_REQUIRE_ADMIN_APPROVAL")
+        os.environ["REPORT_REQUIRE_ADMIN_APPROVAL"] = "false"
+        try:
+            statuses = []
+            for i, who in enumerate(("alice", "bob", "carol")):
+                body = dict(BASE, coordinates=[28.6315 + i * 0.0003, 77.2167])  # within ~70 m
+                r = self.client(f"10.0.0.{i+1}").post("/api/reports", json=body, headers=self.as_(who))
+                self.assertEqual(r.status_code, 200, r.text)
+                statuses.append((r.json()["report"]["quorum_count"], r.json()["report"]["affects_routing"]))
+            self.assertEqual(statuses, [(1, False), (2, False), (3, True)])
 
-        # Quorum is computed from the database, not process memory: simulate a restart.
-        main.state_store.reset_for_tests(bucket_prefix="reports")
-        main._REPORTER_SALT = None
-        listing = self.client("10.0.0.9").get("/api/reports?lat=28.6315&lon=77.2167&radius_meters=2000").json()
-        self.assertEqual(listing["count"], 3)
-        self.assertTrue(all(r["affects_routing"] for r in listing["reports"]))
-        self.assertTrue(all("reporter_hash" not in r for r in listing["reports"]))
+            # Quorum is computed from the database, not process memory: simulate a restart.
+            main.state_store.reset_for_tests(bucket_prefix="reports")
+            main._REPORTER_SALT = None
+            listing = self.client("10.0.0.9").get("/api/reports?lat=28.6315&lon=77.2167&radius_meters=2000").json()
+            self.assertEqual(listing["count"], 3)
+            self.assertTrue(all(r["affects_routing"] for r in listing["reports"]))
+            self.assertTrue(all("reporter_hash" not in r for r in listing["reports"]))
+        finally:
+            if prev_flag is None:
+                os.environ.pop("REPORT_REQUIRE_ADMIN_APPROVAL", None)
+            else:
+                os.environ["REPORT_REQUIRE_ADMIN_APPROVAL"] = prev_flag
 
     def test_far_away_reports_do_not_count_toward_quorum(self):
         for i, who in enumerate(("alice", "bob", "carol")):

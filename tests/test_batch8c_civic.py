@@ -51,13 +51,23 @@ class TestCivic(AccountsTestMixin, unittest.TestCase):
         self.assertEqual(self.client.get(f"/api/civic/{self.oid}/reports?status=closed", headers=self.as_("alice")).json()["count"], 1)
 
     def test_closed_reports_stop_affecting_routing(self):
-        reps = [self.report(f"10.3.0.{i}", coords=[28.6315 + i * 0.0002, 77.2167], who=who) for i, who in enumerate(("alice", "bob", "carol"))]
-        public = TestClient(main.app).get("/api/reports?lat=28.6315&lon=77.2167&radius_meters=2000").json()["reports"]
-        self.assertTrue(all(r["affects_routing"] for r in public))
-        for r in reps:
-            self.client.post(f"/api/civic/{self.oid}/reports/{r['id']}/status", json={"status": "fixed", "note": "Repaired"}, headers=self.as_("alice"))
-        public = TestClient(main.app).get("/api/reports?lat=28.6315&lon=77.2167&radius_meters=2000").json()["reports"]
-        self.assertFalse(any(r["affects_routing"] for r in public))
+        # I2 defaults REPORT_REQUIRE_ADMIN_APPROVAL=true (see test_panindia_i2_admin_gate.py).
+        # Verify the civic close transition stops routing impact even when quorum-only mode is enabled.
+        prev_flag = os.environ.get("REPORT_REQUIRE_ADMIN_APPROVAL")
+        os.environ["REPORT_REQUIRE_ADMIN_APPROVAL"] = "false"
+        try:
+            reps = [self.report(f"10.3.0.{i}", coords=[28.6315 + i * 0.0002, 77.2167], who=who) for i, who in enumerate(("alice", "bob", "carol"))]
+            public = TestClient(main.app).get("/api/reports?lat=28.6315&lon=77.2167&radius_meters=2000").json()["reports"]
+            self.assertTrue(all(r["affects_routing"] for r in public))
+            for r in reps:
+                self.client.post(f"/api/civic/{self.oid}/reports/{r['id']}/status", json={"status": "fixed", "note": "Repaired"}, headers=self.as_("alice"))
+            public = TestClient(main.app).get("/api/reports?lat=28.6315&lon=77.2167&radius_meters=2000").json()["reports"]
+            self.assertFalse(any(r["affects_routing"] for r in public))
+        finally:
+            if prev_flag is None:
+                os.environ.pop("REPORT_REQUIRE_ADMIN_APPROVAL", None)
+            else:
+                os.environ["REPORT_REQUIRE_ADMIN_APPROVAL"] = prev_flag
 
     def test_summary_and_csv_export(self):
         a = self.report("10.4.0.1")
