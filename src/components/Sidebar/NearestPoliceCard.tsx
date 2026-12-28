@@ -239,9 +239,11 @@ export const NearestPoliceCard: React.FC<Props> = ({
   const walkingEtaMinutes = Math.max(1, Math.ceil(distanceMeters / 75));
   const drivingEtaMinutes = Math.max(1, Math.ceil(distanceMeters / 450));
 
-  const policeSubtitle = isNearPune
-    ? (currentLanguage === 'mr' ? 'पुणे शहर पोलीस बीट गस्त' : currentLanguage === 'hi' ? 'पुणे नगर पुलिस गश्ती दल' : 'Pune City Police Beat Patrol')
-    : (currentLanguage === 'mr' ? 'स्थानिक पोलीस गस्त आणि 112 नियंत्रण कक्ष' : currentLanguage === 'hi' ? 'स्थानीय पुलिस गश्ती दल व 112 कंट्रोल' : 'Local Police Beat Patrol & ERSS 112');
+  const policeSubtitle = currentLanguage === 'mr'
+    ? 'जवळचे पोलीस ठाणे · आपत्कालीन 112'
+    : currentLanguage === 'hi'
+      ? 'निकटतम पुलिस थाना · आपातकालीन 112'
+      : 'Mapped Police Station · ERSS 112';
 
   const callStationLabel = currentLanguage === 'mr'
     ? 'ठाण्यात कॉल करा'
@@ -318,14 +320,14 @@ export const NearestPoliceCard: React.FC<Props> = ({
             style={{
               fontSize: '9px',
               fontWeight: 700,
-              backgroundColor: 'rgba(16, 185, 129, 0.2)',
-              color: 'var(--safe-emerald)',
+              backgroundColor: station.hoursConfidence === 'verified_24_7' ? 'rgba(16, 185, 129, 0.2)' : 'rgba(148, 163, 184, 0.16)',
+              color: station.hoursConfidence === 'verified_24_7' ? 'var(--safe-emerald)' : 'var(--text-muted)',
               padding: '2px 6px',
               borderRadius: '4px',
               textTransform: 'uppercase'
             }}
           >
-            {t.open24x7 || '24/7 OPEN'}
+            {station.hoursConfidence === 'verified_24_7' ? '24/7 (OSM)' : 'Hours unknown'}
           </span>
         </div>
       </div>

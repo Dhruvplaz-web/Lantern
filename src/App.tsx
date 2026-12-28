@@ -583,17 +583,18 @@ export const App: React.FC = () => {
 
   const emptyRoute: RouteOption = useMemo(() => ({
     id: 'route_radar',
-    name: 'Safe Radar Aura Active',
-    tagline: 'Centered on your live location',
+    name: 'No route selected',
+    tagline: 'Pick a start point and destination to compare mapped routes',
     routeType: 'safe',
     distanceMeters: 0,
     durationMinutes: 0,
-    safetyScore: 100,
+    safetyScore: 0,
+    hasSafetyScore: false,
     betaUsed: 0.8,
-    factors: { lighting: 1, activity: 1, transit: 1, emergency: 1, incidentPenalty: 0, compositeScore: 100 },
+    factors: { lighting: 0, activity: 0, transit: 0, emergency: 0, incidentPenalty: 0, compositeScore: 0 },
     coordinates: [],
     segments: [],
-    reasons: ['Map centered on your live location. Select a destination to calculate illuminated safe corridors.']
+    reasons: ['No route selected yet. Mapped lighting and opening hours are often unknown.']
   }), []);
 
   // Active Route (Safest, Balanced, Fastest, or Alternative — Transit hidden as it is an ordinary road route)

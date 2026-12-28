@@ -121,21 +121,21 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
       case 'crisis_shelter':
         return { label: "Women's Shelter", color: '#ec4899', icon: <Home size={12} /> };
       case 'helpline_centre':
-        return { label: '24/7 Helpline', color: '#ec4899', icon: <Home size={12} /> };
+        return { label: 'Helpline Centre', color: '#ec4899', icon: <Home size={12} /> };
       case 'temple_sanctuary':
       case 'community_sanctuary':
-        return { label: '24/7 Temple', color: '#f59e0b', icon: <LifeBuoy size={12} /> };
+        return { label: 'Temple / Sanctuary', color: '#f59e0b', icon: <LifeBuoy size={12} /> };
       case 'supermart_247':
-        return { label: '24/7 Supermart', color: '#a855f7', icon: <LifeBuoy size={12} /> };
+        return { label: 'Supermart', color: '#a855f7', icon: <LifeBuoy size={12} /> };
       case 'police':
-        return { label: 'Police Chowki', color: 'var(--haven-blue)', icon: <Shield size={12} /> };
+        return { label: 'Police Station', color: 'var(--haven-blue)', icon: <Shield size={12} /> };
       case 'pharmacy':
       case 'pharmacy_247':
-        return { label: '24/7 Pharmacy', color: 'var(--safe-emerald)', icon: <Pill size={12} /> };
+        return { label: 'Pharmacy', color: 'var(--safe-emerald)', icon: <Pill size={12} /> };
       case 'hospital':
         return { label: 'Hospital', color: '#ef4444', icon: <HeartPulse size={12} /> };
       default:
-        return { label: 'Safe Haven', color: 'var(--haven-blue)', icon: <LifeBuoy size={12} /> };
+        return { label: 'Mapped Place', color: 'var(--haven-blue)', icon: <LifeBuoy size={12} /> };
     }
   };
 
@@ -303,8 +303,8 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
           <div className="mono-num" style={{ fontSize: '13px', fontWeight: 800, color: 'var(--accent-amber, #f59e0b)' }}>
             {distanceMeters < 1000 ? `${distanceMeters}m` : `${(distanceMeters / 1000).toFixed(1)}km`}
           </div>
-          <div style={{ fontSize: '9px', color: 'var(--safe-emerald, #34d399)', fontWeight: 700 }}>
-            {closestHaven.timing.includes('24/7') || closestHaven.timing.includes('24 Hours') ? '24/7 OPEN' : 'VERIFIED'}
+          <div style={{ fontSize: '9px', color: closestHaven.hoursConfidence === 'verified_24_7' ? 'var(--safe-emerald, #34d399)' : 'var(--text-muted)', fontWeight: 700 }}>
+            {closestHaven.hoursConfidence === 'verified_24_7' ? '24/7 (OSM)' : 'Hours unknown'}
           </div>
         </div>
       </div>
@@ -376,7 +376,7 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
             }
 
             const openWhatsAppWithLocation = (locationLine: string) => {
-              const msg = `🚨 *LANTERN EMERGENCY SHELTER DIVERT*\nI am diverting immediately to a verified refuge:\n\n🏢 *${closestHaven.name}*\n📍 ${closestHaven.address}\n⏱️ Distance: ${distanceMeters}m (~${walkingEtaMinutes} min walk)\n🌐 ${locationLine}\n\nEmergency Helpline: 112 (National Emergency Support)`;
+              const msg = `🚨 *LANTERN EMERGENCY*\nHeading to a mapped nearby place:\n\n🏢 *${closestHaven.name}*\n📍 ${closestHaven.address}\n⏱️ Distance: ${distanceMeters}m (~${walkingEtaMinutes} min walk)\n🌐 ${locationLine}\n\nEmergency Helpline: 112 (National Emergency Response)`;
               const waBase = guardianDigits ? `https://wa.me/${guardianDigits}` : 'https://wa.me/';
               window.open(`${waBase}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
             };

@@ -609,17 +609,17 @@ export const EmergencySosModal: React.FC<Props> = ({
               </button>
             </div>
 
-            {/* Priority Dialing Actions Grid */}
+            {/* Secondary National Women Helplines (verified 2026-12-28) */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px' }}>
               <a
-                href="tel:112"
+                href="tel:181"
                 onClick={(e) => {
                   e.preventDefault();
-                  handleDirectDial('112', 'Police Emergency (112)');
+                  handleDirectDial('181', 'Women Helpline (181)');
                 }}
                 style={{
                   textDecoration: 'none',
-                  backgroundColor: 'var(--danger-crimson, #ef4444)',
+                  backgroundColor: '#be185d',
                   color: '#fff',
                   padding: '14px 16px',
                   borderRadius: '12px',
@@ -627,23 +627,23 @@ export const EmergencySosModal: React.FC<Props> = ({
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: '8px',
-                  fontWeight: 900,
-                  fontSize: '14px',
-                  boxShadow: '0 4px 14px rgba(239, 68, 68, 0.4)',
+                  fontWeight: 800,
+                  fontSize: '13px',
+                  boxShadow: '0 4px 14px rgba(190, 24, 93, 0.35)',
                   transition: 'transform 0.1s ease',
                   cursor: 'pointer'
                 }}
-                title="Direct Call 112 National Police"
+                title="Direct Call 181 Women Helpline (GoI MWCD — checked 2026-12-28)"
               >
-                <PhoneCall size={18} />
-                <span>Police (112)</span>
+                <PhoneCall size={16} />
+                <span>Women (181)</span>
               </a>
 
               <a
                 href="tel:1091"
                 onClick={(e) => {
                   e.preventDefault();
-                  handleDirectDial('1091', 'Damini Women Helpline (1091)');
+                  handleDirectDial('1091', 'Women Distress Helpline (1091)');
                 }}
                 style={{
                   textDecoration: 'none',
@@ -661,10 +661,10 @@ export const EmergencySosModal: React.FC<Props> = ({
                   transition: 'transform 0.1s ease',
                   cursor: 'pointer'
                 }}
-                title="Direct Call 1091 Damini Squad Helpline"
+                title="Direct Call 1091 Women Distress Helpline (checked 2026-12-28)"
               >
                 <PhoneCall size={16} />
-                <span>Damini (1091)</span>
+                <span>Women (1091)</span>
               </a>
             </div>
 

@@ -42,7 +42,7 @@ export const EmergencyAssistCard: React.FC<Props> = ({
   }, []);
 
   const guardians = user?.trustedGuardians || [];
-  const primaryContact = guardians.length > 0 ? guardians[0].name : 'Mom';
+  const primaryContact = guardians.length > 0 ? guardians[0].name : 'None added';
 
   return (
     <div

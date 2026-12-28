@@ -207,12 +207,12 @@ export const NocturnalWeatherCard: React.FC<NocturnalWeatherCardProps> = ({
             cursor: 'pointer',
             transition: 'all 0.15s ease'
           }}
-          title={`Live Nocturnal Weather: ${weather.tempCelsius}°C ${weather.conditionText}, ${weather.visibilityKm}km Visibility, ${weather.roadGripPercent}% Road Grip`}
+          title={weather.isLive ? `Weather: ${weather.tempCelsius}°C ${weather.conditionText}, ${weather.visibilityKm}km Visibility` : 'Weather unavailable'}
           aria-expanded={isExpanded}
-          aria-label="Live Nocturnal Weather Telemetry"
+          aria-label="Live Weather Telemetry"
         >
           <CloudMoon size={14} color="var(--haven-blue, #60a5fa)" />
-          <span>{weather.tempCelsius}°C</span>
+          <span>{weather.isLive ? `${weather.tempCelsius}°C` : '--°C'}</span>
         </button>
       ) : (
         <button
@@ -240,10 +240,10 @@ export const NocturnalWeatherCard: React.FC<NocturnalWeatherCardProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <CloudMoon size={16} color="var(--haven-blue, #60a5fa)" />
             <span style={{ fontWeight: 800, fontSize: '13px', color: '#ffffff' }}>
-              {weather.tempCelsius}°C
+              {weather.isLive ? `${weather.tempCelsius}°C` : '--°C'}
             </span>
             <span style={{ fontSize: '11px', color: 'rgba(255, 255, 255, 0.75)', fontWeight: 600 }}>
-              Clear
+              {weather.isLive ? weather.conditionText : 'Unavailable'}
             </span>
           </div>
 
@@ -447,10 +447,10 @@ export const NocturnalWeatherCard: React.FC<NocturnalWeatherCardProps> = ({
                 NIGHT TEMP
               </div>
               <div style={{ fontSize: '15px', fontWeight: 800, color: '#ffffff', marginTop: '2px' }}>
-                {weather.tempCelsius}°C
+                {weather.isLive ? `${weather.tempCelsius}°C` : '--°C'}
               </div>
               <div style={{ fontSize: '9px', color: 'rgba(255, 255, 255, 0.5)' }}>
-                Feels {weather.feelsLikeCelsius}°C
+                {weather.isLive ? `Feels ${weather.feelsLikeCelsius}°C` : 'Weather unavailable'}
               </div>
             </div>
 

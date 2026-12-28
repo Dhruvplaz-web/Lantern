@@ -22,7 +22,7 @@ export const Footer: React.FC<Props> = ({
   onOpenContact,
   originName,
   destinationName,
-  corridorLabel = 'National Safe Corridor'
+  corridorLabel = 'Lantern Route Planner'
 }) => {
   return (
     <footer
@@ -114,7 +114,7 @@ export const Footer: React.FC<Props> = ({
         </button>
 
         <span style={{ fontFamily: 'var(--font-mono)', fontSize: '10px', color: 'var(--accent-amber)' }}>
-          v1.2.0-prod
+          v1.3.0
         </span>
       </nav>
     </footer>

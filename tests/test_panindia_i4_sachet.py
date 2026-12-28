@@ -42,7 +42,7 @@ class TestPanIndiaI4Sachet(unittest.TestCase):
 
     def test_parses_valid_rss_strips_html_and_filters_untrusted_links(self):
         with patch.object(sachet_alerts, "_fetch_rss_bytes", return_value=SAMPLE_RSS):
-            res = self.client.get("/api/alerts/sachet?state=maharashtra")
+            res = self.client.get("/api/alerts/sachet?state=india")
         self.assertEqual(res.status_code, 200)
         body = res.json()
         self.assertTrue(body["available"])
@@ -74,19 +74,44 @@ class TestPanIndiaI4Sachet(unittest.TestCase):
         body = res.json()
         self.assertFalse(body["available"])
         self.assertEqual(body["alerts"], [])
-        self.assertIn("unknown", body["notice"].lower())
+        self.assertEqual(body["official_url"], "https://sachet.ndma.gov.in/")
+        self.assertIn("unavailable", body["notice"].lower())
+
+    def test_parses_real_sachet_json_schema_and_drops_expired_or_cancelled(self):
+        sample_json = (
+            b'[{"identifier":1798442821004036,"severity":"WARNING","disaster_type":"Very Dense Fog",'
+            b'"area_description":"Punjab and Haryana","effective_start_time":"Mon Dec 28 21:05:00 IST 2026",'
+            b'"effective_end_time":"Tue Dec 29 09:35:00 IST 2099","msg_type":"Alert"},'
+            b'{"identifier":999,"severity":"ALERT","disaster_type":"Old Flood","area_description":"Old",'
+            b'"effective_end_time":"Mon Dec 28 00:00:00 IST 2020","msg_type":"Alert"},'
+            b'{"identifier":888,"severity":"ALERT","disaster_type":"Cancelled","area_description":"Cancel",'
+            b'"effective_end_time":"Tue Dec 29 09:35:00 IST 2099","msg_type":"Cancel"}]'
+        )
+        with patch.object(sachet_alerts, "_fetch_rss_bytes", return_value=sample_json):
+            res = self.client.get("/api/alerts/sachet?state=india")
+        body = res.json()
+        self.assertTrue(body["available"])
+        self.assertEqual(body["count"], 1)
+        self.assertEqual(body["alerts"][0]["title"], "Very Dense Fog")
+
+    def test_rejects_html_index_instead_of_claiming_no_alerts(self):
+        with patch.object(sachet_alerts, "_fetch_rss_bytes", return_value=b"<html><body>Not RSS</body></html>"):
+            res = self.client.get("/api/alerts/sachet?state=india")
+        body = res.json()
+        self.assertFalse(body["available"])
+        self.assertIn("unavailable", body["notice"].lower())
 
     def test_stale_cache_used_when_refresh_fails(self):
         with patch.object(sachet_alerts, "_fetch_rss_bytes", return_value=SAMPLE_RSS):
-            first = self.client.get("/api/alerts/sachet?state=kerala")
+            first = self.client.get("/api/alerts/sachet?state=india")
         self.assertTrue(first.json()["available"])
         self.assertFalse(first.json()["stale"])
 
         # Force cache expiry, then fail live fetch -> serves stale cache honestly
-        fetched_at, alerts = sachet_alerts._CACHE["kerala"]
-        sachet_alerts._CACHE["kerala"] = (fetched_at - sachet_alerts._CACHE_TTL_SEC - 5, alerts)
+        fetched_at, alerts = sachet_alerts._CACHE["india"]
+        sachet_alerts._CACHE["india"] = (fetched_at - sachet_alerts._CACHE_TTL_SEC - 5, alerts)
         with patch.object(sachet_alerts, "_fetch_rss_bytes", side_effect=RuntimeError("upstream down")):
-            second = self.client.get("/api/alerts/sachet?state=kerala")
+            second = self.client.get("/api/alerts/sachet?state=india")
         body = second.json()
         self.assertTrue(body["available"])
         self.assertTrue(body["stale"])
