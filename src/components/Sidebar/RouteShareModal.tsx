@@ -92,13 +92,15 @@ Route Link: ${liveTrackingUrl}`;
             left: 0,
             right: 0,
             height: '3px',
-            backgroundColor: activeRoute.safetyScore >= 70 ? 'var(--safe-emerald)' : 'var(--accent-amber)'
+            backgroundColor: activeRoute.hasSafetyScore !== false && !activeRoute.isOfflineSynthetic
+              ? (activeRoute.safetyScore >= 70 ? 'var(--safe-emerald)' : 'var(--accent-amber)')
+              : 'var(--border-subtle)'
           }} />
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
             <div>
               <div style={{ fontSize: '10px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                LANTERN VERIFIED TRIP
+                LANTERN ROUTE SUMMARY
               </div>
               <div style={{ fontSize: '14px', fontWeight: 800, color: 'var(--text-primary)', marginTop: '2px' }}>
                 {activeRoute.name}
@@ -106,8 +108,12 @@ Route Link: ${liveTrackingUrl}`;
             </div>
 
             <div style={{
-              backgroundColor: activeRoute.safetyScore >= 70 ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)',
-              color: activeRoute.safetyScore >= 70 ? 'var(--safe-emerald)' : 'var(--accent-amber)',
+              backgroundColor: activeRoute.hasSafetyScore !== false && !activeRoute.isOfflineSynthetic
+                ? (activeRoute.safetyScore >= 70 ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)')
+                : 'rgba(148, 163, 184, 0.15)',
+              color: activeRoute.hasSafetyScore !== false && !activeRoute.isOfflineSynthetic
+                ? (activeRoute.safetyScore >= 70 ? 'var(--safe-emerald)' : 'var(--accent-amber)')
+                : 'var(--text-muted)',
               padding: '4px 8px',
               borderRadius: '6px',
               fontSize: '12px',
@@ -117,7 +123,7 @@ Route Link: ${liveTrackingUrl}`;
               gap: '4px'
             }}>
               <ShieldCheck size={14} />
-              <span>{activeRoute.safetyScore}/100</span>
+              <span>{activeRoute.hasSafetyScore !== false && !activeRoute.isOfflineSynthetic ? `${activeRoute.safetyScore}/100` : 'Unknown'}</span>
             </div>
           </div>
 

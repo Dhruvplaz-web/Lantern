@@ -157,7 +157,8 @@ export const CabRideShieldModal: React.FC<Props> = ({
   const defaultRoute = {
     id: activeRoute?.id || 'route_unset',
     name: activeRoute?.name || 'No route selected',
-    safetyScore: activeRoute && !activeRoute.isOfflineSynthetic ? activeRoute.safetyScore : undefined
+    hasSafetyScore: Boolean(activeRoute && !activeRoute.isOfflineSynthetic && activeRoute.hasSafetyScore !== false),
+    safetyScore: activeRoute && !activeRoute.isOfflineSynthetic && activeRoute.hasSafetyScore !== false ? activeRoute.safetyScore : undefined
   };
 
   // Nearest safe havens calculation
@@ -714,8 +715,8 @@ Live Guardian Companion: ${tripShareUrl}`;
                   display: 'flex',
                   alignItems: 'center',
                   gap: '4px',
-                  backgroundColor: (defaultRoute.safetyScore ?? 0) >= 70 ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)',
-                  color: (defaultRoute.safetyScore ?? 0) >= 70 ? 'var(--safe-emerald)' : 'var(--accent-amber)',
+                  backgroundColor: defaultRoute.hasSafetyScore !== false && (defaultRoute.safetyScore ?? 0) >= 70 ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)',
+                  color: defaultRoute.hasSafetyScore !== false && (defaultRoute.safetyScore ?? 0) >= 70 ? 'var(--safe-emerald)' : 'var(--accent-amber)',
                   padding: '3px 8px',
                   borderRadius: '6px',
                   fontSize: '11px',
@@ -723,7 +724,7 @@ Live Guardian Companion: ${tripShareUrl}`;
                 }}
               >
                 <ShieldCheck size={13} />
-                <span>{defaultRoute.safetyScore !== undefined ? `Safety estimate: ${defaultRoute.safetyScore}/100` : 'No safety estimate'}</span>
+                <span>{defaultRoute.hasSafetyScore !== false && defaultRoute.safetyScore !== undefined ? `Safety estimate: ${defaultRoute.safetyScore}/100` : 'Safety unknown'}</span>
               </div>
             </div>
 
@@ -907,7 +908,7 @@ Live Guardian Companion: ${tripShareUrl}`;
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 12px', backgroundColor: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: '8px', fontSize: '12px' }}>
                   <Check size={16} color="var(--safe-emerald)" />
-                  <span>Route corridor selected: <strong>{defaultRoute.name}</strong> ({defaultRoute.safetyScore}/100)</span>
+                  <span>Route corridor selected: <strong>{defaultRoute.name}</strong> ({defaultRoute.hasSafetyScore !== false && defaultRoute.safetyScore !== undefined ? `${defaultRoute.safetyScore}/100` : 'safety unknown'})</span>
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 12px', backgroundColor: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: '8px', fontSize: '12px' }}>
