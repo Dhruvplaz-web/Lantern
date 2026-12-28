@@ -12,7 +12,7 @@ from datetime import datetime
 
 DATABASE_URL = os.getenv("DATABASE_URL", "")
 IS_POSTGRES = bool(DATABASE_URL and DATABASE_URL.startswith("postgres"))
-LOCAL_DB_PATH = os.path.join(os.path.dirname(__file__), "lantern_local.db")
+LOCAL_DB_PATH = os.path.join(os.path.dirname(__file__), "surakshit_local.db")
 
 def haversine_distance_meters(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     """Computes great-circle distance in meters between two WGS-84 points."""
@@ -128,7 +128,18 @@ def init_database():
         seed_scada_feeders(cursor)
         conn.commit()
 
+    cursor.execute("SELECT COUNT(*) as cnt FROM spatial_pois")
+    spatial_empty = cursor.fetchone()["cnt"] == 0
     conn.close()
+
+    if spatial_empty:
+        osm_seed = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "data", "pune_pcmc_osm.osm"))
+        if os.path.exists(osm_seed):
+            try:
+                from scripts.ingest_geofabrik_india import ingest_osm_xml
+                ingest_osm_xml(osm_seed, db_path=LOCAL_DB_PATH, source_label="OpenStreetMap (Pune & PCMC)")
+            except Exception:
+                pass
 
 def seed_safe_havens(cursor):
     havens = [
@@ -376,12 +387,14 @@ def query_spatial_havens(
                 "is24x7": row["hours_confidence"] == "verified_24_7",
                 "contact": row["contact"],
                 "coordinates": [row["lat"], row["lon"]],
-                "verifiedBy": row["source"],
+                "source": row["source"] or "OpenStreetMap",
+                "sourceLabel": row["source"] or "OpenStreetMap",
+                "verifiedBy": None,
                 "distanceMeters": round(dist),
                 "walkingMinutes": max(1, round(dist / 75.0))
             })
 
-    # 2. Curated verified safe_havens strictly within radius_meters
+    # 2. Local safe_havens directory entries strictly within radius_meters
     sql_curated = """
         SELECT * FROM safe_havens
         WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?
@@ -396,6 +409,7 @@ def query_spatial_havens(
             continue
         dist = haversine_distance_meters(lat, lon, row["lat"], row["lon"])
         if dist <= radius_meters:
+            verifier = (row["accreditation_badge"] or "").strip() or None
             results.append({
                 "id": row["id"],
                 "name": row["name"],
@@ -406,7 +420,9 @@ def query_spatial_havens(
                 "is24x7": "24" in (row["timing"] or ""),
                 "contact": row["contact"],
                 "coordinates": [row["lat"], row["lon"]],
-                "verifiedBy": row["accreditation_badge"] or "Curated Local Registry",
+                "source": "spatial_store",
+                "sourceLabel": "Local Emergency Directory",
+                "verifiedBy": verifier,
                 "distanceMeters": round(dist),
                 "walkingMinutes": max(1, round(dist / 75.0))
             })
@@ -416,11 +432,11 @@ def query_spatial_havens(
 
     count = len(results)
     if count >= 10:
-        coverage = {"level": "good", "count": count, "notice": f"{count} verified POIs indexed in this area."}
+        coverage = {"level": "good", "count": count, "notice": f"{count} indexed facilities in this area (source: OpenStreetMap & local directory)."}
     elif count > 0:
-        coverage = {"level": "limited", "count": count, "notice": f"Limited data here: only {count} verified havens indexed within {radius_meters / 1000:.1f} km."}
+        coverage = {"level": "limited", "count": count, "notice": f"Limited data here: only {count} indexed facilities within {radius_meters / 1000:.1f} km."}
     else:
-        coverage = {"level": "none", "count": 0, "notice": "Limited data here: 0 verified havens indexed in this area. In an emergency, call 112."}
+        coverage = {"level": "none", "count": 0, "notice": "Limited data here: 0 indexed facilities in this area. In an emergency, call 112."}
 
     return {"havens": results, "coverage": coverage}
 

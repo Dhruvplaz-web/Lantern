@@ -187,7 +187,7 @@ export const SheltersDropdown: React.FC<Props> = ({
         }}
         aria-expanded={isOpen}
         aria-haspopup="true"
-        title="24/7 Verified Safe Shelters (Hospitals, Temples, Police, Helplines, Supermarts)"
+        title="Nearby Shelters & Emergency Havens (OpenStreetMap & Local Directory)"
       >
         <LifeBuoy size={14} className={isOpen ? 'animate-spin' : ''} />
         <span style={{ fontWeight: 800 }}>Safe Shelters</span>
@@ -249,15 +249,15 @@ export const SheltersDropdown: React.FC<Props> = ({
             <div>
               <div style={{ fontSize: '12px', fontWeight: 800, color: '#ffffff', display: 'flex', alignItems: 'center', gap: '6px' }}>
                 <LifeBuoy size={14} color="var(--haven-blue, #60a5fa)" />
-                <span>Verified 24/7 Nearby Havens</span>
+                <span>Nearby Shelters &amp; Havens</span>
                 {isLiveOverpass && (
                   <span style={{ fontSize: '9px', fontWeight: 800, color: 'var(--safe-emerald, #34d399)', backgroundColor: 'rgba(16, 185, 129, 0.2)', padding: '1px 6px', borderRadius: '4px', textTransform: 'uppercase' }}>
-                    LIVE OSM
+                    OSM FALLBACK
                   </span>
                 )}
               </div>
               <div style={{ fontSize: '10px', color: 'var(--text-secondary, #94a3b8)', marginTop: '2px' }}>
-                Select a trusted category for live directions & emergency shelter
+                OpenStreetMap &amp; local directory categories (sorted by distance)
               </div>
             </div>
             <span
@@ -289,7 +289,7 @@ export const SheltersDropdown: React.FC<Props> = ({
             {havensWithDistance.length === 0 ? (
               <div style={{ padding: '16px 12px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
                 <div style={{ fontSize: '12px', fontWeight: 700, color: '#f8fafc' }}>
-                  No verified havens nearby. Call 112
+                  No indexed shelters nearby. Call 112
                 </div>
                 <a
                   href="tel:112"
@@ -489,6 +489,9 @@ export const SheltersDropdown: React.FC<Props> = ({
               <span>Explore All {liveHavens.length} Shelters &amp; Interactive Map</span>
               <ArrowRight size={13} />
             </button>
+            <div style={{ fontSize: '9px', color: 'var(--text-muted, #94a3b8)', textAlign: 'center', marginTop: '6px' }}>
+              Data © OpenStreetMap contributors (ODbL)
+            </div>
           </div>
         </div>
       )}

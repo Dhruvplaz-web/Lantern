@@ -86,7 +86,7 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
         }}
       >
         <div style={{ fontSize: '12px', fontWeight: 700, color: '#fecaca' }}>
-          No verified havens nearby. Call 112
+          No indexed shelters nearby. Call 112
         </div>
         <a
           href="tel:112"
@@ -170,7 +170,7 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
           </div>
           <div>
             <div style={{ fontSize: '12px', fontWeight: 800, color: '#e0f2fe', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span>{currentLanguage === 'mr' ? 'जवळचे सुरक्षित निवारे' : currentLanguage === 'hi' ? 'निकटतम सुरक्षित आश्रय' : 'Trusted Nearby Shelters'}</span>
+              <span>{currentLanguage === 'mr' ? 'जवळचे सुरक्षित निवारे' : currentLanguage === 'hi' ? 'निकटतम आश्रय' : 'Nearby Shelters & Havens'}</span>
               <span
                 style={{
                   fontSize: '9px',
@@ -182,7 +182,7 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
                   borderRadius: '9999px'
                 }}
               >
-                {isLiveOverpass ? 'LIVE OSM' : `⭐ ${closestHaven.trustScore || 98}% TRUST`}
+                {isLiveOverpass ? 'OSM FALLBACK' : (closestHaven.verifiedBy ? 'VERIFIED' : (closestHaven.sourceLabel || 'OSM & LOCAL'))}
               </span>
             </div>
           </div>
@@ -295,17 +295,55 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
           <div className="mono-num" style={{ fontSize: '13px', fontWeight: 800, color: 'var(--accent-amber, #f59e0b)' }}>
             {distanceMeters < 1000 ? `${distanceMeters}m` : `${(distanceMeters / 1000).toFixed(1)}km`}
           </div>
-          <div style={{ fontSize: '9px', color: 'var(--safe-emerald, #34d399)', fontWeight: 700 }}>
-            {closestHaven.timing.includes('24/7') || closestHaven.timing.includes('24 Hours') ? '24/7 OPEN' : 'VERIFIED'}
+          <div style={{ fontSize: '9px', color: closestHaven.hoursConfidence === 'verified_24_7' || closestHaven.is24x7 ? 'var(--safe-emerald, #34d399)' : '#94a3b8', fontWeight: 700 }}>
+            {closestHaven.hoursConfidence === 'verified_24_7' || closestHaven.is24x7
+              ? '24/7 OPEN'
+              : (closestHaven.verifiedBy || closestHaven.sourceLabel || 'OpenStreetMap')}
           </div>
         </div>
       </div>
+
+      {/* Warning if nearest shelter > 3 km away */}
+      {distanceMeters > 3000 && (
+        <div
+          style={{
+            fontSize: '10px',
+            color: '#fecaca',
+            backgroundColor: 'rgba(239, 68, 68, 0.14)',
+            border: '1px solid rgba(239, 68, 68, 0.4)',
+            borderRadius: '6px',
+            padding: '6px 8px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px'
+          }}
+        >
+          <span>Nearest shelter is over 3 km away ({(distanceMeters / 1000).toFixed(1)} km) — local data may be incomplete. Call 112 in an emergency.</span>
+          <a
+            href="tel:112"
+            style={{
+              padding: '3px 8px',
+              borderRadius: '4px',
+              backgroundColor: 'rgba(239, 68, 68, 0.35)',
+              border: '1px solid rgba(239, 68, 68, 0.65)',
+              color: '#fff',
+              fontSize: '10px',
+              fontWeight: 800,
+              textDecoration: 'none',
+              whiteSpace: 'nowrap'
+            }}
+          >
+            Call 112
+          </a>
+        </div>
+      )}
 
       {/* Status notices (GPS / Overpass) */}
       {(isGpsDenied || overpassLimited) && (
         <div style={{ fontSize: '10px', color: '#cbd5e1', backgroundColor: 'rgba(15, 23, 42, 0.55)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '6px', padding: '4px 8px' }}>
           {isGpsDenied ? 'GPS denied — sorted near selected start location. ' : ''}
-          {overpassLimited ? 'Live OSM lookup rate-limited — showing verified cached & backend shelters.' : ''}
+          {overpassLimited ? 'Live OSM fallback rate-limited — showing cached & backend OpenStreetMap / local records.' : ''}
         </div>
       )}
 
@@ -318,6 +356,9 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
           {additionalNearby.map(({ haven, distanceMeters: d }) => {
             const b = getTypeBadge(haven.type);
             const directPhone = extractDirectPhoneNumber(haven.contact);
+            const srcText = haven.verifiedBy
+              ? `Verified: ${haven.verifiedBy}`
+              : (haven.sourceLabel || (haven.source === 'overpass' || haven.source === 'spatial_store' ? 'OpenStreetMap' : 'Local POI'));
             return (
               <div
                 key={haven.id}
@@ -340,9 +381,10 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
                   <div style={{ fontSize: '11px', fontWeight: 700, color: '#f1f5f9', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                     {haven.name}
                   </div>
-                  <div style={{ fontSize: '9px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <div style={{ fontSize: '9px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                     <span style={{ color: b.color }}>{b.label}</span>
                     <span>· {d < 1000 ? `${d}m` : `${(d / 1000).toFixed(1)}km`}</span>
+                    <span>· {srcText}</span>
                   </div>
                 </div>
                 <a
@@ -491,6 +533,10 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
           <Navigation size={12} />
           <span>{currentLanguage === 'mr' ? '⚡ आपत्कालीन निवारा व व्हॉट्सॲप' : currentLanguage === 'hi' ? '⚡ आपातकालीन आश्रय व WhatsApp' : '⚡ 1-Tap Divert & Alert'}</span>
         </button>
+      </div>
+      {/* OpenStreetMap Attribution */}
+      <div style={{ fontSize: '9px', color: 'var(--text-muted)' }}>
+        Shelter data © OpenStreetMap contributors (ODbL) &amp; public directories.
       </div>
     </div>
   );

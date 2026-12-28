@@ -116,6 +116,14 @@ export const Footer: React.FC<Props> = ({
         <span style={{ fontFamily: 'var(--font-mono)', fontSize: '10px', color: 'var(--accent-amber)' }}>
           v1.2.0-prod
         </span>
+        <a
+          href="https://www.openstreetmap.org/copyright"
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{ color: 'var(--text-muted)', textDecoration: 'underline', fontSize: '10px' }}
+        >
+          © OpenStreetMap contributors
+        </a>
       </nav>
     </footer>
   );

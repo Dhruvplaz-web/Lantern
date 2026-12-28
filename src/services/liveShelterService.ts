@@ -170,10 +170,10 @@ function normalizeOsmNodeToSafeHaven(node: OsmElement): SafeHaven | null {
     timing,
     hoursConfidence,
     source: 'overpass',
+    sourceLabel: 'OpenStreetMap (Overpass)',
     is24x7,
     contact,
     trustScore,
-    verifiedBy: 'OpenStreetMap (Overpass)',
     facilities
   };
 }
@@ -263,8 +263,8 @@ function normalizeMapplsHaven(raw: {
     hoursConfidence,
     is24x7: false,
     source: 'mappls',
+    sourceLabel: 'Mappls (MapmyIndia) Nearby',
     trustScore: hoursConfidence === 'likely' ? 76 : 64,
-    verifiedBy: 'Mappls (MapmyIndia) Nearby',
     facilities: raw.eLoc ? [`Mappls eLoc: ${raw.eLoc}`] : ['Mappls Nearby POI'],
   };
 }
@@ -290,7 +290,11 @@ function isNearPuneRegion(center?: [number, number]): boolean {
 function getCuratedPunePoisAsHavens(): SafeHaven[] {
   const fromSafeHavens = PUNE_SAFE_HAVENS
     .filter((h) => !h.coordinates || isNearPuneRegion(h.coordinates))
-    .map(h => ({ ...h, source: 'curated' as const }));
+    .map(h => ({
+      ...h,
+      source: 'curated' as const,
+      sourceLabel: h.verifiedBy || 'Pune Reference Directory'
+    }));
   const fromCategorized: SafeHaven[] = PUNE_CATEGORIZED_POIS
     .filter((p) => isNearPuneRegion(p.coordinates))
     .map((p) => {
@@ -312,7 +316,7 @@ function getCuratedPunePoisAsHavens(): SafeHaven[] {
       contact: p.phone,
       trustScore: p.safetyScore,
       source: 'curated' as const,
-      verifiedBy: 'Pune Verified Directory'
+      sourceLabel: 'Pune Open POIs'
     };
   });
   return dedupeHavens(fromSafeHavens, fromCategorized);
@@ -405,7 +409,9 @@ async function queryBackendSpatialHavens(center: [number, number], radiusMeters:
       if (Array.isArray(bData?.havens) && bData.havens.length > 0) {
         return bData.havens.map((h: SafeHaven) => ({
           ...h,
-          source: h.source || 'spatial_store'
+          source: 'spatial_store',
+          sourceLabel: h.sourceLabel || (typeof h.source === 'string' && h.source !== 'spatial_store' ? h.source : 'Backend Spatial Store'),
+          verifiedBy: h.verifiedBy || undefined
         }));
       }
     }
@@ -525,12 +531,17 @@ export async function fetchLiveSafeHavens(
           const controller = new AbortController();
           const timeoutId = setTimeout(() => controller.abort(), 10000);
 
+          const headers: Record<string, string> = {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            Accept: 'application/json'
+          };
+          if (typeof window === 'undefined') {
+            headers['User-Agent'] = 'SurakshitPath-SafeHavenFallback/1.0';
+          }
+
           const response = await fetch(endpoint, {
             method: 'POST',
-            headers: {
-              'Content-Type': 'application/x-www-form-urlencoded',
-              Accept: 'application/json'
-            },
+            headers,
             body: `data=${encodeURIComponent(query)}`,
             signal: controller.signal
           });
@@ -538,7 +549,9 @@ export async function fetchLiveSafeHavens(
           clearTimeout(timeoutId);
 
           if (response.status === 429) {
-            overpassBackoffUntil = Date.now() + overpassBackoffMs;
+            const retryAfterSec = Number(response.headers?.get?.('retry-after') || 0);
+            const waitMs = Math.max(overpassBackoffMs, Number.isFinite(retryAfterSec) && retryAfterSec > 0 ? retryAfterSec * 1000 : 0);
+            overpassBackoffUntil = Date.now() + waitMs;
             overpassBackoffMs = Math.min(5 * 60 * 1000, overpassBackoffMs * 2);
             return { elements: [], rateLimited: true };
           }

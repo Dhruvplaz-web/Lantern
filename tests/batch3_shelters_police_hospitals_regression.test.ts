@@ -187,12 +187,14 @@ describe('Batch 3 — Shelters, 5 nearest police & hospitals, radius widening, h
     expect(html).toContain('fewer than 5 indexed');
     expect(html).toContain('GPS denied');
     expect(html).toContain('Emergency 112');
+    expect(html).toContain('over 3 km away');
+    expect(html).toContain('OpenStreetMap contributors');
     expect(html).toContain('tel:020');
     // Chatushrungi Police Station must not appear twice in top 5 (1 Direct Call title = 1 row)
     expect(html.match(/Direct Call: Chatushrungi Police Station/g)?.length).toBe(1);
   });
 
-  it('NearestPoliceCard renders Emergency Line (112) when a cached/OSM station lacks a direct phone number', () => {
+  it('NearestPoliceCard renders Emergency Line (112) when a cached/OSM station lacks a direct phone number, shows Source instead of Verified, and keeps OSM attribution', () => {
     const coords: [number, number] = [19.076, 72.8777];
     const cacheKey = `${coords[0].toFixed(2)}_${coords[1].toFixed(2)}_6500`;
     globalThis.localStorage.setItem(
@@ -206,7 +208,9 @@ describe('Batch 3 — Shelters, 5 nearest police & hospitals, radius widening, h
             type: 'police',
             coordinates: [19.0762, 72.8779],
             contact: undefined,
-            source: 'overpass'
+            verifiedBy: undefined,
+            source: 'overpass',
+            sourceLabel: 'OpenStreetMap'
           }),
           makeHaven({
             id: 'hosp_no_phone',
@@ -214,7 +218,9 @@ describe('Batch 3 — Shelters, 5 nearest police & hospitals, radius widening, h
             type: 'hospital',
             coordinates: [19.077, 72.878],
             contact: '108',
-            source: 'overpass'
+            verifiedBy: undefined,
+            source: 'spatial_store',
+            sourceLabel: 'OpenStreetMap (Pune & PCMC)'
           })
         ]
       })
@@ -230,9 +236,35 @@ describe('Batch 3 — Shelters, 5 nearest police & hospitals, radius widening, h
 
     expect(html).toContain('Kurla Beat Chowki');
     expect(html).toContain('Sion General Trauma');
+    expect(html).toContain('Source: OpenStreetMap');
+    expect(html).not.toContain('Verified by');
     expect(html).toContain('Emergency Line (112)');
+    expect(html).toContain('OpenStreetMap contributors');
     expect(html).not.toContain('Call 108');
     expect(html).not.toContain('Call 112');
+  });
+
+  it('Overpass fallback sends User-Agent in script runtime (avoiding 406) and respects Retry-After on 429', async () => {
+    const seenHeaders: Array<Record<string, string>> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes('/api/safe-havens') || url.includes('/api/mappls/')) {
+          return { ok: false, status: 404 } as any;
+        }
+        seenHeaders.push((init?.headers as Record<string, string>) || {});
+        return {
+          status: 429,
+          ok: false,
+          headers: new Headers({ 'Retry-After': '5' })
+        } as any;
+      })
+    );
+
+    await fetchLiveSafeHavens([12.9716, 77.5946], 6500);
+    expect(seenHeaders.length).toBe(1);
+    expect(seenHeaders[0]['User-Agent']).toContain('SurakshitPath');
   });
 
   it('QuickSafeHavenButton shows multiple nearby shelters sorted by distance plus denied GPS notice without blank list', () => {

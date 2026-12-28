@@ -209,6 +209,15 @@ export const NearestPoliceCard: React.FC<Props> = ({
       ? 'मार्ग बदलें'
       : 'Reroute';
 
+  const formatSourceText = (item: SafeHaven): string => {
+    if (item.verifiedBy) return `Verified by ${item.verifiedBy}`;
+    if (item.sourceLabel) return `Source: ${item.sourceLabel}`;
+    if (item.source === 'overpass') return 'Source: OpenStreetMap (Overpass)';
+    if (item.source === 'spatial_store') return 'Source: OpenStreetMap & Backend Store';
+    if (item.source === 'mappls') return 'Source: Mappls Nearby';
+    return 'Source: Local Public POIs';
+  };
+
   const renderFacilityRow = (item: SafeHaven & { computedDistanceMeters: number }, idx: number, kind: 'police' | 'hospital') => {
     const directPhone = extractDirectPhoneNumber(item.contact);
     const dist = Math.round(item.computedDistanceMeters);
@@ -235,7 +244,7 @@ export const NearestPoliceCard: React.FC<Props> = ({
               {item.name}
             </div>
             <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '1px' }}>
-              {item.address} · ~{walkMin} min walk
+              {item.address} · ~{walkMin} min walk · {formatSourceText(item)}
             </div>
           </div>
           <span
@@ -410,7 +419,45 @@ export const NearestPoliceCard: React.FC<Props> = ({
 
       {overpassLimited && (
         <div style={{ fontSize: '10px', color: '#bfdbfe', backgroundColor: 'rgba(59, 130, 246, 0.14)', border: '1px solid rgba(59, 130, 246, 0.35)', padding: '5px 8px', borderRadius: '6px' }}>
-          Live OSM lookup rate-limited — showing verified local &amp; backend records.
+          Live OSM fallback rate-limited — showing cached &amp; backend directory records.
+        </div>
+      )}
+
+      {((nearestPolice[0]?.computedDistanceMeters ?? Infinity) > 3000 || (nearestHospitals[0]?.computedDistanceMeters ?? Infinity) > 3000) && (
+        <div
+          style={{
+            fontSize: '10px',
+            color: '#fecaca',
+            backgroundColor: 'rgba(239, 68, 68, 0.14)',
+            border: '1px solid rgba(239, 68, 68, 0.4)',
+            padding: '6px 8px',
+            borderRadius: '6px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px'
+          }}
+        >
+          <span>
+            Nearest result is over 3 km away — local directory list may be incomplete. Call 112 in an emergency.
+          </span>
+          <a
+            href="tel:112"
+            onClick={(e) => handleCall(e, '112', 'Emergency Line 112')}
+            style={{
+              padding: '4px 8px',
+              borderRadius: '5px',
+              backgroundColor: 'rgba(239, 68, 68, 0.35)',
+              border: '1px solid rgba(239, 68, 68, 0.65)',
+              color: '#fff',
+              fontSize: '10px',
+              fontWeight: 800,
+              textDecoration: 'none',
+              whiteSpace: 'nowrap'
+            }}
+          >
+            Call 112
+          </a>
         </div>
       )}
 
@@ -438,7 +485,7 @@ export const NearestPoliceCard: React.FC<Props> = ({
 
         {nearestPolice.length > 0 && nearestPolice.length < 5 && (
           <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
-            Showing {nearestPolice.length} verified police station{nearestPolice.length === 1 ? '' : 's'} available within search range (fewer than 5 indexed).
+            Showing {nearestPolice.length} indexed police station{nearestPolice.length === 1 ? '' : 's'} within search range (fewer than 5 indexed — list may be incomplete).
           </div>
         )}
       </div>
@@ -461,9 +508,23 @@ export const NearestPoliceCard: React.FC<Props> = ({
 
         {nearestHospitals.length > 0 && nearestHospitals.length < 5 && (
           <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
-            Showing {nearestHospitals.length} verified hospital{nearestHospitals.length === 1 ? '' : 's'} available within search range (fewer than 5 indexed).
+            Showing {nearestHospitals.length} indexed hospital{nearestHospitals.length === 1 ? '' : 's'} within search range (fewer than 5 indexed — list may be incomplete).
           </div>
         )}
+      </div>
+
+      {/* OpenStreetMap Attribution */}
+      <div style={{ fontSize: '9px', color: 'var(--text-muted)', borderTop: '1px solid rgba(255, 255, 255, 0.06)', paddingTop: '6px' }}>
+        POI data ©{' '}
+        <a
+          href="https://www.openstreetmap.org/copyright"
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{ color: '#93c5fd', textDecoration: 'underline' }}
+        >
+          OpenStreetMap contributors
+        </a>{' '}
+        (ODbL) &amp; public emergency directories.
       </div>
     </div>
   );

@@ -263,7 +263,7 @@ export const SafeSheltersModal: React.FC<Props> = ({
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 800, color: '#ffffff' }}>
-                  Safest &amp; Trusted Nearby Shelters
+                  Nearby Shelters &amp; Emergency Facilities
                 </h2>
                 <span
                   style={{
@@ -281,12 +281,12 @@ export const SafeSheltersModal: React.FC<Props> = ({
                   }}
                 >
                   <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: isLiveOverpass ? '#10b981' : '#3b82f6', display: 'inline-block' }} />
-                  {isLiveOverpass ? 'LIVE OVERPASS & VERIFIED' : '24/7 VERIFIED'}
+                  {isLiveOverpass ? 'LIVE OSM FALLBACK' : 'OSM & LOCAL INDEX'}
                   {isLoading && ' (SYNCING...)'}
                 </span>
               </div>
               <p style={{ margin: '2px 0 0', fontSize: '11px', color: 'var(--text-muted, #94a3b8)' }}>
-                {liveHavens.length} real-time verified facilities &amp; crisis shelters monitored near your corridor &amp; region
+                {liveHavens.length} indexed facilities near your area (OpenStreetMap &amp; local directories)
               </p>
             </div>
           </div>
@@ -313,28 +313,51 @@ export const SafeSheltersModal: React.FC<Props> = ({
 
         {/* Content Body */}
         <div style={{ padding: '16px 24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          {(isGpsDenied || overpassLimited || (filteredHavens.length > 0 && filteredHavens.length < 5)) && (
+          {(isGpsDenied || overpassLimited || (closestHaven && closestHaven.distanceMeters > 3000) || (filteredHavens.length > 0 && filteredHavens.length < 5)) && (
             <div
               style={{
-                backgroundColor: 'rgba(59, 130, 246, 0.12)',
-                border: '1px solid rgba(59, 130, 246, 0.3)',
+                backgroundColor: closestHaven && closestHaven.distanceMeters > 3000 ? 'rgba(239, 68, 68, 0.14)' : 'rgba(59, 130, 246, 0.12)',
+                border: closestHaven && closestHaven.distanceMeters > 3000 ? '1px solid rgba(239, 68, 68, 0.4)' : '1px solid rgba(59, 130, 246, 0.3)',
                 borderRadius: '8px',
                 padding: '8px 12px',
                 fontSize: '11px',
                 color: '#cbd5e1',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '3px'
+                gap: '4px'
               }}
             >
+              {closestHaven && closestHaven.distanceMeters > 3000 && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', color: '#fecaca', fontWeight: 700 }}>
+                  <span>
+                    Nearest facility is {(closestHaven.distanceMeters / 1000).toFixed(1)} km away (&gt; 3 km) — local list may be incomplete. Call 112 in an emergency.
+                  </span>
+                  <a
+                    href="tel:112"
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '6px',
+                      backgroundColor: 'rgba(239, 68, 68, 0.35)',
+                      border: '1px solid rgba(239, 68, 68, 0.65)',
+                      color: '#fff',
+                      fontSize: '11px',
+                      fontWeight: 800,
+                      textDecoration: 'none',
+                      whiteSpace: 'nowrap'
+                    }}
+                  >
+                    Emergency 112
+                  </a>
+                </div>
+              )}
               {isGpsDenied && (
                 <div>GPS permission denied — distances are measured from your selected starting point.</div>
               )}
               {overpassLimited && (
-                <div>Live OpenStreetMap lookup is temporarily rate-limited — displaying verified local &amp; backend records.</div>
+                <div>Live OpenStreetMap fallback is temporarily rate-limited — displaying cached &amp; backend records.</div>
               )}
               {filteredHavens.length > 0 && filteredHavens.length < 5 && (
-                <div>Showing {filteredHavens.length} verified facility result{filteredHavens.length === 1 ? '' : 's'} (fewer than 5 indexed for this filter in the widened search area).</div>
+                <div>Showing {filteredHavens.length} indexed facility result{filteredHavens.length === 1 ? '' : 's'} (fewer than 5 found for this filter in the widened search area — coverage may be incomplete).</div>
               )}
             </div>
           )}
@@ -495,7 +518,7 @@ export const SafeSheltersModal: React.FC<Props> = ({
                 }}
               >
                 <div style={{ fontWeight: 700, color: '#f8fafc', fontSize: '13px' }}>
-                  No verified havens nearby. Call 112
+                  No indexed shelters nearby. Call 112
                 </div>
                 <a
                   href="tel:112"
@@ -610,19 +633,21 @@ export const SafeSheltersModal: React.FC<Props> = ({
                       </div>
                     </div>
 
-                    {/* Verification and Facilities */}
+                    {/* Source / Verification and Facilities */}
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
-                      {haven.verifiedBy && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '10px', color: 'var(--haven-blue, #60a5fa)' }}>
-                          <ShieldCheck size={12} />
-                          <span>{haven.verifiedBy}</span>
-                          {haven.source === 'mappls' && (
-                            <span style={{ fontSize: '9px', color: 'var(--text-muted, #94a3b8)', marginLeft: '4px' }}>
-                              · Powered by Mappls (MapmyIndia)
-                            </span>
-                          )}
-                        </div>
-                      )}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '10px', color: 'var(--haven-blue, #60a5fa)' }}>
+                        <ShieldCheck size={12} />
+                        <span>
+                          {haven.verifiedBy
+                            ? `Verified by: ${haven.verifiedBy}`
+                            : `Source: ${haven.sourceLabel || (haven.source === 'overpass' || haven.source === 'spatial_store' ? 'OpenStreetMap' : haven.source || 'Public POI Directory')}`}
+                        </span>
+                        {haven.source === 'mappls' && (
+                          <span style={{ fontSize: '9px', color: 'var(--text-muted, #94a3b8)', marginLeft: '4px' }}>
+                            · Powered by Mappls (MapmyIndia)
+                          </span>
+                        )}
+                      </div>
 
                       {haven.facilities && (
                         <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
@@ -747,6 +772,20 @@ export const SafeSheltersModal: React.FC<Props> = ({
                 );
               })
             )}
+          </div>
+
+          {/* OpenStreetMap Attribution */}
+          <div style={{ fontSize: '10px', color: 'var(--text-muted, #94a3b8)', borderTop: '1px solid rgba(255, 255, 255, 0.08)', paddingTop: '8px', textAlign: 'center' }}>
+            Facility data ©{' '}
+            <a
+              href="https://www.openstreetmap.org/copyright"
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ color: '#93c5fd', textDecoration: 'underline' }}
+            >
+              OpenStreetMap contributors
+            </a>{' '}
+            (ODbL) &amp; local emergency directories.
           </div>
         </div>
       </div>
