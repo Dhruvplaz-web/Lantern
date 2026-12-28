@@ -271,14 +271,15 @@ export const LocationSearchBox: React.FC<Props> = ({
   return (
     <div className="gmaps-directions-box">
       {/* Google Maps Travel Profile Mode Tabs */}
-      <div className="gmaps-travel-modes">
+      <div className="gmaps-travel-modes" role="group" aria-label="Travel mode">
         <button
           type="button"
           onClick={() => onSelectTravelProfile?.('pedestrian')}
           className={`gmaps-mode-tab ${travelProfile === 'pedestrian' ? 'active' : ''}`}
+          aria-pressed={travelProfile === 'pedestrian'}
           title="Walking Profile"
         >
-          <Footprints size={14} />
+          <Footprints size={14} aria-hidden="true" />
           <span>{t.walkProfile}</span>
         </button>
 
@@ -286,9 +287,10 @@ export const LocationSearchBox: React.FC<Props> = ({
           type="button"
           onClick={() => onSelectTravelProfile?.('two_wheeler')}
           className={`gmaps-mode-tab ${travelProfile === 'two_wheeler' ? 'active' : ''}`}
+          aria-pressed={travelProfile === 'two_wheeler'}
           title="Two-Wheeler / Scooter Profile"
         >
-          <Bike size={14} />
+          <Bike size={14} aria-hidden="true" />
           <span>{t.twoWheelerProfile}</span>
         </button>
 
@@ -296,9 +298,10 @@ export const LocationSearchBox: React.FC<Props> = ({
           type="button"
           onClick={() => onSelectTravelProfile?.('four_wheeler')}
           className={`gmaps-mode-tab ${travelProfile === 'four_wheeler' ? 'active' : ''}`}
+          aria-pressed={travelProfile === 'four_wheeler'}
           title="Four-Wheeler / Car Profile"
         >
-          <Car size={14} />
+          <Car size={14} aria-hidden="true" />
           <span>{t.fourWheelerProfile}</span>
         </button>
       </div>

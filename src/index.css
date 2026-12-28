@@ -437,31 +437,54 @@ body {
 
 .gmaps-travel-modes {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
   background: rgba(255, 255, 255, 0.04);
   padding: 4px;
   border-radius: var(--radius-lg);
   border: 1px solid var(--border-subtle);
   margin-bottom: 12px;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .gmaps-mode-tab {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
   background: transparent;
   border: 1px solid transparent;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  padding: 6px 4px;
+  padding: 8px 8px;
   border-radius: var(--radius-md);
   cursor: pointer;
-  transition: all 0.18s ease;
+  transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
   font-family: inherit;
   white-space: nowrap;
+  overflow: hidden;
+}
+
+.gmaps-mode-tab svg {
+  flex-shrink: 0;
+}
+
+.gmaps-mode-tab span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-testid="departure-picker"] input[type="time"] {
+  color-scheme: dark;
+}
+
+[data-theme="light"] [data-testid="departure-picker"] input[type="time"] {
+  color-scheme: light;
 }
 
 .gmaps-mode-tab:hover {
@@ -1817,21 +1840,6 @@ body {
     z-index: 5000 !important;
   }
 
-  /* Smooth horizontal scroll for travel profile tabs on small devices */
-  .gmaps-travel-modes {
-    overflow-x: auto !important;
-    -webkit-overflow-scrolling: touch !important;
-    scrollbar-width: none !important;
-  }
-
-  .gmaps-travel-modes::-webkit-scrollbar {
-    display: none !important;
-  }
-
-  .gmaps-mode-tab {
-    flex-shrink: 0 !important;
-  }
-
 /* Small Smart Phones (<= 480px) */
 @media (max-width: 480px) {
   .header-brand-subtitle {
@@ -1851,9 +1859,9 @@ body {
   }
 
   .gmaps-mode-tab {
-    padding: 5px 7px !important;
-    font-size: 10px !important;
-    gap: 3px !important;
+    padding: 8px 4px !important;
+    font-size: 11px !important;
+    gap: 4px !important;
   }
 
   .sidebar-panel {

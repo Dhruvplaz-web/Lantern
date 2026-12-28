@@ -254,12 +254,36 @@ export const App: React.FC = () => {
   const [travelProfile, setTravelProfile] = useState<TravelProfile>(initialParams.profile);
   // When the person is leaving (null = now). Safety scores depend on the hour of travel.
   const [departureTime, setDepartureTime] = useState<Date | null>(null);
-  // Re-score "leave now" routes when the hour changes (e.g. at dusk).
-  const [clockHour, setClockHour] = useState(() => new Date().getHours());
+  // Live user device clock: aligned to minute boundaries and re-synced on tab focus/visibility.
+  const [liveNow, setLiveNow] = useState<Date>(() => new Date());
   useEffect(() => {
-    const t = setInterval(() => setClockHour(new Date().getHours()), 60000);
-    return () => clearInterval(t);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const syncAndSchedule = () => {
+      const current = new Date();
+      setLiveNow(current);
+      const delay = Math.max(250, 60000 - (current.getTime() % 60000) + 50);
+      timer = setTimeout(syncAndSchedule, delay);
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        if (timer) clearTimeout(timer);
+        syncAndSchedule();
+      }
+    };
+    const handleFocus = () => {
+      if (timer) clearTimeout(timer);
+      syncAndSchedule();
+    };
+    syncAndSchedule();
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', handleFocus);
+    return () => {
+      if (timer) clearTimeout(timer);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', handleFocus);
+    };
   }, []);
+  const clockHour = liveNow.getHours();
   const [isTrackingMode, setIsTrackingMode] = useState<boolean>(initialParams.isTracking);
   const [trackingTripId] = useState<string>(initialParams.tripId);
   const [currentLanguage, setCurrentLanguage] = useState<AppLanguage>(() => {
@@ -579,7 +603,7 @@ export const App: React.FC = () => {
         beta,
         dynamicEvents,
         travelProfile,
-        departureTime ?? new Date(),
+        departureTime ?? liveNow,
         currentLanguage,
         abortController.signal
       )
@@ -1277,7 +1301,7 @@ export const App: React.FC = () => {
                     onSelectTravelProfile={setTravelProfile}
                     currentLanguage={currentLanguage}
                   />
-                  <DepartureTimePicker value={departureTime} onChange={setDepartureTime} currentLanguage={currentLanguage} />
+                  <DepartureTimePicker value={departureTime} onChange={setDepartureTime} currentLanguage={currentLanguage} now={liveNow} />
                 </ErrorBoundary>
                 {gpsUnavailableMessage && (
                   <div
