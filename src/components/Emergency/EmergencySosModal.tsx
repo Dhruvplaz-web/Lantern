@@ -8,7 +8,7 @@
  * - Nearest Verified Pune Police Stations with landline contacts
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { sirenService } from '../../services/sirenService';
 import { strobeService } from '../../services/strobeService';
@@ -62,6 +62,26 @@ export const EmergencySosModal: React.FC<Props> = ({
   const [duressState, setDuressState] = useState<'idle' | 'triggered'>('idle');
   const [freshGps, setFreshGps] = useState<{ coords: [number, number]; accuracyMeters: number; timestamp: number } | null>(null);
   const [gpsStatus, setGpsStatus] = useState<'checking' | 'ready' | 'unavailable'>('checking');
+  const [sosCallBanner, setSosCallBanner] = useState<string | null>(null);
+  const callBannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const stopDeterrents = useCallback(() => {
+    sirenService.stopSiren();
+    strobeService.stopStrobe();
+    setIsSirenActive(false);
+    setIsStrobeActive(false);
+    setIsFullscreenStrobe(false);
+  }, []);
+
+  const handleModalClose = useCallback(() => {
+    stopDeterrents();
+    if (callBannerTimerRef.current) {
+      clearTimeout(callBannerTimerRef.current);
+      callBannerTimerRef.current = null;
+    }
+    setSosCallBanner(null);
+    onClose();
+  }, [onClose, stopDeterrents]);
 
   // Subscribe to strobe 8Hz pulses for real-time visual feedback
   useEffect(() => {
@@ -106,34 +126,40 @@ export const EmergencySosModal: React.FC<Props> = ({
     };
   }, [isOpen]);
 
-  // Stop siren and hardware strobe when modal closes
+  // Stop siren, hardware strobe, and pending toast timers when modal closes
   useEffect(() => {
     if (!isOpen) {
-      if (isSirenActive) {
-        sirenService.stopSiren();
-        setIsSirenActive(false);
+      stopDeterrents();
+      if (callBannerTimerRef.current) {
+        clearTimeout(callBannerTimerRef.current);
+        callBannerTimerRef.current = null;
       }
-      if (isStrobeActive) {
-        strobeService.stopStrobe();
-        setIsStrobeActive(false);
-      }
-      setIsFullscreenStrobe(false);
+      setSosCallBanner(null);
     }
-  }, [isOpen]);
+  }, [isOpen, stopDeterrents]);
+
+  // Cleanup deterrents and timers on unmount
+  useEffect(() => {
+    return () => {
+      sirenService.stopSiren();
+      strobeService.stopStrobe();
+      if (callBannerTimerRef.current) {
+        clearTimeout(callBannerTimerRef.current);
+        callBannerTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // Handle ESC key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isOpen) {
-        if (isSirenActive) sirenService.stopSiren();
-        if (isStrobeActive) strobeService.stopStrobe();
-        setIsFullscreenStrobe(false);
-        onClose();
+        handleModalClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isSirenActive, isStrobeActive, onClose]);
+  }, [isOpen, handleModalClose]);
 
   if (!isOpen) return null;
 
@@ -294,12 +320,16 @@ export const EmergencySosModal: React.FC<Props> = ({
   const cleanPrimaryPhone = primaryGuardian ? sanitizePhoneNumber(primaryGuardian.phone) : '112';
   const primaryGuardianTelUrl = `tel:${cleanPrimaryPhone}`;
 
-  const [sosCallBanner, setSosCallBanner] = useState<string | null>(null);
-
   const handleDirectDial = (phone: string, label: string) => {
     const res = initiateDirectCall(phone, label);
     setSosCallBanner(`Dialing ${label} (${res.phone})... Copied to clipboard!`);
-    setTimeout(() => setSosCallBanner(null), 3500);
+    if (callBannerTimerRef.current) {
+      clearTimeout(callBannerTimerRef.current);
+    }
+    callBannerTimerRef.current = setTimeout(() => {
+      callBannerTimerRef.current = null;
+      setSosCallBanner(null);
+    }, 3500);
   };
 
   const sosLocationLine = freshGps
@@ -337,8 +367,7 @@ export const EmergencySosModal: React.FC<Props> = ({
         }}
         onClick={(e) => {
           if (e.target === e.currentTarget) {
-            if (isSirenActive) sirenService.stopSiren();
-            onClose();
+            handleModalClose();
           }
         }}
       >
@@ -420,10 +449,7 @@ export const EmergencySosModal: React.FC<Props> = ({
 
             <button
               type="button"
-              onClick={() => {
-                if (isSirenActive) sirenService.stopSiren();
-                onClose();
-              }}
+              onClick={handleModalClose}
               style={{
                 background: 'rgba(255, 255, 255, 0.08)',
                 border: 'none',

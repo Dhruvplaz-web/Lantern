@@ -1633,14 +1633,20 @@ export const App: React.FC = () => {
       />
 
       {/* Emergency 112 SOS Cockpit Modal */}
-      <EmergencySosModal
-        isOpen={isSosOpen}
+      <ErrorBoundary
+        fallbackTitle="Emergency SOS Error"
+        emergencyFallback
         onClose={() => setIsSosOpen(false)}
-        currentPosition={activeUserCoordinates}
-        activeRouteName={activeRoute.name}
-        crossTrackDistanceMeters={telemetry.crossTrackDistanceMeters}
-        tripId={trackingTripId}
-      />
+      >
+        <EmergencySosModal
+          isOpen={isSosOpen}
+          onClose={() => setIsSosOpen(false)}
+          currentPosition={activeUserCoordinates}
+          activeRouteName={activeRoute.name}
+          crossTrackDistanceMeters={telemetry.crossTrackDistanceMeters}
+          tripId={trackingTripId}
+        />
+      </ErrorBoundary>
 
       {/* Safe Cab & Auto Ride Shield Modal */}
       <Suspense fallback={null}>
