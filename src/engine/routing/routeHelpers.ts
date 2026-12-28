@@ -568,7 +568,8 @@ export function calculateLateralCorridorWaypoint(
 
 /**
  * Selects an intermediate waypoint between origin and destination ONLY from real verified places
- * (safe havens or known landmarks). Returns null when no real place qualifies (never invents lateral offsets).
+ * (safe havens, Pune POIs, or known landmarks) on a parallel corridor. Returns null when no real place qualifies.
+ * Used strictly for candidate generation — never alters route scoring directly.
  */
 export function findCorridorWaypoint(
   origin: [number, number],
@@ -576,104 +577,87 @@ export function findCorridorWaypoint(
   strategy: 'safe_haven' | 'necessity' | 'transit'
 ): [number, number] | null {
   const directDist = getDistanceMeters(origin, dest);
-  const liveHavens = getKnownSafeHavensSync(origin);
-  const candidateHavens = liveHavens.length > 0 ? liveHavens : PUNE_SAFE_HAVENS;
-
   // Micro trips under 120m do not need an intermediate waypoint
   if (directDist < 120) {
     return null;
   }
 
-  if (strategy === 'safe_haven') {
-    let bestHaven: [number, number] | null = null;
+  const minPerpMeters = Math.min(180, directDist * 0.05);
+  const maxPerpMeters = Math.min(2000, directDist * 0.45);
+  const minEndpointDist = directDist * 0.12;
+
+  const isEligibleCandidate = (coords: [number, number]): { ok: boolean; ratio: number; perp: number } => {
+    const dOrigin = getDistanceMeters(origin, coords);
+    const dDest = getDistanceMeters(coords, dest);
+    const ratio = (dOrigin + dDest) / directDist;
+    if (dOrigin < minEndpointDist || dDest < minEndpointDist || ratio > 1.25) {
+      return { ok: false, ratio, perp: 0 };
+    }
+    const perp = pointToSegmentDistanceMeters(coords, origin, dest);
+    if (perp < minPerpMeters || perp > maxPerpMeters) {
+      return { ok: false, ratio, perp };
+    }
+    return { ok: true, ratio, perp };
+  };
+
+  const liveHavens = getKnownSafeHavensSync(origin);
+  const candidateHavens = liveHavens.length > 0 ? liveHavens : PUNE_SAFE_HAVENS;
+  const inPune = isCoordinateInPune(origin) || isCoordinateInPune(dest);
+
+  type CandidateItem = { coords: [number, number]; kind: string; score: number };
+  const pool: CandidateItem[] = [];
+
+  for (const h of candidateHavens) {
+    if (!h.coordinates) continue;
+    pool.push({ coords: h.coordinates, kind: h.type, score: h.trustScore || 85 });
+  }
+  if (inPune) {
+    for (const poi of PUNE_CATEGORIZED_POIS) {
+      pool.push({ coords: poi.coordinates, kind: poi.category, score: poi.safetyScore || 90 });
+    }
+  }
+  for (const lm of PAN_INDIA_LANDMARKS) {
+    pool.push({ coords: lm.coordinates, kind: lm.category, score: 85 });
+  }
+
+  const pickBest = (
+    preferredKinds: Set<string>,
+    excludeCoords?: [number, number] | null
+  ): [number, number] | null => {
+    let best: [number, number] | null = null;
     let bestScore = -Infinity;
 
-    for (const h of candidateHavens) {
-      if (!h.coordinates) continue;
-      const dOrigin = getDistanceMeters(origin, h.coordinates);
-      const dDest = getDistanceMeters(h.coordinates, dest);
-      const totalDetour = dOrigin + dDest;
-      const ratio = totalDetour / directDist;
-
-      if (ratio >= 1.02 && ratio <= 1.28 && dOrigin >= directDist * 0.10 && dDest >= directDist * 0.10) {
-        const score = (h.trustScore || 85) - ratio * 15;
-        if (score > bestScore) {
-          bestScore = score;
-          bestHaven = h.coordinates;
-        }
+    for (const item of pool) {
+      if (!preferredKinds.has(item.kind)) continue;
+      if (excludeCoords && getDistanceMeters(item.coords, excludeCoords) < 120) continue;
+      const check = isEligibleCandidate(item.coords);
+      if (!check.ok) continue;
+      const rank = item.score - check.ratio * 25 + Math.min(8, check.perp / 150);
+      if (rank > bestScore) {
+        bestScore = rank;
+        best = item.coords;
       }
     }
+    return best;
+  };
 
-    if (bestHaven) return bestHaven;
+  const safeKinds = new Set(['police', 'hospital', 'women_shelter', 'crisis_shelter', 'pharmacy_247', 'pharmacy']);
+  const transitKinds = new Set(['transit_hub', 'transit']);
+  const necessityKinds = new Set(['cafe', 'fuel', 'commercial_refuge', 'supermart_247', 'it_hub', 'landmark']);
+  const allKinds = new Set([...safeKinds, ...transitKinds, ...necessityKinds, 'college', 'residential']);
 
-    for (const lm of PAN_INDIA_LANDMARKS) {
-      const dOrigin = getDistanceMeters(origin, lm.coordinates);
-      const dDest = getDistanceMeters(lm.coordinates, dest);
-      const ratio = (dOrigin + dDest) / directDist;
-      if (ratio >= 1.02 && ratio <= 1.28 && dOrigin >= directDist * 0.10 && dDest >= directDist * 0.10) {
-        return lm.coordinates;
-      }
-    }
+  const safePick = pickBest(safeKinds) || pickBest(allKinds);
 
-    return null;
+  if (strategy === 'safe_haven') {
+    return safePick;
   }
 
   if (strategy === 'transit') {
-    let bestTransit: [number, number] | null = null;
-    let minDetour = Infinity;
-
-    for (const h of candidateHavens) {
-      const isTransit = h.type === 'transit_hub' ||
-        h.name.toLowerCase().includes('metro') ||
-        h.name.toLowerCase().includes('station') ||
-        h.name.toLowerCase().includes('depot') ||
-        h.name.toLowerCase().includes('stand') ||
-        h.address.toLowerCase().includes('highway');
-
-      if (!isTransit || !h.coordinates) continue;
-
-      const dOrigin = getDistanceMeters(origin, h.coordinates);
-      const dDest = getDistanceMeters(h.coordinates, dest);
-      const totalDetour = dOrigin + dDest;
-      const ratio = totalDetour / directDist;
-
-      if (ratio >= 1.02 && ratio <= 1.28 && dOrigin >= directDist * 0.10 && dDest >= directDist * 0.10) {
-        if (ratio < minDetour) {
-          minDetour = ratio;
-          bestTransit = h.coordinates;
-        }
-      }
-    }
-
-    if (bestTransit) return bestTransit;
-
-    for (const lm of PAN_INDIA_LANDMARKS) {
-      if (lm.category === 'transit') {
-        const dOrigin = getDistanceMeters(origin, lm.coordinates);
-        const dDest = getDistanceMeters(lm.coordinates, dest);
-        const ratio = (dOrigin + dDest) / directDist;
-        if (ratio >= 1.02 && ratio <= 1.28 && dOrigin >= directDist * 0.10 && dDest >= directDist * 0.10) {
-          return lm.coordinates;
-        }
-      }
-    }
-
-    return null;
+    return pickBest(transitKinds, safePick) || pickBest(transitKinds) || null;
   }
 
-  // strategy === 'necessity' (Swift & Safe / Balanced)
-  for (const lm of PAN_INDIA_LANDMARKS) {
-    if (lm.category === 'it_hub' || lm.category === 'landmark') {
-      const dOrigin = getDistanceMeters(origin, lm.coordinates);
-      const dDest = getDistanceMeters(lm.coordinates, dest);
-      const ratio = (dOrigin + dDest) / directDist;
-      if (ratio >= 1.02 && ratio <= 1.28 && dOrigin >= directDist * 0.10 && dDest >= directDist * 0.10) {
-        return lm.coordinates;
-      }
-    }
-  }
-
-  return null;
+  // strategy === 'necessity' (Swift & Safe / Balanced): prefer commercial/IT hubs distinct from safePick
+  return pickBest(necessityKinds, safePick) || pickBest(allKinds, safePick) || pickBest(necessityKinds) || null;
 }
 
 /**

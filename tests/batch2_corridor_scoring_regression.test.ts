@@ -6,6 +6,7 @@ import {
   isSameCorridor,
   countDistinctCorridors,
   analyzeRouteDivergence,
+  findCorridorWaypoint,
 } from '../src/engine/routing/routeHelpers';
 import { calculateSafestRoute } from '../src/engine/routing/safestRouteEngine';
 import { calculateSwiftSafeRoute } from '../src/engine/routing/swiftSafeRouteEngine';
@@ -196,5 +197,61 @@ describe('Batch 2 — Distance-weighted corridor scoring & identical-road detect
     // Only 1 combined card rendered instead of 3 duplicate cards
     const cardMatches = html.match(/class="gmaps-route-card/g) || [];
     expect(cardMatches).toHaveLength(1);
+  });
+
+  it('RouteComparisonCard marks distinct equal-score routes as Equal Safety with real distance/time deltas (never labeling one safer)', () => {
+    const coordsA: [number, number][] = [
+      [18.6186, 73.7483],
+      [18.5900, 73.7650],
+      [18.5590, 73.7860],
+    ];
+    const coordsB: [number, number][] = [
+      [18.6186, 73.7483],
+      [18.5800, 73.7520],
+      [18.5590, 73.7860],
+    ];
+    const safe = {
+      ...calculateSafestRoute(coordsA, 9400, 'four_wheeler', [], 11),
+      safetyScore: 38,
+      isIdenticalToOtherRoutes: false,
+      sameCorridorAsFastest: false,
+    };
+    const balanced = {
+      ...calculateSwiftSafeRoute(coordsB, 9300, 'four_wheeler', [], 10),
+      safetyScore: 38,
+      isIdenticalToOtherRoutes: false,
+      sameCorridorAsFastest: false,
+    };
+    const fastest = {
+      ...calculateFastestRoute(coordsB, 9000, 'four_wheeler', [], 10),
+      safetyScore: 38,
+      isIdenticalToOtherRoutes: false,
+      sameCorridorAsFastest: false,
+    };
+
+    const html = renderToStaticMarkup(
+      React.createElement(RouteComparisonCard, {
+        routes: { safe, balanced, fastest },
+        activeRouteId: safe.id,
+        onSelectRoute: () => {},
+      })
+    );
+
+    expect(html).toContain('Equal Safety (38/100)');
+    expect(html).toContain('+0.4 km · +1 min vs Fastest');
+    expect(html).not.toContain('Higher-Safety Alternative');
+    expect(html).not.toContain('Continuous Lighting');
+    expect(html).not.toContain('ROUTE CAUTION');
+  });
+
+  it('findCorridorWaypoint picks distinct real parallel waypoints in Pune and returns null outside covered regions', () => {
+    const wpSafe = findCorridorWaypoint([18.6186, 73.7483], [18.5590, 73.7860], 'safe_haven');
+    const wpNec = findCorridorWaypoint([18.6186, 73.7483], [18.5590, 73.7860], 'necessity');
+    expect(wpSafe).not.toBeNull();
+    expect(wpNec).not.toBeNull();
+    expect(wpSafe).not.toEqual(wpNec);
+
+    expect(findCorridorWaypoint([23.0, 78.0], [23.02, 78.02], 'safe_haven')).toBeNull();
+    expect(findCorridorWaypoint([18.5204, 73.8567], [18.5207, 73.8569], 'safe_haven')).toBeNull();
   });
 });

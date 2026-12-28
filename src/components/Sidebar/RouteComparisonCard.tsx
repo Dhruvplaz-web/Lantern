@@ -73,6 +73,18 @@ export const RouteComparisonCard: React.FC<Props> = ({
     return 'var(--danger-crimson)';
   };
 
+  const formatDeltaVsFastest = (route: RouteOption): string => {
+    const dDistKm = (route.distanceMeters - routes.fastest.distanceMeters) / 1000;
+    const dTime = route.durationMinutes - routes.fastest.durationMinutes;
+    const distPart = Math.abs(dDistKm) < 0.05
+      ? 'same distance'
+      : `${dDistKm > 0 ? '+' : ''}${dDistKm.toFixed(1)} km`;
+    const timePart = dTime === 0
+      ? 'same time'
+      : `${dTime > 0 ? '+' : ''}${dTime} min`;
+    return `${distPart} · ${timePart} vs Fastest`;
+  };
+
   const getRouteBadge = (route: RouteOption) => {
     const isCombinedPrimary = primarySameCorridor && route.id === routes.safe.id;
     if (isCombinedPrimary) {
@@ -86,30 +98,43 @@ export const RouteComparisonCard: React.FC<Props> = ({
     }
 
     const isSharedWithFastest = Boolean(route.isIdenticalToOtherRoutes || route.sameCorridorAsFastest);
+    const tiesFastestScore = !isSharedWithFastest && route.safetyScore === routes.fastest.safetyScore;
 
     switch (route.routeType) {
       case 'safe':
         return {
-          icon: <ShieldCheck size={13} color="var(--safe-emerald)" />,
+          icon: tiesFastestScore
+            ? <Compass size={13} color="var(--haven-blue)" />
+            : <ShieldCheck size={13} color="var(--safe-emerald)" />,
           label: isSharedWithFastest
             ? `${t.safeRoute} · Same Road as Fastest`
-            : `${t.safeRoute} · ${currentLanguage === 'mr' ? 'सतत प्रकाश व्यवस्था' : currentLanguage === 'hi' ? 'निरंतर रोशनी' : 'Continuous Lighting'}`,
-          className: 'gmaps-badge-safe'
+            : tiesFastestScore
+              ? `Alternative Corridor · Equal Safety (${route.safetyScore}/100)`
+              : `${t.safeRoute} · ${currentLanguage === 'mr' ? 'सतत प्रकाश व्यवस्था' : currentLanguage === 'hi' ? 'निरंतर रोशनी' : 'Continuous Lighting'}`,
+          className: tiesFastestScore ? 'gmaps-badge-balanced' : 'gmaps-badge-safe'
         };
-      case 'fastest':
+      case 'fastest': {
+        const tiedWithSafe = !isSharedWithFastest && route.safetyScore === routes.safe.safetyScore;
         return {
-          icon: <AlertTriangle size={13} color={isSharedWithFastest ? 'var(--haven-blue)' : 'var(--danger-crimson)'} />,
+          icon: (isSharedWithFastest || tiedWithSafe)
+            ? <Compass size={13} color="var(--haven-blue)" />
+            : <AlertTriangle size={13} color="var(--danger-crimson)" />,
           label: isSharedWithFastest
             ? `${t.fastestRoute} · Same Road as Safest`
-            : `${t.fastestRoute} · ${currentLanguage === 'mr' ? 'सध्याचा वेगवान मार्ग' : currentLanguage === 'hi' ? 'सबसे तेज़ मार्ग' : 'Fastest Direct Path'}`,
-          className: isSharedWithFastest ? 'gmaps-badge-balanced' : 'gmaps-badge-danger'
+            : tiedWithSafe
+              ? `${t.fastestRoute} · Equal Safety (${route.safetyScore}/100)`
+              : `${t.fastestRoute} · ${currentLanguage === 'mr' ? 'सध्याचा वेगवान मार्ग' : currentLanguage === 'hi' ? 'सबसे तेज़ मार्ग' : 'Fastest Direct Path'}`,
+          className: (isSharedWithFastest || tiedWithSafe) ? 'gmaps-badge-balanced' : 'gmaps-badge-danger'
         };
+      }
       case 'balanced':
         return {
           icon: <Bus size={13} color="var(--haven-blue)" />,
           label: isSharedWithFastest
             ? `${t.balancedRoute} · Same Road as Fastest`
-            : `${t.balancedRoute} · ${currentLanguage === 'mr' ? 'संतुलित मार्ग' : currentLanguage === 'hi' ? 'संतुलित मार्ग' : 'Balanced Corridor'}`,
+            : tiesFastestScore
+              ? `${t.balancedRoute} · Equal Safety (${route.safetyScore}/100)`
+              : `${t.balancedRoute} · ${currentLanguage === 'mr' ? 'संतुलित मार्ग' : currentLanguage === 'hi' ? 'संतुलित मार्ग' : 'Balanced Corridor'}`,
           className: 'gmaps-badge-balanced'
         };
       case 'transit':
@@ -118,7 +143,9 @@ export const RouteComparisonCard: React.FC<Props> = ({
           icon: <Bus size={13} color="var(--haven-blue)" />,
           label: isSharedWithFastest
             ? `${currentLanguage === 'mr' ? 'सार्वजनिक वाहतूक कॉरिडोअर' : currentLanguage === 'hi' ? 'सार्वजनिक परिवहन कॉरिडोर' : 'Transit-Corridor Proxy'} · Same Road`
-            : `${currentLanguage === 'mr' ? 'सार्वजनिक वाहतूक कॉरिडोअर' : currentLanguage === 'hi' ? 'सार्वजनिक परिवहन कॉरिडोर' : 'Transit Boulevard'} · ${currentLanguage === 'mr' ? 'हायवे व बस' : currentLanguage === 'hi' ? 'हाईवे एवं बस' : 'Highways & Hubs'}`,
+            : tiesFastestScore
+              ? `Transit-Corridor Proxy · Equal Safety (${route.safetyScore}/100)`
+              : `${currentLanguage === 'mr' ? 'सार्वजनिक वाहतूक कॉरिडोअर' : currentLanguage === 'hi' ? 'सार्वजनिक परिवहन कॉरिडोर' : 'Transit Boulevard'} · ${currentLanguage === 'mr' ? 'हायवे व बस' : currentLanguage === 'hi' ? 'हाईवे एवं बस' : 'Highways & Hubs'}`,
           className: 'gmaps-badge-balanced'
         };
     }
@@ -370,6 +397,24 @@ export const RouteComparisonCard: React.FC<Props> = ({
                 </span>
               )}
 
+              {!isSharedRoad && route.routeType !== 'fastest' && route.safetyScore === routes.fastest.safetyScore && (
+                <span
+                  style={{
+                    fontSize: '9px',
+                    fontWeight: 800,
+                    padding: '2px 6px',
+                    borderRadius: '4px',
+                    backgroundColor: 'rgba(59, 130, 246, 0.12)',
+                    color: 'var(--haven-blue)',
+                    border: '1px solid rgba(59, 130, 246, 0.25)',
+                    whiteSpace: 'nowrap'
+                  }}
+                  title="Scores identically to Fastest on infrastructure factors"
+                >
+                  ⚖️ Equal Score · {formatDeltaVsFastest(route)}
+                </span>
+              )}
+
               {route.routeType === 'fastest' && !isSharedRoad && (
                 <span
                   style={{
@@ -377,14 +422,20 @@ export const RouteComparisonCard: React.FC<Props> = ({
                     fontWeight: 800,
                     padding: '2px 6px',
                     borderRadius: '4px',
-                    backgroundColor: 'rgba(239, 68, 68, 0.12)',
-                    color: '#ef4444',
-                    border: '1px solid rgba(239, 68, 68, 0.25)',
+                    backgroundColor: route.safetyScore === routes.safe.safetyScore
+                      ? 'rgba(59, 130, 246, 0.12)'
+                      : 'rgba(239, 68, 68, 0.12)',
+                    color: route.safetyScore === routes.safe.safetyScore ? 'var(--haven-blue)' : '#ef4444',
+                    border: route.safetyScore === routes.safe.safetyScore
+                      ? '1px solid rgba(59, 130, 246, 0.25)'
+                      : '1px solid rgba(239, 68, 68, 0.25)',
                     whiteSpace: 'nowrap'
                   }}
                   title="Direct shortest-time corridor"
                 >
-                  ⏱️ Direct Shortest Corridor
+                  {route.safetyScore === routes.safe.safetyScore
+                    ? '⏱️ Shortest Path · Equal Score'
+                    : '⏱️ Direct Shortest Corridor'}
                 </span>
               )}
 
@@ -615,6 +666,35 @@ export const RouteComparisonCard: React.FC<Props> = ({
                   </div>
                 )}
 
+                {/* Equal-Score Distinct Corridor Comparison Note */}
+                {!isSharedRoad && route.routeType !== 'fastest' && route.safetyScore === routes.fastest.safetyScore && (
+                  <div style={{
+                    marginTop: '8px',
+                    padding: '8px 10px',
+                    borderRadius: '6px',
+                    backgroundColor: 'rgba(59, 130, 246, 0.08)',
+                    border: '1px solid rgba(59, 130, 246, 0.28)',
+                    fontSize: '11px',
+                    lineHeight: 1.35,
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: '6px',
+                    boxSizing: 'border-box',
+                    width: '100%',
+                    overflow: 'hidden'
+                  }}>
+                    <Compass size={14} style={{ flexShrink: 0, marginTop: '1px', color: 'var(--haven-blue)' }} />
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ fontWeight: 800, color: 'var(--haven-blue)', fontSize: '10px' }}>
+                        EQUAL SAFETY SCORE ({route.safetyScore}/100)
+                      </div>
+                      <div style={{ color: 'var(--text-secondary)', fontSize: '10px', marginTop: '2px', wordBreak: 'break-word' }}>
+                        This corridor scores identically to Fastest Direct on safety factors ({formatDeltaVsFastest(route)}).
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 {/* Shelter Desert Early Warning Badge */}
                 {(shelterMetrics.shelterDesert.hasDesert || (route.routeType === 'fastest' && shelterMetrics.directCount === 0)) && (
                   <div style={{
@@ -652,8 +732,8 @@ export const RouteComparisonCard: React.FC<Props> = ({
                   </div>
                 )}
 
-                {/* Warning Callout for Unrecommended / Lower-Safety Route */}
-                {route.warningNotice && (
+                {/* Warning Callout for Offline or Genuinely Lower-Scoring Route */}
+                {route.warningNotice && (route.isOfflineSynthetic || route.safetyScore < routes.safe.safetyScore) && (
                   <div style={{
                     marginTop: '8px',
                     padding: '6px 10px',
