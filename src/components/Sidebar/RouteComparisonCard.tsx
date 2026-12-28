@@ -1,6 +1,5 @@
 import React, { useMemo } from 'react';
 import { safetyText } from '../../i18n/safetyText';
-import { keyActivate } from '../../utils/a11y';
 import { RouteOption, AppLanguage, CandidatePoolSummary } from '../../types/routing';
 import { getTranslation } from '../../services/localizationService';
 import { ShieldCheck, Bus, AlertTriangle, Building, Compass, Shield, Store, Sparkles, Car, Clock, Scale } from 'lucide-react';
@@ -389,25 +388,25 @@ export const RouteComparisonCard: React.FC<Props> = ({
         const riskEstimate = 100 - route.safetyScore;
 
         return (
-          <div
+          <article
             key={route.id}
             data-testid={`route-card-${route.id}`}
             data-engine-source={route.engineSource || 'osrm'}
             onClick={() => onSelectRoute(route.id)}
             className={`gmaps-route-card ${isActive ? 'active' : ''}`}
-            role="button"
-            tabIndex={0}
-            aria-pressed={isActive}
             aria-label={`${mergedRoleBadges.map(b => b.label).join(' / ') || route.name}: ${route.durationMinutes} ${t.minutes}, ${(route.distanceMeters / 1000).toFixed(1)} km, ${hasScore ? `safety score ${route.safetyScore} out of 100` : 'safety unknown'}`}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                onSelectRoute(route.id);
-              }
-            }}
           >
-            {/* Top Row: Big Travel Time + Distance + Radial Safety Index */}
-            <div className="gmaps-route-main-row">
+            {/* Top Row: Real accessible select button (keeps aria-pressed without nesting buttons inside role=button) */}
+            <button
+              type="button"
+              aria-pressed={isActive}
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectRoute(route.id);
+              }}
+              className="gmaps-route-main-row"
+              style={{ width: '100%', background: 'transparent', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit', color: 'inherit' }}
+            >
               <div>
                 <div style={{ display: 'flex', alignItems: 'baseline' }}>
                   <span className={`gmaps-route-time ${route.routeType === 'safe' ? 'time-safe' : route.routeType === 'fastest' ? 'time-fastest' : 'time-balanced'}`}>
@@ -463,7 +462,7 @@ export const RouteComparisonCard: React.FC<Props> = ({
                   {hasScore ? route.safetyScore : '—'}
                 </div>
               </div>
-            </div>
+            </button>
 
             {/* Condition Badge Pill(s) */}
             <div style={{ marginBottom: '8px', display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
@@ -707,17 +706,15 @@ export const RouteComparisonCard: React.FC<Props> = ({
                   </div>
 
                   {/* Dynamic Real-time Safe Shelters Count along this route */}
-                  <div
+                  <button
+                    type="button"
                     className="factor-row"
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={keyActivate(() => { if (onOpenShelters) onOpenShelters(); })}
-                    style={{ cursor: 'pointer', transition: 'all 0.15s ease' }}
+                    style={{ width: '100%', background: 'transparent', border: 'none', padding: 0, cursor: 'pointer', transition: 'all 0.15s ease', textAlign: 'left' }}
                     onClick={(e) => {
                       e.stopPropagation();
                       if (onOpenShelters) onOpenShelters();
                     }}
-                    title="Click to view verified shelters along this specific corridor"
+                    title="Click to view mapped shelters along this corridor"
                   >
                     <span style={{ color: 'var(--text-secondary)' }}>{t.shelters}</span>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '5px', color: 'var(--haven-blue)', fontWeight: 700, fontSize: '11px' }}>
@@ -731,7 +728,7 @@ export const RouteComparisonCard: React.FC<Props> = ({
                       </span>
                       <span style={{ fontSize: '9px', opacity: 0.8 }}>↗</span>
                     </div>
-                  </div>
+                  </button>
 
                   {/* Dynamic Danger & Threat Breakdown Bar */}
                   <div style={{
@@ -968,7 +965,7 @@ export const RouteComparisonCard: React.FC<Props> = ({
               </div>
               </>
             )}
-          </div>
+          </article>
         );
       })}
     </div>

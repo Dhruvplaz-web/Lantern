@@ -94,8 +94,8 @@ export const SheltersDropdown: React.FC<Props> = ({
   const categories: CategoryCardMeta[] = [
     {
       id: 'hospital',
-      label: 'Emergency Hospitals',
-      subtitle: '24/7 ER, trauma specialists & armed security',
+      label: 'Hospitals & Clinics',
+      subtitle: 'Mapped medical centres — confirm ER hours',
       icon: <HeartPulse size={15} color="#ef4444" />,
       accentColor: '#ef4444',
       badgeBg: 'rgba(239, 68, 68, 0.15)',
@@ -103,8 +103,8 @@ export const SheltersDropdown: React.FC<Props> = ({
     },
     {
       id: 'temple',
-      label: '24/7 Temples & Gurudwaras',
-      subtitle: 'Guarded temple perimeters & Gurudwara sanctuaries',
+      label: 'Places of Worship',
+      subtitle: 'Mapped temples, gurudwaras & community landmarks',
       icon: <Sparkles size={15} color="#f59e0b" />,
       accentColor: '#f59e0b',
       badgeBg: 'rgba(245, 158, 11, 0.15)',
@@ -112,8 +112,8 @@ export const SheltersDropdown: React.FC<Props> = ({
     },
     {
       id: 'police',
-      label: 'Police Stations & Pink Chowkis',
-      subtitle: 'Active beat patrols, women helpdesk & 112 link',
+      label: 'Police Stations',
+      subtitle: 'Mapped police stations — emergency dial 112',
       icon: <Shield size={15} color="#3b82f6" />,
       accentColor: '#3b82f6',
       badgeBg: 'rgba(59, 130, 246, 0.15)',
@@ -122,7 +122,7 @@ export const SheltersDropdown: React.FC<Props> = ({
     {
       id: 'helpline',
       label: 'Helpline & Crisis Centres',
-      subtitle: 'Sakhi One-Stop & District 181/1091 refuges',
+      subtitle: 'National helplines: 112, 181, 1091',
       icon: <PhoneCall size={15} color="#ec4899" />,
       accentColor: '#ec4899',
       badgeBg: 'rgba(236, 72, 153, 0.15)',
@@ -130,8 +130,8 @@ export const SheltersDropdown: React.FC<Props> = ({
     },
     {
       id: 'supermart',
-      label: '24/7 Supermarts & Express Stores',
-      subtitle: 'Staffed, continuous neon lighting & CCTV',
+      label: 'Supermarts & Stores',
+      subtitle: 'Mapped retail points (hours often unknown)',
       icon: <ShoppingBag size={15} color="#a855f7" />,
       accentColor: '#a855f7',
       badgeBg: 'rgba(168, 85, 247, 0.15)',
@@ -139,8 +139,8 @@ export const SheltersDropdown: React.FC<Props> = ({
     },
     {
       id: 'pharmacy',
-      label: '24/7 Guarded Pharmacies',
-      subtitle: 'Apollo & Wellness Forever night outposts',
+      label: 'Pharmacies',
+      subtitle: 'Mapped pharmacies (confirm opening hours)',
       icon: <Pill size={15} color="#10b981" />,
       accentColor: '#10b981',
       badgeBg: 'rgba(168, 85, 247, 0.15)',
@@ -188,23 +188,10 @@ export const SheltersDropdown: React.FC<Props> = ({
         }}
         aria-expanded={isOpen}
         aria-haspopup="true"
-        title="24/7 Verified Safe Shelters (Hospitals, Temples, Police, Helplines, Supermarts)"
+        title="Nearby Mapped Shelters & Help Points (hours often unknown)"
       >
         <LifeBuoy size={14} className={isOpen ? 'animate-spin' : ''} />
         <span style={{ fontWeight: 800 }}>Safe Shelters</span>
-        <span
-          style={{
-            fontSize: '9px',
-            fontWeight: 800,
-            backgroundColor: 'rgba(16, 185, 129, 0.25)',
-            color: 'var(--safe-emerald, #34d399)',
-            border: '1px solid rgba(16, 185, 129, 0.4)',
-            padding: '1px 5px',
-            borderRadius: '9999px'
-          }}
-        >
-          24/7
-        </span>
         <ChevronDown
           size={13}
           style={{
@@ -250,7 +237,7 @@ export const SheltersDropdown: React.FC<Props> = ({
             <div>
               <div style={{ fontSize: '12px', fontWeight: 800, color: '#ffffff', display: 'flex', alignItems: 'center', gap: '6px' }}>
                 <LifeBuoy size={14} color="var(--haven-blue, #60a5fa)" />
-                <span>Verified 24/7 Nearby Havens</span>
+                <span>Nearby Mapped Help Points</span>
                 {isLiveOverpass && (
                   <span style={{ fontSize: '9px', fontWeight: 800, color: 'var(--safe-emerald, #34d399)', backgroundColor: 'rgba(16, 185, 129, 0.2)', padding: '1px 6px', borderRadius: '4px', textTransform: 'uppercase' }}>
                     LIVE OSM

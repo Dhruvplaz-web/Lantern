@@ -23,6 +23,7 @@ import { createDynamicEventFromReport } from './services/hazardService';
 import { getClosureDetourAction } from './utils/routeVisuals';
 import { isSameCorridor } from './engine/routing/routeHelpers';
 import { parseRouteUrlParams } from './utils/routeUrlParams';
+import { SachetAlertsBanner } from './components/Sidebar/SachetAlertsBanner';
 import { getOverpassStatus, subscribeOverpassStatus } from './services/overpassClient';
 import { submitCitizenReport, fetchNearbyReports, ReportSubmitOutcome } from './services/reportService';
 import { locationShareService } from './services/locationShareService';
@@ -119,8 +120,9 @@ export const App: React.FC = () => {
     const rawTheme = params.get('theme') || localStorage.getItem('surakshit_theme') || 'dark';
     const themeParam: 'dark' | 'light' = rawTheme === 'light' ? 'light' : 'dark';
 
-    const resolveLocation = (id: string | null, fallback: PuneLocation): PuneLocation => {
+    const resolveLocation = (id: string | null, fallback: PuneLocation, label?: string | null): PuneLocation => {
       if (!id) return fallback;
+      const safeLabel = label && label.trim() ? label.trim().slice(0, 80) : null;
       if (id === 'gps' || id.startsWith('gps')) {
         return {
           id: 'gps_my_location',
@@ -139,7 +141,7 @@ export const App: React.FC = () => {
           if (!isNaN(lat) && !isNaN(lng)) {
             return {
               id,
-              name: `📍 Location (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
+              name: safeLabel || `📍 Location (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
               subtitle: `Coordinates: ${lat.toFixed(5)}, ${lng.toFixed(5)}`,
               coordinates: [lat, lng],
               category: 'landmark'
@@ -194,10 +196,12 @@ export const App: React.FC = () => {
         category: 'landmark'
       };
 
+    const originNameParam = params.get('originName');
+    const destNameParam = params.get('destName');
     const originLoc = originParam && !isGpsDerivedOriginId(originParam)
-      ? resolveLocation(originParam, defaultOrigin)
+      ? resolveLocation(originParam, defaultOrigin, originNameParam)
       : defaultOrigin;
-    const destLoc = destParam ? resolveLocation(destParam, null as unknown as PuneLocation) : null;
+    const destLoc = destParam ? resolveLocation(destParam, null as unknown as PuneLocation, destNameParam) : null;
 
     const isTrackingParam = window.location.pathname.startsWith('/track') || params.get('mode') === 'track';
     const tripIdParam = params.get('trip') || (window.location.pathname.startsWith('/track/') ? window.location.pathname.replace('/track/', '') : '');
@@ -495,18 +499,33 @@ export const App: React.FC = () => {
     params.set('beta', beta.toFixed(2));
     params.set('route', activeRouteId);
     params.set('profile', travelProfile);
+    const serializeLocForUrl = (loc: PuneLocation): { id: string; name?: string } => {
+      if (loc.id.startsWith('mappls_') || loc.id.startsWith('photon_')) {
+        return {
+          id: `coord_${loc.coordinates[0].toFixed(5)}_${loc.coordinates[1].toFixed(5)}`,
+          name: loc.name.replace(/^📍\s*/, '').slice(0, 80)
+        };
+      }
+      return { id: loc.id };
+    };
     if (!isGpsDerivedOriginId(origin.id)) {
-      params.set('origin', origin.id);
+      const oSer = serializeLocForUrl(origin);
+      params.set('origin', oSer.id);
+      if (oSer.name) params.set('originName', oSer.name); else params.delete('originName');
       params.delete('from');
     } else {
       params.delete('origin');
+      params.delete('originName');
       params.delete('from');
     }
     if (destination) {
-      params.set('dest', destination.id);
+      const dSer = serializeLocForUrl(destination);
+      params.set('dest', dSer.id);
+      if (dSer.name) params.set('destName', dSer.name); else params.delete('destName');
       params.delete('to');
     } else {
       params.delete('dest');
+      params.delete('destName');
       params.delete('to');
     }
     params.delete('mode');
@@ -1278,6 +1297,13 @@ export const App: React.FC = () => {
                   </div>
                 )}
               </section>
+
+              {/* Live Official NDMA SACHET Disaster Alerts */}
+              <div style={{ padding: '10px 24px 0' }}>
+                <ErrorBoundary fallbackTitle="Alerts Banner Error">
+                  <SachetAlertsBanner originCoords={needsOriginInput ? null : origin.coordinates} />
+                </ErrorBoundary>
+              </div>
 
               {/* Live Road Closure / WIP Detour Alert Banner */}
               {activeRouteClosures.length > 0 && (
