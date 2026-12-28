@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
   useLiveShelters,
-  getNearestHavensByFilter
+  getNearestHavensByFilter,
+  isValidRealHospital
 } from '../../services/liveShelterService';
 import { SafeHaven, AppLanguage } from '../../types/routing';
 import { getTranslation } from '../../services/localizationService';
@@ -168,8 +169,9 @@ export const NearestPoliceCard: React.FC<Props> = ({
     const hospitalsTop5 = getNearestHavensByFilter(
       liveHavens,
       currentCoordinates,
-      (h) => h.type === 'hospital',
-      5
+      isValidRealHospital,
+      5,
+      true
     );
 
     return {
@@ -239,9 +241,16 @@ export const NearestPoliceCard: React.FC<Props> = ({
       >
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px' }}>
           <div style={{ minWidth: 0, flex: 1 }}>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: '#f8fafc', lineHeight: 1.3 }}>
-              <span style={{ color: accent, marginRight: '5px' }}>#{idx + 1}</span>
-              {item.name}
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#f8fafc', lineHeight: 1.3, display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+              <span>
+                <span style={{ color: accent, marginRight: '5px' }}>#{idx + 1}</span>
+                {item.name}
+              </span>
+              {kind === 'hospital' && item.isEmergency && (
+                <span style={{ fontSize: '8px', fontWeight: 800, backgroundColor: 'rgba(16, 185, 129, 0.18)', color: '#34d399', border: '1px solid rgba(16, 185, 129, 0.35)', padding: '0 4px', borderRadius: '3px' }}>
+                  EMERGENCY
+                </span>
+              )}
             </div>
             <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '1px' }}>
               {item.address} · ~{walkMin} min walk · {formatSourceText(item)}

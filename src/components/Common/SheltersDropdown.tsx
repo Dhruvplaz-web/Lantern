@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { useLiveShelters } from '../../services/liveShelterService';
+import { useLiveShelters, isEligibleSafetyShelter } from '../../services/liveShelterService';
 import { SafeHaven, SafeHavenType } from '../../types/routing';
 import {
   LifeBuoy,
@@ -71,16 +71,16 @@ export const SheltersDropdown: React.FC<Props> = ({
 
   const { havens: liveHavens, isLiveOverpass } = useLiveShelters(currentCoordinates);
 
-  // Compute live distance to every safe haven (uses reported distanceMeters when Mappls eLoc lacks lat/lng)
+  // Compute live distance to every eligible safety shelter (uses reported distanceMeters when Mappls eLoc lacks lat/lng)
   const havensWithDistance = useMemo(() => {
-    return liveHavens.map(haven => {
+    return liveHavens.filter(isEligibleSafetyShelter).map(haven => {
       let distanceMeters: number;
       if (haven.coordinates) {
         const dLat = (haven.coordinates[0] - currentCoordinates[0]) * 111000;
         const dLng = (haven.coordinates[1] - currentCoordinates[1]) * 105000;
         distanceMeters = Math.round(Math.sqrt(dLat * dLat + dLng * dLng));
       } else {
-        distanceMeters = typeof haven.distanceMeters === 'number' ? haven.distanceMeters : 99999;
+        distanceMeters = typeof haven.distanceMeters === 'number' ? haven.distanceMeters : Number.MAX_SAFE_INTEGER;
       }
       return {
         ...haven,
@@ -93,8 +93,8 @@ export const SheltersDropdown: React.FC<Props> = ({
   const categories: CategoryCardMeta[] = [
     {
       id: 'hospital',
-      label: 'Emergency Hospitals',
-      subtitle: '24/7 ER, trauma specialists & armed security',
+      label: 'Hospitals',
+      subtitle: 'Real hospitals (emergency-tagged ranked first)',
       icon: <HeartPulse size={15} color="#ef4444" />,
       accentColor: '#ef4444',
       badgeBg: 'rgba(239, 68, 68, 0.15)',
@@ -102,8 +102,8 @@ export const SheltersDropdown: React.FC<Props> = ({
     },
     {
       id: 'temple',
-      label: '24/7 Temples & Gurudwaras',
-      subtitle: 'Guarded temple perimeters & Gurudwara sanctuaries',
+      label: '24/7 Confirmed Sanctuaries',
+      subtitle: 'Confirmed 24/7 open community refuges',
       icon: <Sparkles size={15} color="#f59e0b" />,
       accentColor: '#f59e0b',
       badgeBg: 'rgba(245, 158, 11, 0.15)',
@@ -111,8 +111,8 @@ export const SheltersDropdown: React.FC<Props> = ({
     },
     {
       id: 'police',
-      label: 'Police Stations & Pink Chowkis',
-      subtitle: 'Active beat patrols, women helpdesk & 112 link',
+      label: 'Police Stations & Chowkis',
+      subtitle: 'Active police posts & 112 link',
       icon: <Shield size={15} color="#3b82f6" />,
       accentColor: '#3b82f6',
       badgeBg: 'rgba(59, 130, 246, 0.15)',

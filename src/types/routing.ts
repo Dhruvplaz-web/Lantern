@@ -158,6 +158,7 @@ export interface SafeHaven {
   verifiedBy?: string;
   facilities?: string[];
   is24x7?: boolean;
+  isEmergency?: boolean;
   askForAngelaTrained?: boolean;
   hasPhoneCharger?: boolean;
   safeWaitingArea?: boolean;

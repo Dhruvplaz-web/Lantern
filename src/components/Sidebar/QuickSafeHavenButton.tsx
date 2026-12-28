@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { useLiveShelters, computeHavenDistanceMeters } from '../../services/liveShelterService';
+import { useLiveShelters, computeHavenDistanceMeters, isEligibleSafetyShelter } from '../../services/liveShelterService';
 import { SafeHaven, SafeHavenType, AppLanguage, RouteOption } from '../../types/routing';
 import { analyzeRouteShelters } from '../../services/corridorShelterEngine';
 import { extractDirectPhoneNumber } from '../../services/directActionService';
@@ -25,8 +25,12 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
   const { havens: liveHavens, isLiveOverpass, overpassLimited } = useLiveShelters(currentCoordinates);
   const [divertSuccess, setDivertSuccess] = useState(false);
 
+  const eligibleHavens = useMemo(() => {
+    return (liveHavens || []).filter(isEligibleSafetyShelter);
+  }, [liveHavens]);
+
   const sortedHavens = useMemo(() => {
-    return (liveHavens || [])
+    return eligibleHavens
       .map((h) => {
         const d = computeHavenDistanceMeters(h, currentCoordinates);
         return {
@@ -35,9 +39,9 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
         };
       })
       .sort((a, b) => a.distanceMeters - b.distanceMeters);
-  }, [liveHavens, currentCoordinates[0], currentCoordinates[1]]);
+  }, [eligibleHavens, currentCoordinates[0], currentCoordinates[1]]);
 
-  // If activeRoute is available, find closest verified haven along active route corridor; else closest overall
+  // If activeRoute is available, find closest eligible shelter along active route corridor; else closest overall
   const getTargetHaven = (): { haven: SafeHaven | null; distanceMeters: number; isOnCorridor: boolean } => {
     if (!sortedHavens || sortedHavens.length === 0) {
       return {
@@ -48,7 +52,7 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
     }
 
     if (activeRoute && activeRoute.coordinates && activeRoute.coordinates.length > 1) {
-      const metrics = analyzeRouteShelters(activeRoute.coordinates, liveHavens);
+      const metrics = analyzeRouteShelters(activeRoute.coordinates, eligibleHavens);
       if (metrics.closestShelter) {
         return {
           haven: metrics.closestShelter.haven,

@@ -2,7 +2,13 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { extractDirectPhoneNumber } from '../src/services/directActionService';
-import { fetchLiveSafeHavens, getNearestHavensByFilter } from '../src/services/liveShelterService';
+import {
+  fetchLiveSafeHavens,
+  getNearestHavensByFilter,
+  isDoubtfulHospitalName,
+  isValidRealHospital,
+  isEligibleSafetyShelter
+} from '../src/services/liveShelterService';
 import { NearestPoliceCard } from '../src/components/Sidebar/NearestPoliceCard';
 import { QuickSafeHavenButton } from '../src/components/Sidebar/QuickSafeHavenButton';
 import { SafeSheltersModal } from '../src/components/Sidebar/SafeSheltersModal';
@@ -244,29 +250,6 @@ describe('Batch 3 — Shelters, 5 nearest police & hospitals, radius widening, h
     expect(html).not.toContain('Call 112');
   });
 
-  it('Overpass fallback sends User-Agent in script runtime (avoiding 406) and respects Retry-After on 429', async () => {
-    const seenHeaders: Array<Record<string, string>> = [];
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = String(input);
-        if (url.includes('/api/safe-havens') || url.includes('/api/mappls/')) {
-          return { ok: false, status: 404 } as any;
-        }
-        seenHeaders.push((init?.headers as Record<string, string>) || {});
-        return {
-          status: 429,
-          ok: false,
-          headers: new Headers({ 'Retry-After': '5' })
-        } as any;
-      })
-    );
-
-    await fetchLiveSafeHavens([12.9716, 77.5946], 6500);
-    expect(seenHeaders.length).toBe(1);
-    expect(seenHeaders[0]['User-Agent']).toContain('SurakshitPath');
-  });
-
   it('QuickSafeHavenButton shows multiple nearby shelters sorted by distance plus denied GPS notice without blank list', () => {
     const html = renderToStaticMarkup(
       React.createElement(QuickSafeHavenButton, {
@@ -315,5 +298,176 @@ describe('Batch 3 — Shelters, 5 nearest police & hospitals, radius widening, h
     expect(html).toContain('GPS permission denied');
     expect(html).toContain('Emergency Line (112)');
     expect(html).toContain('Shivajinagar');
+  });
+
+  it('Batch 3c: excludes clinics, dentists, skin/hair/specialist practices from hospitals using exact Batch 3b bad names and ranks emergency=yes first without dropping untagged hospitals', () => {
+    const badHospitalNames = [
+      'Someshwar Clinic',
+      'Dr. Ranjeet Clinic',
+      'Healing Touch Clinic',
+      'Dr. Sanjay Deo',
+      'Reborn Skin and Hair Clinic',
+      'Dr. Gadkari Cardiac clinic',
+      'Noble Polyclinic',
+      "Chorion Women's Clinic",
+      'Uprise Clinic',
+      'Priime Nephrocare, Nutrition and Wellness Clinic',
+      'Racemous Polyclinics',
+      'Dr. Hrushikesh Mehata',
+      'Dr. Dinesh Zirpe | Liver Transplant | Pancreatic & Gall bladder specialist Surgeon',
+      'Dr. Siddharth Bhandari',
+      'Sai Clinic',
+      'Suyash Clinic',
+      'Happy Dent',
+      'Dr. Khabia Clinic',
+      'White Shine Multispeciality Dental Clinic',
+      'Clove:) Dental'
+    ];
+    for (const bad of badHospitalNames) {
+      expect(isDoubtfulHospitalName(bad), `Should reject doubtful practice: ${bad}`).toBe(true);
+      expect(isValidRealHospital(makeHaven({ name: bad, type: 'hospital' }))).toBe(false);
+    }
+
+    const origin: [number, number] = [18.532, 73.852];
+    const untaggedHospital = makeHaven({
+      id: 'h-untagged',
+      name: 'Sancheti Hospital',
+      type: 'hospital',
+      coordinates: [18.5325, 73.8525],
+      isEmergency: false
+    });
+    const taggedEmergencyHospital = makeHaven({
+      id: 'h-emergency',
+      name: 'Jupiter Hospital',
+      type: 'hospital',
+      coordinates: [18.55, 73.85],
+      isEmergency: true
+    });
+    const clinicMisTagged = makeHaven({
+      id: 'h-bad',
+      name: 'Reborn Skin and Hair Clinic',
+      type: 'hospital',
+      coordinates: [18.5321, 73.8521],
+      isEmergency: true
+    });
+
+    const ranked = getNearestHavensByFilter(
+      [untaggedHospital, taggedEmergencyHospital, clinicMisTagged],
+      origin,
+      isValidRealHospital,
+      5,
+      true
+    );
+
+    expect(ranked.map((h) => h.name)).toEqual(['Jupiter Hospital', 'Sancheti Hospital']);
+  });
+
+  it('Batch 3c: safety shelters allow only walk-in help (police, real hospitals, women/crisis centres, confirmed 24h) and reject Batch 3b non-shelter entries', () => {
+    const rejectedShelters: SafeHaven[] = [
+      makeHaven({ name: 'Slum Area', type: 'crisis_shelter' }),
+      makeHaven({ name: 'SPPU Guest Houe', type: 'crisis_shelter' }),
+      makeHaven({ name: 'Ranwara Katta', type: 'crisis_shelter' }),
+      makeHaven({ name: 'आदिवासी मुलांचे शासकिय वसतिगृह', type: 'women_shelter' }),
+      makeHaven({ name: 'Nivara', type: 'women_shelter' }),
+      makeHaven({ name: 'Matoshri Vruddhashram', type: 'women_shelter' }),
+      makeHaven({ name: 'sancheti bhavan', type: 'women_shelter' }),
+      makeHaven({ name: 'Jivhala Balsangopan Sanstha', type: 'women_shelter' }),
+      makeHaven({ name: 'Crisis Shelter (OSM)', type: 'crisis_shelter', hoursConfidence: 'likely' }),
+      makeHaven({ name: 'Starbucks Baner High Street', type: 'commercial_refuge', hoursConfidence: 'unknown', is24x7: false }),
+      makeHaven({ name: 'Vanaz Metro Station', type: 'transit_hub', hoursConfidence: 'unknown', is24x7: false }),
+      makeHaven({ name: 'Daytime Chemist', type: 'pharmacy', hoursConfidence: 'unknown', is24x7: false })
+    ];
+
+    for (const s of rejectedShelters) {
+      expect(isEligibleSafetyShelter(s), `Should reject non-shelter: ${s.name}`).toBe(false);
+    }
+
+    expect(isEligibleSafetyShelter(makeHaven({ name: 'Sakhi One Stop Centre', type: 'women_shelter' }))).toBe(true);
+    expect(isEligibleSafetyShelter(makeHaven({ name: 'Unnamed police point', type: 'police' }))).toBe(true);
+    expect(isEligibleSafetyShelter(makeHaven({ name: 'Wellness Forever 24/7', type: 'pharmacy_247', hoursConfidence: 'verified_24_7', is24x7: true }))).toBe(true);
+  });
+
+  it('Batch 3c: labels unnamed Overpass police points and "Police (OSM)" backend rows as "Unnamed police point"', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/api/safe-havens')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              havens: [
+                {
+                  id: 'osm_999',
+                  name: 'Police (OSM)',
+                  type: 'police',
+                  coordinates: [19.076, 72.8777],
+                  address: 'Mumbai',
+                  timing: 'Hours unverified (likely open)',
+                  hoursConfidence: 'likely',
+                  source: 'OpenStreetMap'
+                }
+              ]
+            })
+          } as any;
+        }
+        return { ok: false, status: 404 } as any;
+      })
+    );
+
+    const fromBackend = await fetchLiveSafeHavens([19.076, 72.8777], 6500);
+    expect(fromBackend.some((h) => h.name === 'Unnamed police point')).toBe(true);
+    expect(fromBackend.some((h) => h.name === 'Police (OSM)')).toBe(false);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('overpass')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              elements: [
+                { type: 'node', id: 888, lat: 19.1, lon: 72.9, tags: { amenity: 'police' } },
+                { type: 'node', id: 889, lat: 19.101, lon: 72.901, tags: { amenity: 'hospital', name: 'Happy Dent' } },
+                { type: 'node', id: 890, lat: 19.102, lon: 72.902, tags: { amenity: 'hospital', name: 'Noble Hospital', emergency: 'yes' } }
+              ]
+            })
+          } as any;
+        }
+        return { ok: false, status: 404 } as any;
+      })
+    );
+
+    const fromOverpass = await fetchLiveSafeHavens([19.1, 72.9], 6500);
+    expect(fromOverpass.some((h) => h.name === 'Unnamed police point')).toBe(true);
+    expect(fromOverpass.some((h) => h.name === 'Happy Dent')).toBe(false);
+    const noble = fromOverpass.find((h) => h.name === 'Noble Hospital');
+    expect(noble?.isEmergency).toBe(true);
+  });
+
+  it('Overpass fallback sends User-Agent in script runtime (avoiding 406) and respects Retry-After on 429', async () => {
+    const seenHeaders: Array<Record<string, string>> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes('/api/safe-havens') || url.includes('/api/mappls/')) {
+          return { ok: false, status: 404 } as any;
+        }
+        seenHeaders.push((init?.headers as Record<string, string>) || {});
+        return {
+          status: 429,
+          ok: false,
+          headers: new Headers({ 'Retry-After': '5' })
+        } as any;
+      })
+    );
+
+    await fetchLiveSafeHavens([12.9716, 77.5946], 6500);
+    expect(seenHeaders.length).toBe(1);
+    expect(seenHeaders[0]['User-Agent']).toContain('SurakshitPath');
   });
 });

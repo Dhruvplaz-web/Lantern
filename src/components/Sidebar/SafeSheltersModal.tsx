@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useLiveShelters } from '../../services/liveShelterService';
+import { useLiveShelters, isEligibleSafetyShelter } from '../../services/liveShelterService';
 import { SafeHaven, SafeHavenType, RouteOption } from '../../types/routing';
 import { getMinDistanceToRoute } from '../../services/corridorShelterEngine';
 import { extractDirectPhoneNumber } from '../../services/directActionService';
@@ -77,16 +77,16 @@ export const SafeSheltersModal: React.FC<Props> = ({
 
   const { havens: liveHavens, isLoading, isLiveOverpass, overpassLimited } = useLiveShelters(currentCoordinates);
 
-  // Compute live distance for every safe haven from user position AND from route corridor
+  // Compute live distance for every eligible walk-in safety shelter from user position AND route corridor
   const havensWithDistance = useMemo(() => {
-    return liveHavens.map(haven => {
+    return liveHavens.filter(isEligibleSafetyShelter).map(haven => {
       let distanceMeters: number;
       if (haven.coordinates) {
         const dLat = (haven.coordinates[0] - currentCoordinates[0]) * 111000;
         const dLng = (haven.coordinates[1] - currentCoordinates[1]) * 105000;
         distanceMeters = Math.round(Math.sqrt(dLat * dLat + dLng * dLng));
       } else {
-        distanceMeters = typeof haven.distanceMeters === 'number' ? haven.distanceMeters : 99999;
+        distanceMeters = typeof haven.distanceMeters === 'number' ? haven.distanceMeters : Number.MAX_SAFE_INTEGER;
       }
 
       const routeDetourMeters = haven.coordinates && activeRoute && activeRoute.coordinates.length > 0
@@ -104,6 +104,10 @@ export const SafeSheltersModal: React.FC<Props> = ({
         isNearbyRoute
       };
     }).sort((a, b) => {
+      if (activeFilter === 'hospital') {
+        const emDiff = (b.isEmergency ? 1 : 0) - (a.isEmergency ? 1 : 0);
+        if (emDiff !== 0) return emDiff;
+      }
       if (activeFilter === 'on_route' && a.routeDetourMeters !== undefined && b.routeDetourMeters !== undefined) {
         return a.routeDetourMeters - b.routeDetourMeters;
       }

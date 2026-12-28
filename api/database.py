@@ -5,6 +5,7 @@ Supports PostgreSQL 16 + PostGIS with transparent fallback to resilient SQLite s
 
 import os
 import math
+import re
 import sqlite3
 import json
 from typing import List, Dict, Any, Optional
@@ -66,9 +67,13 @@ def init_database():
         contact TEXT,
         lat REAL NOT NULL,
         lon REAL NOT NULL,
-        source TEXT NOT NULL DEFAULT 'Geofabrik India OSM'
+        source TEXT NOT NULL DEFAULT 'OpenStreetMap',
+        is_emergency INTEGER NOT NULL DEFAULT 0
     );
     """)
+    cols = {r[1] for r in cursor.execute("PRAGMA table_info(spatial_pois)").fetchall()}
+    if "is_emergency" not in cols:
+        cursor.execute("ALTER TABLE spatial_pois ADD COLUMN is_emergency INTEGER NOT NULL DEFAULT 0;")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_spatial_pois_lat_lon ON spatial_pois (lat, lon);")
 
     cursor.execute("""
@@ -362,9 +367,9 @@ def query_spatial_havens(
     results: List[Dict[str, Any]] = []
     seen_ids = set()
 
-    # 1. Primary: Geofabrik India spatial_pois table
+    # 1. Primary: Geofabrik / OpenStreetMap spatial_pois table
     sql_pois = """
-        SELECT id, name, type, address, timing, hours_confidence, contact, lat, lon, source
+        SELECT id, name, type, address, timing, hours_confidence, contact, lat, lon, source, is_emergency
         FROM spatial_pois
         WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?
     """
@@ -385,6 +390,7 @@ def query_spatial_havens(
                 "timing": row["timing"],
                 "hoursConfidence": row["hours_confidence"],
                 "is24x7": row["hours_confidence"] == "verified_24_7",
+                "isEmergency": bool(row["is_emergency"]),
                 "contact": row["contact"],
                 "coordinates": [row["lat"], row["lon"]],
                 "source": row["source"] or "OpenStreetMap",
@@ -410,14 +416,17 @@ def query_spatial_havens(
         dist = haversine_distance_meters(lat, lon, row["lat"], row["lon"])
         if dist <= radius_meters:
             verifier = (row["accreditation_badge"] or "").strip() or None
+            timing_str = row["timing"] or ""
+            confirmed_24 = bool(re.match(r"^(?:24\s*/\s*7|24\s*hours|open\s+24\s*hours)", timing_str, re.I))
             results.append({
                 "id": row["id"],
                 "name": row["name"],
                 "type": row["type"],
                 "address": row["address"],
-                "timing": row["timing"],
-                "hoursConfidence": "verified_24_7" if "24" in (row["timing"] or "") else "unknown",
-                "is24x7": "24" in (row["timing"] or ""),
+                "timing": timing_str,
+                "hoursConfidence": "verified_24_7" if confirmed_24 else "unknown",
+                "is24x7": confirmed_24,
+                "isEmergency": row["type"] == "hospital" and bool(re.search(r"\b(er|trauma|emergency)\b", f"{row['name']} {timing_str}", re.I)),
                 "contact": row["contact"],
                 "coordinates": [row["lat"], row["lon"]],
                 "source": "spatial_store",
@@ -428,7 +437,10 @@ def query_spatial_havens(
             })
 
     conn.close()
-    results.sort(key=lambda h: h["distanceMeters"])
+    if haven_type == "hospital":
+        results.sort(key=lambda h: (0 if h.get("isEmergency") else 1, h["distanceMeters"]))
+    else:
+        results.sort(key=lambda h: h["distanceMeters"])
 
     count = len(results)
     if count >= 10:
