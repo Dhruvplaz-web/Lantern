@@ -32,7 +32,7 @@ import { InviteAcceptBanner } from './components/Org/InviteAcceptBanner';
 import { DepartureTimePicker } from './components/Sidebar/DepartureTimePicker';
 import { realtimeTelemetry, LiveTelemetryPacket } from './services/realtimeTelemetryBridge';
 import { INDIA_NEUTRAL_CENTER, PUNE_LANDMARKS, PAN_INDIA_LANDMARKS, PuneLocation, reverseGeocode, watchUserLiveLocation, startProgressiveUserLocation } from './services/geocodingService';
-import { readCachedGps, computeDwellSeconds } from './services/gpsCache';
+import { readCachedGps, computeDwellSeconds, formatCachedAge } from './services/gpsCache';
 import { applyWeatherAdjustment } from './engine/routing/applyWeatherAdjustment';
 import { installGlobalDialogA11y } from './utils/dialogA11y';
 
@@ -328,7 +328,7 @@ export const App: React.FC = () => {
   const [gpsUnavailableMessage, setGpsUnavailableMessage] = useState<string | null>(null);
   const [userAccuracyMeters, setUserAccuracyMeters] = useState<number | null>(null);
   const [ipCenterHint, setIpCenterHint] = useState<{ coords: [number, number]; label: string } | null>(null);
-  const [gpsBanner, setGpsBanner] = useState<{ message: string; isIpFallback?: boolean } | null>(null);
+  const [gpsBanner, setGpsBanner] = useState<{ title: string; message: string; isIpFallback?: boolean } | null>(null);
   const [gpsRetryTick, setGpsRetryTick] = useState(0);
   const stationarySinceRef = useRef<number | null>(null);
 
@@ -434,28 +434,74 @@ export const App: React.FC = () => {
       },
       onIpFallback: (coords, cityLabel) => {
         if (cancelled) return;
+        const cached = readCachedGps();
+        // If user already has a saved last location, keep it instead of jumping to an IP city center.
+        if (cached.entry) {
+          setGpsBanner({
+            title: 'Location Fetching Failed',
+            message: `Could not reach live GPS. Showing your last known location (saved ${formatCachedAge(cached.entry.ts)}).`,
+            isIpFallback: false
+          });
+          return;
+        }
         // Center map on approximate city ONLY — never set route origin from an IP guess.
         setIpCenterHint({ coords, label: cityLabel });
         setGpsBanner({
+          title: 'Location Fetching Failed',
           message: `GPS unavailable — map centered near ${cityLabel} (approx. IP location). Pick a start point or retry GPS.`,
           isIpFallback: true
         });
       },
-      onError: (code) => {
+      onError: async (code) => {
         if (cancelled) return;
-        if (code === 1) {
-          setGpsUnavailableMessage('Location access denied. Allow location permission or search for a starting point.');
-          setGpsBanner({
-            message: 'Location permission denied. Pick a starting point or retry after allowing location.'
-          });
-        } else {
-          setGpsUnavailableMessage('Location unavailable. Allow location permission or search for a starting point.');
-          setGpsBanner(prev =>
-            prev?.isIpFallback
-              ? prev
-              : { message: 'GPS timed out or unavailable. Still trying to lock a signal.' }
-          );
+        const cached = readCachedGps();
+        let permState: string | null = null;
+        try {
+          if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
+            const res = await navigator.permissions.query({ name: 'geolocation' as PermissionName });
+            permState = res.state;
+          }
+        } catch {
+          permState = null;
         }
+        if (cancelled) return;
+
+        let reason: string;
+        if (code === 1 || permState === 'denied') {
+          reason = 'Location permission is blocked in your browser settings.';
+        } else if (permState === 'granted') {
+          reason = 'Your browser allowed location, but your device Location Service did not respond.';
+        } else {
+          reason = 'Could not lock onto a live GPS signal.';
+        }
+
+        if (cached.entry) {
+          const age = formatCachedAge(cached.entry.ts);
+          const lastLoc: PuneLocation = {
+            id: 'last_known_gps',
+            name: 'Last known location',
+            subtitle: `${cached.entry.coords[0].toFixed(4)}°N, ${cached.entry.coords[1].toFixed(4)}°E · saved ${age} (not live)`,
+            coordinates: cached.entry.coords,
+            category: 'landmark'
+          };
+          setOrigin(prev => (isGpsDerivedOriginId(prev.id) ? lastLoc : prev));
+          setGpsUnavailableMessage(null);
+          setGpsBanner({
+            title: 'Location Fetching Failed',
+            message: `${reason} Showing your last known location (saved ${age}).`
+          });
+          return;
+        }
+
+        setGpsUnavailableMessage(`${reason} Search for a starting point or retry GPS.`);
+        setGpsBanner(prev =>
+          prev?.isIpFallback
+            ? prev
+            : {
+                title: 'Location Fetching Failed',
+                message: `${reason} Pick a start point or retry GPS.`
+              }
+        );
         setOrigin(prev =>
           isGpsDerivedOriginId(prev.id)
             ? {
@@ -1879,6 +1925,7 @@ export const App: React.FC = () => {
               ipCenterHint={ipCenterHint}
               gpsBanner={gpsBanner}
               onRetryGps={() => setGpsRetryTick(n => n + 1)}
+              onDismissGpsBanner={() => setGpsBanner(null)}
             />
           </ErrorBoundary>
         </section>

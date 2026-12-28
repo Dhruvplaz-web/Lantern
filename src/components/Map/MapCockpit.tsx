@@ -43,8 +43,9 @@ interface Props {
   currentLanguage?: AppLanguage;
   userAccuracyMeters?: number | null;
   ipCenterHint?: { coords: [number, number]; label: string } | null;
-  gpsBanner?: { message: string; isIpFallback?: boolean } | null;
+  gpsBanner?: { title: string; message: string; isIpFallback?: boolean } | null;
   onRetryGps?: () => void;
+  onDismissGpsBanner?: () => void;
 }
 
 export type MapTileStyle = 'osm' | 'osm_dark' | 'nasa_night';
@@ -76,7 +77,8 @@ export const MapCockpit: React.FC<Props> = ({
   userAccuracyMeters = null,
   ipCenterHint = null,
   gpsBanner = null,
-  onRetryGps
+  onRetryGps,
+  onDismissGpsBanner
 }) => {
   const t = getTranslation(currentLanguage);
   const [mapStyle, setMapStyle] = useState<MapTileStyle>('osm');
@@ -1033,7 +1035,7 @@ export const MapCockpit: React.FC<Props> = ({
     <div className="map-viewport" style={{ cursor: isPickingOnMap ? 'crosshair' : 'default' }}>
       {gpsBanner && !isPickingOnMap && (
         <div
-          role="status"
+          role="alert"
           data-testid="gps-fallback-banner"
           style={{
             position: 'absolute',
@@ -1041,41 +1043,64 @@ export const MapCockpit: React.FC<Props> = ({
             left: '50%',
             transform: 'translateX(-50%)',
             zIndex: 1400,
-            maxWidth: 'calc(100% - 24px)',
-            backgroundColor: 'rgba(15, 23, 42, 0.92)',
-            backdropFilter: 'blur(8px)',
-            border: '1px solid rgba(59, 130, 246, 0.45)',
+            width: 'min(440px, calc(100% - 24px))',
+            backgroundColor: 'rgba(15, 23, 42, 0.96)',
+            backdropFilter: 'blur(10px)',
+            border: '1px solid rgba(245, 158, 11, 0.45)',
             color: '#e2e8f0',
-            padding: '8px 12px',
+            padding: '10px 12px',
             borderRadius: '10px',
             fontSize: '11px',
             display: 'flex',
-            alignItems: 'center',
+            flexDirection: 'column',
             gap: '8px',
-            boxShadow: '0 4px 16px rgba(0, 0, 0, 0.35)'
+            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.4)'
           }}
         >
-          <span>{gpsBanner.message}</span>
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px' }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: '12px', fontWeight: 700, color: '#fde68a' }}>{gpsBanner.title}</div>
+              <div style={{ fontSize: '11px', color: '#cbd5e1', lineHeight: 1.4, marginTop: '2px' }}>{gpsBanner.message}</div>
+            </div>
+            {onDismissGpsBanner && (
+              <button
+                type="button"
+                aria-label="Dismiss location notice"
+                onClick={onDismissGpsBanner}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: '#94a3b8',
+                  cursor: 'pointer',
+                  padding: '2px',
+                  flexShrink: 0
+                }}
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            )}
+          </div>
           {onRetryGps && (
-            <button
-              type="button"
-              data-testid="gps-retry-btn"
-              onClick={onRetryGps}
-              style={{
-                background: 'rgba(59, 130, 246, 0.2)',
-                border: '1px solid rgba(96, 165, 250, 0.5)',
-                color: '#93c5fd',
-                borderRadius: '6px',
-                padding: '4px 8px',
-                fontSize: '11px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-                flexShrink: 0
-              }}
-            >
-              Recenter / Retry GPS
-            </button>
+            <div style={{ display: 'flex', gap: '6px' }}>
+              <button
+                type="button"
+                data-testid="gps-retry-btn"
+                onClick={onRetryGps}
+                style={{
+                  background: 'rgba(245, 158, 11, 0.2)',
+                  border: '1px solid rgba(245, 158, 11, 0.5)',
+                  color: '#fde68a',
+                  borderRadius: '6px',
+                  padding: '5px 10px',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                Recenter / Retry GPS
+              </button>
+            </div>
           )}
         </div>
       )}

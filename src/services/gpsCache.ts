@@ -98,6 +98,18 @@ export function writeCachedGps(
 }
 
 /**
+ * Formats how old a cached GPS timestamp is in plain English.
+ */
+export function formatCachedAge(ts: number, now: number = Date.now()): string {
+  if (!ts || !Number.isFinite(ts) || ts <= 0) return 'earlier';
+  const secs = Math.max(0, Math.round((now - ts) / 1000));
+  if (secs < 60) return 'just now';
+  if (secs < 3600) return `${Math.floor(secs / 60)} min ago`;
+  if (secs < 86400) return `${Math.floor(secs / 3600)} h ago`;
+  return `${Math.floor(secs / 86400)} d ago`;
+}
+
+/**
  * Computes stationary dwell duration in seconds from wall-clock time.
  */
 export function computeDwellSeconds(

@@ -1,10 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { keyActivate } from '../../utils/a11y';
 import { PuneLocation, searchPuneLocations, getUserCurrentLocation, parseCoordinates, reverseGeocode } from '../../services/geocodingService';
+import { readCachedGps, formatCachedAge } from '../../services/gpsCache';
 import { TravelProfile, AppLanguage } from '../../types/routing';
 import { getTranslation } from '../../services/localizationService';
-import { LocationFallbackModal } from '../Common/LocationFallbackModal';
-import { MapPin, ArrowUpDown, Crosshair, Search, Building2, GraduationCap, Bus, Car, Bike, Footprints, X, Navigation, Loader2, Clock, Home, Briefcase, ShieldCheck } from 'lucide-react';
+import { MapPin, ArrowUpDown, Crosshair, Search, Building2, GraduationCap, Bus, Car, Bike, Footprints, X, Navigation, Loader2, Clock, Home, Briefcase, ShieldCheck, AlertTriangle } from 'lucide-react';
 import { getKnownSafeHavensSync } from '../../services/liveShelterService';
 
 interface Props {
@@ -40,9 +40,8 @@ export const LocationSearchBox: React.FC<Props> = ({
   const [lastSearchedQuery, setLastSearchedQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState<number>(-1);
   const [isLocatingGps, setIsLocatingGps] = useState(false);
-  const [gpsError, setGpsError] = useState<string | null>(null);
+  const [gpsError, setGpsError] = useState<{ title: string; detail: string; target: 'origin' | 'destination' } | null>(null);
   const [havenNotice, setHavenNotice] = useState<{ type: 'police' | 'hospital'; message: string } | null>(null);
-  const [isFallbackModalOpen, setIsFallbackModalOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   // Recent Searches stored in localStorage
   const [recentSearches, setRecentSearches] = useState<Array<{ id: string; name: string; subtitle: string; coordinates: [number, number]; category?: PuneLocation['category']; timestamp: number }>>(() => {
@@ -151,20 +150,68 @@ export const LocationSearchBox: React.FC<Props> = ({
   };
 
 
-  const handleUseCurrentLocation = async () => {
+  const handleGpsFailure = async (target: 'origin' | 'destination', err: any) => {
+    const cached = readCachedGps();
+    let usedLastKnown = false;
+    if (cached.entry) {
+      usedLastKnown = true;
+      const age = formatCachedAge(cached.entry.ts);
+      const lastLoc: PuneLocation = {
+        id: 'last_known_gps',
+        name: 'Last known location',
+        subtitle: `${cached.entry.coords[0].toFixed(4)}°N, ${cached.entry.coords[1].toFixed(4)}°E · saved ${age} (not live)`,
+        coordinates: cached.entry.coords,
+        category: 'landmark',
+      };
+      if (target === 'destination') {
+        onSelectDestination(lastLoc);
+      } else {
+        onSelectOrigin(lastLoc);
+      }
+    }
+
+    let permState: string | null = null;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
+        const res = await navigator.permissions.query({ name: 'geolocation' as PermissionName });
+        permState = res.state;
+      }
+    } catch {
+      permState = null;
+    }
+
+    let reason = err?.message || 'Could not acquire live GPS signal.';
+    if (permState === 'denied' || err?.code === 1) {
+      reason = 'Location permission is blocked in your browser settings.';
+    } else if (permState === 'granted' && (err?.code === 2 || err?.code === 3)) {
+      reason = 'Your browser allowed location, but your device Location Service did not respond.';
+    } else if (err?.code === 3) {
+      reason = 'GPS request timed out before getting a signal.';
+    }
+
+    setGpsError({
+      title: 'Location Fetching Failed',
+      detail: usedLastKnown
+        ? `${reason} Showing your last known location instead.`
+        : `${reason} No saved location found — pick a point on the map or search below.`,
+      target,
+    });
+  };
+
+  const handleUseCurrentLocation = async (targetOverride?: 'origin' | 'destination') => {
+    const target = targetOverride ?? (activeField === 'destination' ? 'destination' : 'origin');
     setIsLocatingGps(true);
     setGpsError(null);
     try {
       const loc = await getUserCurrentLocation(true);
-      if (activeField === 'origin') {
-        onSelectOrigin(loc);
-      } else {
+      if (target === 'destination') {
         onSelectDestination(loc);
+      } else {
+        onSelectOrigin(loc);
       }
       setActiveField(null);
     } catch (err: any) {
-      setGpsError(err?.message || 'Device location permission denied or GPS signal unavailable');
-      setIsFallbackModalOpen(true);
+      await handleGpsFailure(target, err);
     } finally {
       setIsLocatingGps(false);
     }
@@ -380,19 +427,9 @@ export const LocationSearchBox: React.FC<Props> = ({
             <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
               <button
                 type="button"
-                onClick={async (e) => {
+                onClick={(e) => {
                   e.stopPropagation();
-                  setIsLocatingGps(true);
-                  setGpsError(null);
-                  try {
-                    const loc = await getUserCurrentLocation(true);
-                    onSelectOrigin(loc);
-                  } catch (err: any) {
-                    setGpsError(err.message || 'Could not acquire GPS position');
-                    setIsFallbackModalOpen(true);
-                  } finally {
-                    setIsLocatingGps(false);
-                  }
+                  handleUseCurrentLocation('origin');
                 }}
                 disabled={isLocatingGps}
                 className="btn-civic"
@@ -551,7 +588,7 @@ export const LocationSearchBox: React.FC<Props> = ({
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', marginBottom: '8px' }}>
             <button
               type="button"
-              onClick={handleUseCurrentLocation}
+              onClick={() => handleUseCurrentLocation()}
               disabled={isLocatingGps}
               className="btn-civic"
               style={{
@@ -603,7 +640,7 @@ export const LocationSearchBox: React.FC<Props> = ({
 
           {gpsError && (
             <div style={{ fontSize: '10px', color: 'var(--danger-crimson)', marginBottom: '8px', padding: '4px 8px', backgroundColor: 'rgba(239, 68, 68, 0.1)', borderRadius: '4px' }}>
-              {gpsError}
+              {gpsError.title}: {gpsError.detail}
             </div>
           )}
 
@@ -1011,26 +1048,72 @@ export const LocationSearchBox: React.FC<Props> = ({
           )}
         </div>
       )}
-      {/* Option B: Resilient Fallback Location Modal when GPS is unavailable */}
-      <LocationFallbackModal
-        isOpen={isFallbackModalOpen}
-        onClose={() => setIsFallbackModalOpen(false)}
-        targetField={activeField || 'origin'}
-        errorMessage={gpsError}
-        onSelectLocation={(loc) => {
-          if (activeField === 'destination') {
-            onSelectDestination(loc);
-          } else {
-            onSelectOrigin(loc);
-          }
-          setActiveField(null);
-        }}
-        onPickOnMap={() => {
-          onPickOnMap(activeField || 'origin');
-          setActiveField(null);
-        }}
-        onRetryGps={handleUseCurrentLocation}
-      />
+      {/* Clean non-blocking popup on GPS fetch failure (never dumps random city hubs) */}
+      {gpsError && (
+        <div
+          role="alert"
+          data-testid="gps-failed-popup"
+          style={{
+            marginTop: '10px',
+            padding: '10px 12px',
+            borderRadius: '10px',
+            backgroundColor: 'rgba(15, 23, 42, 0.96)',
+            border: '1px solid rgba(245, 158, 11, 0.45)',
+            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.35)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', minWidth: 0 }}>
+              <AlertTriangle size={15} color="#f59e0b" style={{ flexShrink: 0, marginTop: '1px' }} aria-hidden="true" />
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: '12px', fontWeight: 700, color: '#fde68a' }}>{gpsError.title}</div>
+                <div style={{ fontSize: '11px', color: '#cbd5e1', lineHeight: 1.4, marginTop: '2px' }}>{gpsError.detail}</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              aria-label="Dismiss location error"
+              onClick={() => setGpsError(null)}
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: '#94a3b8',
+                cursor: 'pointer',
+                padding: '2px',
+                flexShrink: 0,
+              }}
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
+          </div>
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={() => handleUseCurrentLocation(gpsError.target)}
+              className="btn-civic btn-primary-amber"
+              style={{ padding: '5px 10px', fontSize: '11px', fontWeight: 700 }}
+            >
+              Retry GPS
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const target = gpsError.target;
+                setGpsError(null);
+                onPickOnMap(target);
+                setActiveField(null);
+              }}
+              className="btn-civic"
+              style={{ padding: '5px 10px', fontSize: '11px' }}
+            >
+              Pick on Map
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
