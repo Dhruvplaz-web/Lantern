@@ -149,11 +149,18 @@ describe('New Item 1: Pedestrian Flyover & OSM Access Audit', () => {
   it('rejects all candidates and throws an honest error when every candidate crosses a prohibited walking segment', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.includes('/api/mappls/route')) {
+      if (url.includes('routing.openstreetmap.de/routed-foot')) {
         return new Response(
           JSON.stringify({
-            source: 'mappls',
-            routes: [{ coordinates: FLYOVER_ROUTE, distanceMeters: 17600, durationMinutes: 261, maneuvers: [], source: 'mappls' }],
+            code: 'Ok',
+            routes: [
+              {
+                distance: 17600,
+                duration: 15660,
+                geometry: { coordinates: FLYOVER_ROUTE.map(([lat, lon]) => [lon, lat]) },
+                legs: [{ steps: [] }],
+              },
+            ],
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         );

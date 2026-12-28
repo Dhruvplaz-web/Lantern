@@ -88,22 +88,17 @@ describe('New Item 2: Show Distinct Alternative Routes & Candidate Rejections Wh
   it('shows exact candidate counts and why candidates were rejected when only 1 permitted road remains', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const u = String(input);
-      if (u.includes('/api/mappls/route')) {
-        return new Response(
-          JSON.stringify({
-            source: 'mappls',
-            routes: [
-              { coordinates: CORRIDOR_A, distanceMeters: 17600, durationMinutes: 261, maneuvers: [], source: 'mappls' },
-            ],
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
-        );
-      }
       if (u.includes('routing.openstreetmap.de/routed-foot')) {
         return new Response(
           JSON.stringify({
             code: 'Ok',
             routes: [
+              {
+                distance: 17600,
+                duration: 15660,
+                geometry: { coordinates: CORRIDOR_A.map(([lat, lon]) => [lon, lat]) },
+                legs: [{ steps: [] }],
+              },
               {
                 distance: 21000,
                 duration: 16800,

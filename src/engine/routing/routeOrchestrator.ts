@@ -210,10 +210,11 @@ export async function getOrchestratedRoutes(
     } else {
       if (cachedRaw) RAW_POOL_CACHE.delete(rawPoolKey);
 
-      // Phase 1: Fetch direct alternatives first. For pedestrian trips, always query OSRM routed-foot
-      // alongside Mappls (which mirrors driving flyovers) and Valhalla so true footways participate.
+      // Phase 1: Fetch direct alternatives first.
+      // Never use Mappls for pedestrian trips: live probe proved Mappls walking mirrors driving
+      // (e.g. Hinjawadi -> Pune Station: 17,603 m walking vs 17,600 m driving, crossing busways/foot=no).
       const [mapplsDirectRaw, osrmFootDirectRaw, valhallaDirect] = await Promise.all([
-        fetchMapplsRoutes([origin, dest], mapplsProfile, true, signal),
+        profile === 'pedestrian' ? Promise.resolve([] as OsrmRouteResult[]) : fetchMapplsRoutes([origin, dest], mapplsProfile, true, signal),
         profile === 'pedestrian' ? fetchOsrmRoutes([origin, dest], 'foot', true, signal) : Promise.resolve([] as OsrmRouteResult[]),
         profile === 'pedestrian' ? fetchValhallaRoutes(origin, dest, profile) : Promise.resolve([] as OsrmRouteResult[]),
       ]);
@@ -228,7 +229,7 @@ export async function getOrchestratedRoutes(
       let directCandidates: OsrmRouteResult[] = [...mapplsDirect, ...osrmFootDirect, ...valhallaDirect];
 
       const fetchViaProvider = async (wp: [number, number]) =>
-        mapplsDirect.length > 0
+        profile !== 'pedestrian' && mapplsDirect.length > 0
           ? fetchMapplsRoutes([origin, wp, dest], mapplsProfile, false, signal)
           : fetchOsrmRoutes([origin, wp, dest], preferredMode, false, signal);
 
