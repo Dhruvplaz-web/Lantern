@@ -1155,7 +1155,10 @@ export async function reverseGeocode(coords: [number, number]): Promise<PuneLoca
   return fallbackLoc;
 }
 
-export function getUserCurrentLocation(forceFresh: boolean = false): Promise<PuneLocation> {
+export function getUserCurrentLocation(
+  forceFresh: boolean = false,
+  onRefresh?: (coords: [number, number], accuracy: number) => void
+): Promise<PuneLocation> {
   return new Promise((resolve, reject) => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       reject(new Error('Geolocation is not supported by your browser'));
@@ -1163,6 +1166,12 @@ export function getUserCurrentLocation(forceFresh: boolean = false): Promise<Pun
     }
 
     let hasResolved = false;
+
+    const formatAccuracySuffix = (accuracy?: number) => {
+      if (typeof accuracy !== 'number' || !Number.isFinite(accuracy)) return '';
+      const rounded = Math.round(accuracy);
+      return rounded > 150 ? ` · ±${rounded} m (low accuracy)` : ` · ±${rounded} m`;
+    };
 
     const commitAndResolve = async (lat: number, lng: number, isRealGps: boolean = true, accuracy?: number) => {
       if (hasResolved) return;
@@ -1174,17 +1183,18 @@ export function getUserCurrentLocation(forceFresh: boolean = false): Promise<Pun
         writeCachedGps(coords, accuracy);
       }
 
+      const accText = formatAccuracySuffix(accuracy);
       try {
         const enriched = await reverseGeocode(coords);
         enriched.id = `gps_${Date.now()}`;
         enriched.name = enriched.name || '📍 Your Live Location';
-        enriched.subtitle = `${enriched.subtitle} (Live GPS)`;
+        enriched.subtitle = `${enriched.subtitle} (${isRealGps ? 'Live GPS' : 'Recent GPS'}${accText})`;
         resolve(enriched);
       } catch {
         resolve({
           id: `gps_${Date.now()}`,
           name: '📍 Your Live Location',
-          subtitle: `GPS: ${coords[0].toFixed(4)}°N, ${coords[1].toFixed(4)}°E`,
+          subtitle: `GPS: ${coords[0].toFixed(4)}°N, ${coords[1].toFixed(4)}°E${accText}`,
           coordinates: coords,
           category: 'landmark'
         });
@@ -1197,12 +1207,15 @@ export function getUserCurrentLocation(forceFresh: boolean = false): Promise<Pun
       commitAndResolve(cached.entry.coords[0], cached.entry.coords[1], false, cached.entry.accuracy);
       navigator.geolocation.getCurrentPosition(
         (pos) => {
-          writeCachedGps([pos.coords.latitude, pos.coords.longitude], pos.coords.accuracy);
+          const freshCoords: [number, number] = [Number(pos.coords.latitude.toFixed(5)), Number(pos.coords.longitude.toFixed(5))];
+          const freshAcc = pos.coords.accuracy;
+          writeCachedGps(freshCoords, freshAcc);
+          if (onRefresh) onRefresh(freshCoords, freshAcc);
         },
         () => {
           // ignore background refresh error
         },
-        { enableHighAccuracy: true, maximumAge: 0, timeout: 4500 }
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 }
       );
       return;
     }
@@ -1234,14 +1247,14 @@ export function getUserCurrentLocation(forceFresh: boolean = false): Promise<Pun
           {
             enableHighAccuracy: false,
             maximumAge: forceFresh ? 0 : 60000,
-            timeout: 3500
+            timeout: 8000
           }
         );
       },
       {
         enableHighAccuracy: true,
         maximumAge: forceFresh ? 0 : 15000,
-        timeout: 4500
+        timeout: 12000
       }
     );
   });
@@ -1254,6 +1267,8 @@ export function watchUserLiveLocation(
   if (!navigator.geolocation) return () => {};
 
   let activeWatchId: number | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let stopped = false;
   let useHighAccuracy = true;
 
   // Immediately emit cached GPS coordinates ONLY if fresh (<= 2 min)
@@ -1262,7 +1277,15 @@ export function watchUserLiveLocation(
     onUpdate(cached.entry.coords, cached.entry.accuracy ?? 45);
   }
 
+  const clearRetryTimer = () => {
+    if (retryTimer !== null) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+  };
+
   const startWatcher = (highAccuracy: boolean) => {
+    if (stopped) return;
     if (activeWatchId !== null) {
       navigator.geolocation.clearWatch(activeWatchId);
       activeWatchId = null;
@@ -1283,10 +1306,17 @@ export function watchUserLiveLocation(
       },
       (err) => {
         // Code 3 = TIMEOUT, Code 2 = POSITION_UNAVAILABLE
+        // Temporarily fall back to coarse network location, then retry high-accuracy GPS after 45 s
         if ((err.code === 3 || err.code === 2) && useHighAccuracy) {
-          console.warn('[LiveGPS] High-accuracy satellite timeout, switching to fused network provider.');
+          console.warn('[LiveGPS] High-accuracy timeout; using fused network location and retrying GPS in 45s.');
           useHighAccuracy = false;
           startWatcher(false);
+          clearRetryTimer();
+          retryTimer = setTimeout(() => {
+            if (stopped) return;
+            useHighAccuracy = true;
+            startWatcher(true);
+          }, 45_000);
           return;
         }
         if (onError) onError(err);
@@ -1294,7 +1324,7 @@ export function watchUserLiveLocation(
       {
         enableHighAccuracy: highAccuracy,
         maximumAge: highAccuracy ? 2000 : 8000,
-        timeout: highAccuracy ? 5000 : 8000
+        timeout: highAccuracy ? 12000 : 10000
       }
     );
   };
@@ -1303,6 +1333,8 @@ export function watchUserLiveLocation(
   startWatcher(true);
 
   return () => {
+    stopped = true;
+    clearRetryTimer();
     if (activeWatchId !== null) {
       navigator.geolocation.clearWatch(activeWatchId);
       activeWatchId = null;
