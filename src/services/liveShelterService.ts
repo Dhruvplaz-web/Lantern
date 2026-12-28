@@ -6,6 +6,7 @@ import { fetchMapplsNearbySafeHavens } from './mapplsRoutingService';
 import { apiUrl } from '../config/apiBase';
 import { overpassQuery } from './overpassClient';
 import { BoundedTtlCache } from '../utils/boundedCache';
+import { isOsmOpeningHoursOpenAt } from '../engine/routing/safetyScoring';
 
 interface OsmElement {
   id: number;
@@ -40,10 +41,12 @@ interface OsmElement {
 const MAX_SHELTER_CACHE_ENTRIES = 40;
 const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
 const shelterMemoryCache = new BoundedTtlCache<string, SafeHaven[]>(MAX_SHELTER_CACHE_ENTRIES, CACHE_TTL_MS);
+const latestKeyByCell = new BoundedTtlCache<string, string>(MAX_SHELTER_CACHE_ENTRIES, CACHE_TTL_MS);
 const inFlightShelterRequests = new Map<string, Promise<SafeHaven[]>>();
 
 export function clearLiveShelterCacheForTests(): void {
   shelterMemoryCache.clear();
+  latestKeyByCell.clear();
   inFlightShelterRequests.clear();
 }
 
@@ -99,7 +102,7 @@ function mapOsmAmenityToSafeHavenType(tags?: OsmElement['tags']): SafeHavenType 
  * Normalizes an OSM node or way into a verified SafeHaven record with honest hours confidence.
  * Never fabricates "24/7" timing when OpenStreetMap lacks an opening_hours tag.
  */
-function normalizeOsmNodeToSafeHaven(node: OsmElement): SafeHaven | null {
+export function normalizeOsmNodeToSafeHaven(node: OsmElement, atTime: Date = new Date()): SafeHaven | null {
   const type = mapOsmAmenityToSafeHavenType(node.tags);
   if (!type) return null;
 
@@ -141,7 +144,16 @@ function normalizeOsmNodeToSafeHaven(node: OsmElement): SafeHaven | null {
       hoursConfidence = 'verified_24_7';
       is24x7 = true;
     } else {
-      hoursConfidence = 'unknown';
+      const openNow = isOsmOpeningHoursOpenAt(rawHours, atTime);
+      if (openNow === true) {
+        timing = `${rawHours} (Open now)`;
+        hoursConfidence = 'likely';
+      } else if (openNow === false) {
+        timing = `${rawHours} (Closed now)`;
+        hoursConfidence = 'unknown';
+      } else {
+        hoursConfidence = 'unknown';
+      }
     }
   } else if (type === 'police' || type === 'hospital' || type === 'women_shelter') {
     hoursConfidence = 'likely';
@@ -314,12 +326,17 @@ function mergeWithCuratedHavens(liveHavens: SafeHaven[], center?: [number, numbe
  * Queries Overpass API with multi-mirror failover and local caching.
  */
 export async function fetchLiveSafeHavens(
-  center: [number, number] = [18.5204, 73.8567],
+  center?: [number, number],
   radiusMeters: number = 6500
 ): Promise<SafeHaven[]> {
-  const cacheKey = `${center[0].toFixed(2)}_${center[1].toFixed(2)}_${radiusMeters}`;
+  if (!center || !Number.isFinite(center[0]) || !Number.isFinite(center[1])) {
+    return [];
+  }
+  const cellKey = `${center[0].toFixed(2)}_${center[1].toFixed(2)}`;
+  const cacheKey = `${cellKey}_${radiusMeters}`;
   const cached = shelterMemoryCache.get(cacheKey);
   if (cached) {
+    latestKeyByCell.set(cellKey, cacheKey);
     return cached;
   }
 
@@ -384,6 +401,7 @@ export async function fetchLiveSafeHavens(
       // Spatial store first (exact OSM coords + verified opening_hours), then deduplicated Mappls POIs
       const mergedBackend = dedupeHavens(spatialHavens, mapplsHavens);
       shelterMemoryCache.set(cacheKey, mergedBackend);
+      latestKeyByCell.set(cellKey, cacheKey);
       notifySubscribers(mergedBackend);
       return mergedBackend;
     }
@@ -416,6 +434,7 @@ export async function fetchLiveSafeHavens(
 
       const consolidated = mergeWithCuratedHavens(normalizedLive, center);
       shelterMemoryCache.set(cacheKey, consolidated);
+      latestKeyByCell.set(cellKey, cacheKey);
 
       try {
         localStorage.setItem(`surakshit_shelters_${cacheKey}`, JSON.stringify({ timestamp: Date.now(), havens: consolidated }));
@@ -455,12 +474,13 @@ export async function fetchLiveSafeHavens(
  */
 export function getKnownSafeHavensSync(center?: [number, number]): SafeHaven[] {
   if (center) {
-    const key = `${center[0].toFixed(2)}_${center[1].toFixed(2)}_6500`;
-    const cached = shelterMemoryCache.get(key);
+    const cellKey = `${center[0].toFixed(2)}_${center[1].toFixed(2)}`;
+    const resolvedKey = latestKeyByCell.get(cellKey) || `${cellKey}_6500`;
+    const cached = shelterMemoryCache.get(resolvedKey);
     if (cached) return cached;
 
     try {
-      const rawLocal = localStorage.getItem(`surakshit_shelters_${key}`);
+      const rawLocal = localStorage.getItem(`surakshit_shelters_${resolvedKey}`);
       if (rawLocal) {
         const parsed = JSON.parse(rawLocal);
         if (parsed?.havens) return parsed.havens;
