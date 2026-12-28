@@ -228,6 +228,7 @@ def connect(db_path: str = DB) -> sqlite3.Connection:
       tags TEXT,
       source_date TEXT,
       in_production INTEGER NOT NULL DEFAULT 0,
+      coord_shared INTEGER NOT NULL DEFAULT 0,
       dedup_group_id TEXT,
       UNIQUE(source, source_id, category)
     );
@@ -317,6 +318,10 @@ def connect(db_path: str = DB) -> sqlite3.Connection:
     CREATE VIEW IF NOT EXISTS production_places AS
       SELECT * FROM places WHERE in_production = 1;
     """)
+    # Safe migration for existing SQLite databases created before coord_shared existed
+    cols = {r[1] for r in db.execute("PRAGMA table_info(places)").fetchall()}
+    if "coord_shared" not in cols:
+        db.execute("ALTER TABLE places ADD COLUMN coord_shared INTEGER NOT NULL DEFAULT 0")
     return db
 
 
@@ -371,22 +376,49 @@ def _cat_group(cat: str) -> str:
     return cat
 
 
-def deduplicate_places(db: sqlite3.Connection) -> Dict[str, int]:
-    """Cross-source deduplication keeping ALL source IDs in place_sources and flagging conflicts."""
+def _names_match_strongly(norm_a: str, norm_b: str) -> bool:
+    if not norm_a or not norm_b:
+        return False
+    if norm_a == norm_b:
+        return True
+    ta, tb = set(norm_a.split()), set(norm_b.split())
+    if not ta or not tb:
+        return False
+    inter = len(ta & tb)
+    return inter == min(len(ta), len(tb)) and inter / max(len(ta), len(tb)) >= 0.5
+
+
+def deduplicate_places(db: sqlite3.Connection) -> Dict[str, Any]:
+    """Safe dedup:
+    - Marks coord_shared=1 whenever 2+ rows in the SAME source share ROUND(lat,5), ROUND(lon,5).
+    - Same source: NEVER merges distinct names; only merges when source_id matches OR
+      (strong name match AND distance <= 100 m).
+    - Cross source: merges when (strong name match AND d <= 100 m) OR (d <= 25 m AND no name conflict).
+    - Reports merge counts by canonical source pair ('a+b').
+    """
     db.execute("DELETE FROM place_sources")
     rows = db.execute(
         "SELECT id, source, source_id, category, name, state, district, lat, lon, phone, opening_hours FROM places ORDER BY id"
     ).fetchall()
 
-    # Spatial bucket ~110 m (0.001 deg) for fast lookup
+    # Pass 1: detect shared coordinates within the same source (5 decimal places ~1.1 m)
+    src_coord_counts: Dict[Tuple[str, float, float], int] = collections.Counter()
+    for _, source, _, _, _, _, _, lat, lon, _, _ in rows:
+        src_coord_counts[(source, round(lat, 5), round(lon, 5))] += 1
+
+    coord_updates: List[Tuple[int, int]] = []
     buckets: Dict[Tuple[str, int, int], List[Dict[str, Any]]] = collections.defaultdict(list)
     groups_created = 0
     merged = 0
     conflicts = 0
+    by_pair: Dict[str, int] = collections.Counter()
     updates: List[Tuple[str, int]] = []
     ps_rows: List[Tuple[Any, ...]] = []
 
     for pid, source, sid, cat, name, state, dist, lat, lon, phone, hours in rows:
+        is_shared = 1 if src_coord_counts[(source, round(lat, 5), round(lon, 5))] > 1 else 0
+        coord_updates.append((is_shared, pid))
+
         grp = _cat_group(cat)
         bi, bj = int(round(lat * 1000)), int(round(lon * 1000))
         norm = normalize_name(name)
@@ -400,10 +432,18 @@ def deduplicate_places(db: sqlite3.Connection) -> Dict[str, int]:
                     d = metres((lat, lon), (existing["lat"], existing["lon"]))
                     if d > 100.0:
                         continue
-                    enorm = existing["norm"]
-                    same_name = bool(norm and enorm and (norm == enorm or len(set(norm.split()) & set(enorm.split())) >= max(1, min(len(norm.split()), len(enorm.split())))))
-                    if same_name or d <= 25.0:
+                    same_src = source == existing["source"]
+                    strong_name = _names_match_strongly(norm, existing["norm"])
+                    if same_src:
+                        can_merge = (sid == existing["source_id"]) or strong_name
+                    else:
+                        no_name_conflict = (not norm or not existing["norm"]) or strong_name
+                        can_merge = strong_name or (d <= 25.0 and no_name_conflict)
+
+                    if can_merge:
                         matched = existing
+                        pair_key = "+".join(sorted([source, existing["source"]]))
+                        by_pair[pair_key] += 1
                         notes = []
                         if d > 20.0:
                             notes.append(f"coord_diff_{round(d)}m")
@@ -424,7 +464,10 @@ def deduplicate_places(db: sqlite3.Connection) -> Dict[str, int]:
         if matched is None:
             gid = f"{grp}:{source}:{sid}"
             groups_created += 1
-            buckets[(grp, bi, bj)].append({"gid": gid, "lat": lat, "lon": lon, "norm": norm, "name": name, "category": cat})
+            buckets[(grp, bi, bj)].append({
+                "gid": gid, "source": source, "source_id": sid,
+                "lat": lat, "lon": lon, "norm": norm, "name": name, "category": cat,
+            })
         else:
             gid = matched["gid"]
             merged += 1
@@ -432,13 +475,72 @@ def deduplicate_places(db: sqlite3.Connection) -> Dict[str, int]:
         updates.append((gid, pid))
         ps_rows.append((gid, source, sid, cat, name, state, dist, lat, lon, conflict_flag, conflict_note))
 
+    db.executemany("UPDATE places SET coord_shared = ? WHERE id = ?", coord_updates)
     db.executemany("UPDATE places SET dedup_group_id = ? WHERE id = ?", updates)
     db.executemany(
         "INSERT OR REPLACE INTO place_sources(dedup_group_id,source,source_id,category,raw_name,raw_state,raw_district,lat,lon,conflict_flag,conflict_note) "
         "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
         ps_rows,
     )
-    return {"total": len(rows), "groups": groups_created, "merged": merged, "conflicts": conflicts}
+    return {
+        "total": len(rows),
+        "groups": groups_created,
+        "merged": merged,
+        "conflicts": conflicts,
+        "coord_shared_rows": sum(c for c, _ in coord_updates),
+        "by_source_pair": dict(by_pair),
+    }
+
+
+def _point_in_ring(lat: float, lon: float, ring: List[List[float]]) -> bool:
+    inside = False
+    n = len(ring)
+    j = n - 1
+    for i in range(n):
+        xi, yi = ring[i][0], ring[i][1]
+        xj, yj = ring[j][0], ring[j][1]
+        intersects = ((yi > lat) != (yj > lat)) and (lon < (xj - xi) * (lat - yi) / ((yj - yi) or 1e-12) + xi)
+        if intersects:
+            inside = not inside
+        j = i
+    return inside
+
+
+def _feature_contains(lat: float, lon: float, geom: Dict[str, Any]) -> bool:
+    gtype = geom.get("type")
+    coords = geom.get("coordinates") or []
+    if gtype == "Polygon":
+        if not coords or not _point_in_ring(lat, lon, coords[0]):
+            return False
+        return not any(_point_in_ring(lat, lon, hole) for hole in coords[1:])
+    if gtype == "MultiPolygon":
+        for poly in coords:
+            if poly and _point_in_ring(lat, lon, poly[0]) and not any(_point_in_ring(lat, lon, hole) for hole in poly[1:]):
+                return True
+    return False
+
+
+def load_boundaries(path: str) -> List[Dict[str, Any]]:
+    data = json.load(open(path, encoding="utf-8"))
+    feats = data.get("features") or []
+    prepared: List[Dict[str, Any]] = []
+    for f in feats:
+        geom = f.get("geometry") or {}
+        if geom.get("type") not in ("Polygon", "MultiPolygon"):
+            continue
+        prepared.append({"properties": f.get("properties") or {}, "geometry": geom})
+    return prepared
+
+
+def lookup_boundary(lat: float, lon: float, features: List[Dict[str, Any]]) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+    for f in features:
+        if _feature_contains(lat, lon, f["geometry"]):
+            p = f["properties"]
+            raw_state = p.get("state") or p.get("ST_NM") or p.get("state_name") or p.get("NAME_1")
+            raw_dist = p.get("district") or p.get("DISTRICT") or p.get("dtname") or p.get("NAME_2")
+            scode, sname = normalize_state(raw_state)
+            return scode, sname, normalize_district(raw_dist)
+    return None, None, None
 
 
 def gov(db: sqlite3.Connection) -> None:
@@ -496,8 +598,10 @@ def gov(db: sqlite3.Connection) -> None:
         print(f"{source}: rows={len(rows)} rejected={len(rejects)} in_production={cleared}")
 
     stats = deduplicate_places(db)
+    quarantined = enforce_quality_gates(db)
     db.commit()
     print(f"dedup: {stats}")
+    print(f"quality_quarantined: {quarantined}")
 
 
 def category(t: Dict[str, str]) -> Optional[str]:
@@ -517,7 +621,7 @@ def category(t: Dict[str, str]) -> Optional[str]:
     return None
 
 
-def osm(db: sqlite3.Connection, path: Optional[str]) -> None:
+def osm(db: sqlite3.Connection, path: Optional[str], boundaries_path: Optional[str] = None) -> None:
     import osmium
     if not path:
         path = download(PBF, f"{RAW}/india-latest.osm.pbf")
@@ -528,7 +632,8 @@ def osm(db: sqlite3.Connection, path: Optional[str]) -> None:
                 h.update(c)
         if h.hexdigest() != want:
             raise SystemExit("MD5 mismatch: delete data/raw/india-latest.osm.pbf and rerun")
-    run_id = log_run(db, "osm", "running", 0, 0, 0, path)
+    boundaries = load_boundaries(boundaries_path) if boundaries_path else []
+    run_id = log_run(db, "osm", "running", 0, 0, 0, f"{path} boundaries={boundaries_path or 'none'}")
     db.executescript("DELETE FROM places WHERE source='osm'; DELETE FROM rejects WHERE source='osm'; DELETE FROM no_walk_ways; DELETE FROM road_cells;")
     cells: Dict[str, List[float]] = collections.defaultdict(lambda: [0.0, 0.0, 0.0, 0.0])
     counts = {"rows": 0, "rej": 0}
@@ -541,10 +646,11 @@ def osm(db: sqlite3.Connection, path: Optional[str]) -> None:
             counts["rej"] += 1
             db.execute("INSERT INTO rejects(run_id,source,source_id,reason,raw_snippet) VALUES(?,?,?,?,?)", (run_id, "osm", f"{kind}/{oid}", "outside_india", f"{lat},{lon}"))
             return
+        scode, sname, dname = lookup_boundary(lat, lon, boundaries) if boundaries else (None, None, None)
         db.execute(
             "INSERT OR IGNORE INTO places(source,source_id,category,name,lat,lon,state,state_code,district,opening_hours,phone,tags,source_date,in_production) "
             "VALUES('osm',?,?,?,?,?,?,?,?,?,?,?,?,1)",
-            (f"{kind}/{oid}", c, t.get("name"), lat, lon, None, None, None, t.get("opening_hours"), t.get("phone") or t.get("contact:phone"), json.dumps(t, ensure_ascii=False), time.strftime("%Y-%m-%d", time.gmtime(os.path.getmtime(path)))),
+            (f"{kind}/{oid}", c, t.get("name"), lat, lon, sname, scode, dname, t.get("opening_hours"), t.get("phone") or t.get("contact:phone"), json.dumps(t, ensure_ascii=False), time.strftime("%Y-%m-%d", time.gmtime(os.path.getmtime(path)))),
         )
         counts["rows"] += 1
 
@@ -587,10 +693,12 @@ def osm(db: sqlite3.Connection, path: Optional[str]) -> None:
     db.executemany("INSERT INTO road_cells VALUES(?,?,?,?,?)", [(k, *v) for k, v in cells.items()])
     record(db, "osm", PBF, path, "ODbL-1.0: credit OpenStreetMap contributors", counts["rows"], counts["rej"], "Geofabrik India extract")
     db.execute("UPDATE import_runs SET status='ok', rows_in=?, rows_out=?, rejected=?, message='osm_done' WHERE id=?", (counts["rows"] + counts["rej"], counts["rows"], counts["rej"], run_id))
+    stats = deduplicate_places(db)
+    quarantined = enforce_quality_gates(db)
     db.commit()
     if os.path.exists(RAW + "/nodes.idx"):
         os.remove(RAW + "/nodes.idx")
-    print("osm:", counts)
+    print("osm:", counts, "dedup:", stats, "quarantined:", quarantined)
 
 
 def _safe_parse_xml(xml_bytes: bytes) -> ET.Element:
@@ -599,6 +707,54 @@ def _safe_parse_xml(xml_bytes: bytes) -> ET.Element:
     if _FORBIDDEN_XML_RE.search(xml_bytes):
         raise ValueError("Rejected unsafe XML (DOCTYPE/ENTITY)")
     return ET.fromstring(xml_bytes)
+
+
+def normalize_alert_id(raw: Any) -> str:
+    """Unify JSON (1798442822354036) and CAP XML (IN-1798442822354036_36) into one canonical ID."""
+    s = str(raw or "").strip()
+    if s.startswith("sachet:"):
+        s = s[len("sachet:"):]
+    if s.startswith("IN-"):
+        s = s[3:]
+    if "_" in s:
+        s = s.split("_", 1)[0]
+    return f"sachet:{s}" if s else "sachet:unknown"
+
+
+def is_alert_expired(raw: Optional[str]) -> bool:
+    """Parse ISO-8601 and SACHET IST strings ('Mon Dec 28 21:05:00 IST 2026')."""
+    if not raw or not str(raw).strip():
+        return False
+    text = str(raw).strip()
+    exp_dt: Optional[dt.datetime] = None
+    try:
+        exp_dt = dt.datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except Exception:
+        m = re.match(r"^[A-Za-z]{3}\s+([A-Za-z]{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2})\s+IST\s+(\d{4})$", text)
+        if m:
+            try:
+                naive = dt.datetime.strptime(f"{m.group(1)} {m.group(2)}", "%b %d %H:%M:%S %Y")
+                exp_dt = naive.replace(tzinfo=dt.timezone(dt.timedelta(hours=5, minutes=30)))
+            except Exception:
+                return False
+    if exp_dt is None:
+        return False
+    if exp_dt.tzinfo is None:
+        exp_dt = exp_dt.replace(tzinfo=dt.timezone.utc)
+    return exp_dt < dt.datetime.now(dt.timezone.utc)
+
+
+def deactivate_unseen_alerts(db: sqlite3.Connection, feed: str, seen_ids: set[str]) -> int:
+    """Deactivate alerts from `feed` that disappeared from the latest successful live fetch."""
+    if not seen_ids:
+        cur = db.execute("UPDATE alerts SET active=0 WHERE feed=? AND active=1", (feed,))
+        return cur.rowcount
+    placeholders = ",".join("?" for _ in seen_ids)
+    cur = db.execute(
+        f"UPDATE alerts SET active=0 WHERE feed=? AND active=1 AND identifier NOT IN ({placeholders})",
+        [feed, *seen_ids],
+    )
+    return cur.rowcount
 
 
 def parse_cap_xml(xml_bytes: bytes, raw_path: Optional[str] = None) -> Dict[str, Any]:
@@ -627,18 +783,10 @@ def parse_cap_xml(xml_bytes: bytes, raw_path: Optional[str] = None) -> Dict[str,
     if area_el is None:
         area_el = info.find("area")
     expires = find_text(info, "expires")
-    is_expired = False
-    if expires:
-        try:
-            exp_dt = dt.datetime.fromisoformat(expires.replace("Z", "+00:00"))
-            if exp_dt.tzinfo is None:
-                exp_dt = exp_dt.replace(tzinfo=dt.timezone.utc)
-            is_expired = exp_dt < dt.datetime.now(dt.timezone.utc)
-        except Exception:
-            pass
+    is_expired = is_alert_expired(expires)
     active = 0 if (msg_type.lower() == "cancel" or is_expired) else 1
     return {
-        "identifier": ident,
+        "identifier": normalize_alert_id(ident),
         "feed": "sachet_cap_xml",
         "sender": find_text(root, "sender"),
         "disaster_type": find_text(info, "event") or find_text(info, "headline"),
@@ -663,12 +811,15 @@ def _upsert_alert(db: sqlite3.Connection, row: Dict[str, Any]) -> None:
     )
 
 
-def alerts(db: sqlite3.Connection) -> None:
+def alerts(db: sqlite3.Connection, rate_limit_sec: float = 0.12) -> None:
     os.makedirs(f"{RAW}/alerts", exist_ok=True)
+    # Remove any legacy un-normalized IDs so unified IDs stay clean
+    db.execute("DELETE FROM alerts WHERE identifier LIKE 'IN-%'")
     total_saved = 0
     failures = 0
 
-    # 1. NDMA SACHET FetchAllAlertDetails JSON (machine-readable bulk list!)
+    # 1. NDMA SACHET FetchAllAlertDetails JSON (machine-readable bulk list)
+    seen_sachet: set[str] = set()
     try:
         jpath = f"{RAW}/alerts/sachet_all_alerts.json"
         with urllib.request.urlopen(urllib.request.Request(SACHET_JSON, headers=dict(UA, Accept="application/json")), timeout=30) as r:
@@ -679,23 +830,28 @@ def alerts(db: sqlite3.Connection) -> None:
             raise ValueError("FetchAllAlertDetails did not return JSON array")
         parsed = 0
         for it in items:
-            ident = str(it.get("identifier") or "").strip()
-            if not ident:
+            raw_id = str(it.get("identifier") or "").strip()
+            if not raw_id:
                 continue
+            uid = normalize_alert_id(raw_id)
+            seen_sachet.add(uid)
+            msg_type = str(it.get("msg_type") or "Alert")
+            exp_raw = it.get("effective_end_time") or it.get("expires")
+            active = 0 if (msg_type.lower() == "cancel" or is_alert_expired(exp_raw)) else 1
             _upsert_alert(db, {
-                "identifier": f"sachet:{ident}",
-                "feed": "sachet_json",
+                "identifier": uid,
+                "feed": "sachet",
                 "sender": it.get("alert_source") or "NDMA SACHET",
                 "disaster_type": it.get("disaster_type") or it.get("warning_message"),
                 "severity": it.get("severity"),
-                "msg_type": it.get("msg_type") or "Alert",
+                "msg_type": msg_type,
                 "status": it.get("status") or "Actual",
                 "area_desc": it.get("area_description"),
                 "effective_start": it.get("effective_start_time"),
-                "effective_end": it.get("effective_end_time"),
-                "expires": it.get("effective_end_time"),
+                "effective_end": exp_raw,
+                "expires": exp_raw,
                 "fetched_at": now_iso(),
-                "active": 0 if str(it.get("msg_type", "")).lower() == "cancel" else 1,
+                "active": active,
                 "raw_path": jpath,
             })
             parsed += 1
@@ -708,27 +864,42 @@ def alerts(db: sqlite3.Connection) -> None:
         log_run(db, "alerts:sachet_json", "unavailable", 0, 0, 0, f"{type(e).__name__}: {e}")
         print(f"ALERT sachet_json: UNAVAILABLE ({e})")
 
-    # 2. NDMA SACHET HTML index -> fetch up to 5 real CAP 1.2 XML samples
+    # 2. NDMA SACHET HTML index -> fetch EVERY indexed CAP 1.2 XML with polite rate limiting
+    cap_ok = 0
+    cap_fail = 0
     try:
         ipath = f"{RAW}/alerts/sachet_index.html"
         with urllib.request.urlopen(urllib.request.Request(SACHET_INDEX, headers=UA), timeout=30) as r:
             idx_body = r.read()
         open(ipath, "wb").write(idx_body)
         ids = list(dict.fromkeys(re.findall(r"FetchXMLFile\?identifier=([A-Za-z0-9._-]+)", idx_body.decode("utf-8", errors="ignore"))))
-        cap_ok = 0
-        for ident in ids[:5]:
+        for idx, ident in enumerate(ids):
             xurl = SACHET_CAP_URL.format(ident=ident)
             xpath = f"{RAW}/alerts/cap_{ident}.xml"
-            with urllib.request.urlopen(urllib.request.Request(xurl, headers=dict(UA, Accept="text/xml,application/xml")), timeout=20) as xr:
-                xbody = xr.read()
-            open(xpath, "wb").write(xbody)
-            rec = parse_cap_xml(xbody, raw_path=xpath)
-            _upsert_alert(db, rec)
-            cap_ok += 1
-        record(db, "sachet_cap_xml", SACHET_INDEX, ipath, "GoI public alert feed (NDMA SACHET)", cap_ok, 0, f"Index IDs={len(ids)}; CAP XML samples parsed={cap_ok}")
-        log_run(db, "alerts:sachet_cap_xml", "ok", len(ids), cap_ok, 0, f"fetched {cap_ok}/{len(ids)} CAP XMLs")
+            try:
+                if os.path.exists(xpath) and os.path.getsize(xpath) > 0:
+                    xbody = open(xpath, "rb").read()
+                else:
+                    if idx > 0 and rate_limit_sec > 0:
+                        time.sleep(rate_limit_sec)
+                    with urllib.request.urlopen(urllib.request.Request(xurl, headers=dict(UA, Accept="text/xml,application/xml")), timeout=15) as xr:
+                        xbody = xr.read()
+                    open(xpath, "wb").write(xbody)
+                rec = parse_cap_xml(xbody, raw_path=xpath)
+                rec["feed"] = "sachet"
+                seen_sachet.add(rec["identifier"])
+                _upsert_alert(db, rec)
+                cap_ok += 1
+            except Exception:
+                cap_fail += 1
+        if seen_sachet:
+            deact = deactivate_unseen_alerts(db, "sachet", seen_sachet)
+        else:
+            deact = 0
+        record(db, "sachet_cap_xml", SACHET_INDEX, ipath, "GoI public alert feed (NDMA SACHET)", cap_ok, cap_fail, f"Index IDs={len(ids)}; CAP XML parsed={cap_ok}; failed={cap_fail}; deactivated={deact}")
+        log_run(db, "alerts:sachet_cap_xml", "ok", len(ids), cap_ok, cap_fail, f"fetched {cap_ok}/{len(ids)} CAP XMLs; deactivated={deact}")
         total_saved += cap_ok
-        print(f"ALERT sachet_cap_xml: ok index_ids={len(ids)} fetched_xml={cap_ok}")
+        print(f"ALERT sachet_cap_xml: ok index_ids={len(ids)} parsed={cap_ok} failed={cap_fail} deactivated={deact}")
     except Exception as e:
         failures += 1
         log_run(db, "alerts:sachet_cap_xml", "unavailable", 0, 0, 0, f"{type(e).__name__}: {e}")
@@ -742,14 +913,17 @@ def alerts(db: sqlite3.Connection) -> None:
         open(rpath, "wb").write(rbody)
         root = _safe_parse_xml(rbody)
         items = root.findall(".//item")
+        seen_imd: set[str] = set()
         parsed = 0
         for it in items:
             guid = (it.findtext("guid") or it.findtext("link") or "").strip()
             title = (it.findtext("title") or "").strip()
             if not guid and not title:
                 continue
+            uid = f"imd:{guid or title[:60]}"
+            seen_imd.add(uid)
             _upsert_alert(db, {
-                "identifier": f"imd:{guid or title[:60]}",
+                "identifier": uid,
                 "feed": "imd_rss",
                 "sender": "IMD",
                 "disaster_type": title,
@@ -765,6 +939,7 @@ def alerts(db: sqlite3.Connection) -> None:
                 "raw_path": rpath,
             })
             parsed += 1
+        deactivate_unseen_alerts(db, "imd_rss", seen_imd)
         record(db, "imd_rss", IMD_RSS, rpath, "GoI public alert feed (IMD)", parsed, 0, f"RSS items parsed: {parsed}")
         log_run(db, "alerts:imd_rss", "ok", len(items), parsed, 0, "live IMD RSS 2.0")
         total_saved += parsed
@@ -779,6 +954,27 @@ def alerts(db: sqlite3.Connection) -> None:
     else:
         print(f"ALERT SUMMARY: saved={total_saved} failed_feeds={failures}")
     db.commit()
+
+
+def enforce_quality_gates(db: sqlite3.Connection, max_dup_ratio: float = 0.05) -> int:
+    """Quarantine failing rows out of production_places (in_production = 0) instead of keeping them silently."""
+    quarantined = 0
+    # 1. Rows outside India bounds
+    cur = db.execute("UPDATE places SET in_production=0 WHERE in_production=1 AND (lat < 6.0 OR lat > 37.6 OR lon < 68.0 OR lon > 97.5)")
+    quarantined += cur.rowcount
+    # 2. Rows whose source lacks cleared licence
+    cur = db.execute(
+        "UPDATE places SET in_production=0 WHERE in_production=1 AND source IN "
+        "(SELECT source FROM sources WHERE licence_cleared=0)"
+    )
+    quarantined += cur.rowcount
+    # 3. Rows with shared coordinates inside any source exceeding the duplicate-spike threshold
+    for (src, total) in db.execute("SELECT source, COUNT(*) FROM places GROUP BY source").fetchall():
+        shared_cnt = db.execute("SELECT COUNT(*) FROM places WHERE source=? AND coord_shared=1", (src,)).fetchone()[0]
+        if total > 0 and (shared_cnt / total) > max_dup_ratio:
+            cur = db.execute("UPDATE places SET in_production=0 WHERE source=? AND coord_shared=1 AND in_production=1", (src,))
+            quarantined += cur.rowcount
+    return quarantined
 
 
 def run_quality_checks(db: sqlite3.Connection, max_dup_ratio: float = 0.05, max_drop_ratio: float = 0.20) -> List[str]:
@@ -890,6 +1086,9 @@ def report(db: sqlite3.Connection) -> None:
         "SELECT step, status, rows_out, message, run_at FROM import_runs WHERE step LIKE 'alerts:%' ORDER BY id DESC LIMIT 6"
     ):
         out.append(f"- `{step}` ({run_at}): **{status}** (rows={rout}) — {msg}")
+    a_tot = db.execute("SELECT COUNT(*) FROM alerts").fetchone()[0]
+    a_act = db.execute("SELECT COUNT(*) FROM alerts WHERE active=1").fetchone()[0]
+    out.append(f"- Unified `alerts` table: total `{a_tot}`, active `{a_act}`, inactive/expired/cancelled `{a_tot - a_act}`")
 
     # State counts (top + bottom)
     out += ["", "## Police & Health Counts by State Code", "| State Code | State | Police (staging) | Dist Hosp | Taluk Hosp | CHC | PHC | Sub-centre |", "|---|---|---:|---:|---:|---:|---:|---:|"]
@@ -911,7 +1110,21 @@ def report(db: sqlite3.Connection) -> None:
     tot_grp = db.execute("SELECT COUNT(DISTINCT dedup_group_id) FROM place_sources").fetchone()[0]
     tot_conf = db.execute("SELECT COUNT(*) FROM place_sources WHERE conflict_flag=1").fetchone()[0]
     tot_rej = db.execute("SELECT COUNT(*) FROM rejects").fetchone()[0]
-    out += ["", "## Deduplication & Rejects", f"- Total `place_sources` rows: `{tot_ps}` | Unique dedup groups: `{tot_grp}` | Flagged conflicts: `{tot_conf}` | Total rejected rows: `{tot_rej}`"]
+    tot_shared = db.execute("SELECT COUNT(*) FROM places WHERE coord_shared=1").fetchone()[0]
+    tot_prod = db.execute("SELECT COUNT(*) FROM production_places").fetchone()[0]
+    out += [
+        "", "## Deduplication, Shared Coordinates & Rejects",
+        f"- Total `place_sources`: `{tot_ps}` | Unique dedup groups: `{tot_grp}` | Flagged conflicts: `{tot_conf}`",
+        f"- Rows with `coord_shared=1`: `{tot_shared}` | `production_places` rows: `{tot_prod}` | Total rejected rows: `{tot_rej}`",
+    ]
+    # Merges by source pair
+    pair_counts: Dict[str, int] = collections.Counter()
+    for (gid,) in db.execute("SELECT dedup_group_id FROM place_sources GROUP BY dedup_group_id HAVING COUNT(*)>1").fetchall():
+        srcs = [r[0] for r in db.execute("SELECT source FROM place_sources WHERE dedup_group_id=? ORDER BY source", (gid,)).fetchall()]
+        for i in range(1, len(srcs)):
+            pair_counts["+".join(sorted([srcs[0], srcs[i]]))] += 1
+    if pair_counts:
+        out.append("- Merges by source pair: " + ", ".join(f"`{k}`={v}" for k, v in sorted(pair_counts.items())))
 
     # Within 3 km of test points
     cats = ["police", "hospital", "pharmacy", "health_district_hospital", "street_lamp"]
@@ -947,13 +1160,14 @@ if __name__ == "__main__":
     for x in ("all", "gov", "osm", "alerts", "report", "spot-check", "verify"):
         p.add_argument("--" + x, action="store_true")
     p.add_argument("--pbf", help="use a local OSM file")
+    p.add_argument("--boundaries", help="licensed GeoJSON state/district boundaries for OSM assignment")
     a = p.parse_args()
     os.makedirs(RAW, exist_ok=True)
     db = connect()
     if a.all or a.gov:
         gov(db)
     if a.all or a.osm:
-        osm(db, a.pbf)
+        osm(db, a.pbf, a.boundaries)
     if a.all or a.alerts:
         alerts(db)
     if a.all or a.report or a.gov or a.osm or a.alerts:

@@ -127,6 +127,78 @@ class TestFetchIndiaQuality(unittest.TestCase):
         with self.assertRaises(ValueError):
             fetch_india.parse_cap_xml(b'<!DOCTYPE x [<!ENTITY a "b">]><cap:alert/>')
 
+    # --- Track 1 TDD failing tests ---
+
+    def test_dedup_never_merges_distinct_names_same_source_and_flags_coord_shared(self):
+        self.db.executemany(
+            "INSERT INTO places(source,source_id,category,name,lat,lon,state_code,in_production) VALUES(?,?,?,?,?,?,?,?)",
+            [
+                ("nic_health", "1", "health_sub_center", "Alpha SC", 23.51876, 74.62248, "IN-RJ", 1),
+                ("nic_health", "2", "health_sub_center", "Beta SC", 23.51876, 74.62248, "IN-RJ", 1),
+                ("nic_health", "3", "health_sub_center", "Gamma SC", 23.51876, 74.62248, "IN-RJ", 1),
+                # Same source, same normalized name & same coords -> SHOULD merge
+                ("nic_health", "4", "health_sub_center", "Alpha SC", 23.51876, 74.62248, "IN-RJ", 1),
+                # Cross-source, same name within 50m -> SHOULD merge across sources
+                ("osm", "way/9", "hospital", "Alpha", 23.51890, 74.62250, "IN-RJ", 1),
+            ],
+        )
+        stats = fetch_india.deduplicate_places(self.db)
+        gids = dict(self.db.execute("SELECT source||':'||source_id, dedup_group_id FROM places").fetchall())
+        self.assertNotEqual(gids["nic_health:1"], gids["nic_health:2"])
+        self.assertNotEqual(gids["nic_health:1"], gids["nic_health:3"])
+        self.assertEqual(gids["nic_health:1"], gids["nic_health:4"])
+        self.assertEqual(gids["nic_health:1"], gids["osm:way/9"])
+        self.assertIn("by_source_pair", stats)
+        self.assertEqual(stats["by_source_pair"].get("nic_health+nic_health"), 1)
+        shared_flags = dict(self.db.execute("SELECT source||':'||source_id, coord_shared FROM places").fetchall())
+        self.assertEqual(shared_flags["nic_health:1"], 1)
+        self.assertEqual(shared_flags["nic_health:2"], 1)
+        self.assertEqual(shared_flags["osm:way/9"], 0)
+
+    def test_alert_id_unification_and_deactivate_missing_or_expired(self):
+        self.assertEqual(fetch_india.normalize_alert_id("IN-1798442822354036_36"), "sachet:1798442822354036")
+        self.assertEqual(fetch_india.normalize_alert_id(1798442822354036), "sachet:1798442822354036")
+        self.assertEqual(fetch_india.normalize_alert_id("sachet:1798442822354036"), "sachet:1798442822354036")
+
+        self.assertTrue(fetch_india.is_alert_expired("Mon Dec 28 00:00:00 IST 2020"))
+        self.assertFalse(fetch_india.is_alert_expired("2099-01-01T00:00:00+05:30"))
+
+        fetch_india._upsert_alert(self.db, {
+            "identifier": "sachet:111", "feed": "sachet_json", "sender": "NDMA",
+            "disaster_type": "Fog", "severity": "WARNING", "msg_type": "Alert",
+            "status": "Actual", "area_desc": "A", "effective_start": None,
+            "effective_end": None, "expires": None, "fetched_at": "2026-12-28T00:00:00+00:00",
+            "active": 1, "raw_path": None,
+        })
+        fetch_india.deactivate_unseen_alerts(self.db, "sachet_json", {"sachet:222"})
+        active = self.db.execute("SELECT active FROM alerts WHERE identifier='sachet:111'").fetchone()[0]
+        self.assertEqual(active, 0)
+
+    def test_point_in_polygon_assigns_state_and_district(self):
+        square_boundary = [{
+            "properties": {"state": "Maharashtra", "district": "Pune"},
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [[[73.7, 18.4], [74.0, 18.4], [74.0, 18.7], [73.7, 18.7], [73.7, 18.4]]],
+            },
+        }]
+        st_code, st_name, dist = fetch_india.lookup_boundary(18.52, 73.85, square_boundary)
+        self.assertEqual((st_code, st_name, dist), ("IN-MH", "Maharashtra", "Pune"))
+        self.assertEqual(fetch_india.lookup_boundary(28.61, 77.20, square_boundary), (None, None, None))
+
+    def test_quality_gate_quarantines_failing_rows_out_of_production(self):
+        self._seed_good_source(source="noisy_src", licence="GODL-India", cleared=1)
+        for i in range(5):
+            self.db.execute(
+                "INSERT INTO places(source,source_id,category,name,lat,lon,state_code,in_production) VALUES('noisy_src',?,?,?,23.51876,74.62248,'IN-RJ',1)",
+                (f"c_{i}", "health_sub_center", f"SC {i}"),
+            )
+        fetch_india.deduplicate_places(self.db)
+        quarantined = fetch_india.enforce_quality_gates(self.db)
+        self.assertGreaterEqual(quarantined, 5)
+        leaked = self.db.execute("SELECT COUNT(*) FROM production_places WHERE source='noisy_src' AND coord_shared=1").fetchone()[0]
+        self.assertEqual(leaked, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

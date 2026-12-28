@@ -1,7 +1,7 @@
 # Lantern Research & Stage 2 Data Build Report
 
-**Date:** `2026-12-28` · **Branch:** `lantern-data` (clean; **no app code modified**)  
-**Status:** Stage 1 cleaned + Stage 2 real downloads (`--gov`, `--alerts`, `--report`, `--spot-check`, `--verify`) **complete**. **STOPPING here before changing any app code.**
+**Date:** `2026-12-28` · **Branch:** `lantern-data`  
+**Status:** Track 1 (`fetch_india.py` hardening) **complete**. Do NOT connect data to the app yet; Track 2 (`QA_FIX_RULES.md` Phase 1 — false safety claims only, no new data) lands on its own separate commit.
 
 ---
 
@@ -21,6 +21,19 @@ Running our extended `scripts/data/fetch_india.py` against **real live sources**
 - **Real OSM `lit` & `sidewalk` tag samples (`data/samples/`):** Pune Shivajinagar **`3.55%` lit / `13.63%` sidewalk**, Delhi Connaught Place **`0.06%` lit / `7.95%` sidewalk**, Gaya (Bihar) **`0.15%` lit / `0.15%` sidewalk**.
 
 ---
+
+## 1B. Before vs After Track 1 Hardening (`scripts/data/fetch_india.py`)
+
+| Metric | Before Track 1 | After Track 1 | Why it changed |
+|---|---:|---:|---|
+| Total `places` rows | `164,416` | `164,416` | Same raw rows retained in staging |
+| `production_places` rows | `147,957` | **`116,505`** | **`31,452`** `coord_shared=1` rows in `nic_health` quarantined (`in_production=0`) because source failed `DUPLICATE_SPIKE` (`10.16%`) |
+| Unique `dedup_group_id`s | `139,042` | **`152,307`** | Same-source dedup no longer collapses differently named facilities sharing a centroid |
+| Merged rows | `25,374` | **`12,109`** | By source pair: `bprd_police_2019+bprd_police_2019 = 323`, `nic_health+nic_health = 11,786` |
+| Flagged conflicts | `20,077` | **`5,836`** | Eliminated false name-conflict merges on shared centroids |
+| `coord_shared=1` rows | *(not tracked)* | **`32,905`** | Flagged honestly across BPR&D + NIC |
+| `UNKNOWN` state rows | `0` (`UP` fixed earlier) | **`0`** | Both `UTTARPRADESH` (`IN-UP`) and `DADAR & NAGAR HAVELI` (`IN-DH`) fixed |
+| Unified `alerts` rows | `33` (`5` XMLs + `28` JSON, split IDs) | **`103` total (`30` active, `73` inactive/expired)** | Fetched **all `100/100`** indexed CAP 1.2 XMLs (`0` failed), unified JSON+XML IDs (`sachet:<id>`), applied expiry/cancel/unseen deactivation |
 
 ## 2. What We Found Beyond `DATA_FINDINGS.md`
 
@@ -47,12 +60,16 @@ Running our extended `scripts/data/fetch_india.py` against **real live sources**
 
 ---
 
-## 4. Spot-Check Results (20 Random Rows per Source, Across 20 States/UTs)
+## 4. Spot-Check Results (Import Fidelity vs Independent Official Pages)
 
-Full JSON saved in `data/spot_check.json` (`seed=42`, round-robin across states):
+Full raw-match JSON saved in `data/spot_check.json` (`seed=42`, round-robin across 20 States/UTs):
 
-- **`bprd_police_2019`:** **`20/20` exact raw GeoJSON match (`0` mismatches, `20` states/UTs)** — *note:* 3/20 rows were non-emergency offices (`Anti Power Theft`, `ANTI CORRUPTION`, `Cyber Crime Police Station`).
-- **`nic_health`:** **`20/20` exact raw GeoJSON match (`0` mismatches, `20` states/UTs)** — *note:* **17/20 rows were `health_sub_center`**, confirming they must never be shown as emergency care.
+- **Import fidelity (raw GeoJSON → SQLite, NOT independent truth):**
+  - `bprd_police_2019`: **`20/20`** match raw GeoJSON (*note:* 3/20 rows were non-emergency units: `Anti Power Theft`, `ANTI CORRUPTION`, `Cyber Crime Police Station`).
+  - `nic_health`: **`20/20`** match raw GeoJSON (*note:* **17/20** were `health_sub_center`).
+- **Independent `.gov.in` corroboration (names only; coordinates NOT independently verified):**
+  - `bprd_police_2019`: **`2/20`** corroborated on official police sites (`Betul Coastal Security PS` → `citizen.goapolice.gov.in`; `Sector-31` → `chandigarhpolice.gov.in`). **`18/20`: `NOT VERIFIED`**.
+  - `nic_health`: **`2/20`** corroborated on official health sites (`Mannadipet CHC` → `health.py.gov.in` / `nhmpuducherry.org.in`; `SC Upper Katchal` → `andamannicobar.gov.in`). **`18/20`: `NOT VERIFIED`**.
 
 ---
 
@@ -81,7 +98,10 @@ Full JSON saved in `data/spot_check.json` (`seed=42`, round-robin across states)
 ### What Was **NOT** Run (Exact Host Command)
 - **`python scripts/data/fetch_india.py --osm` was NOT run** because `india-latest.osm.pbf` is **`1,646.5 MB` (`1.61 GB`)** (HTTP 200 verified via `HEAD`) and downloading + parsing all of India exceeds the tool command timeout. `E:` has **`101.83 GB` free** (>= 15 GB). Run directly on your host:
   ```powershell
+  # Optional: pass a licensed GeoJSON boundary file to populate OSM state & district codes
   python scripts/data/fetch_india.py --osm --report --verify
+  # Or with licensed boundaries:
+  python scripts/data/fetch_india.py --osm --boundaries path\to\licensed_boundaries.geojson --report --verify
   ```
 - **Also not run:** `data.gov.in` National Hospital Directory (needs free API key), Bengaluru `opendata.benscl.com` CSV download, raw `INDIAPOST-gov/digipin` `LICENSE` read, and **Stage 4 app code fixes** (waiting for your OK).
 
