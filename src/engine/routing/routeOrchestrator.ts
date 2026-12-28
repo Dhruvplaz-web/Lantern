@@ -11,7 +11,9 @@ import {
   isSameCorridor,
   countDistinctCorridors,
   parseOsrmSteps,
-  resolveOsrmMode
+  resolveOsrmMode,
+  findCorridorWaypoint,
+  validateWaypointRoute
 } from './routeHelpers';
 
 export type { RouteCollection };
@@ -150,8 +152,16 @@ export async function getOrchestratedRoutes(
     const [swiftRes, transitRes] = await Promise.allSettled([
       solveSwiftSafeRoute(origin, dest, profile, activeEvents, fastest.coordinates, safe.coordinates),
       (async () => {
-        const transitRoutes = await fetchOsrmRoutes([origin, dest], preferredMode, true);
-        const candidate = transitRoutes.find(r => r.coordinates && r.coordinates.length > 1);
+        const transitWp = findCorridorWaypoint(origin, dest, 'transit');
+        const [directTransitRoutes, wpTransitRoutes] = await Promise.all([
+          fetchOsrmRoutes([origin, dest], preferredMode, true),
+          transitWp ? fetchOsrmRoutes([origin, transitWp, dest], preferredMode, false) : Promise.resolve([])
+        ]);
+        const baseDirect = directTransitRoutes.find(r => r.coordinates && r.coordinates.length > 1);
+        const validWpCandidate = wpTransitRoutes.find(
+          r => r.coordinates && r.coordinates.length > 1 && validateWaypointRoute(r, baseDirect)
+        );
+        const candidate = validWpCandidate || baseDirect;
         if (candidate) {
           return calculateTransitRoute(
             candidate.coordinates,
@@ -211,12 +221,15 @@ export async function getOrchestratedRoutes(
       const alternativesFound = countDistinctCorridors([fastest, safe, swiftSafe]);
       const safeMatchesFastest = isSameCorridor(safe.coordinates, fastest.coordinates);
       const swiftMatchesFastest = isSameCorridor(swiftSafe.coordinates, fastest.coordinates);
+      const transitMatchesFastest = isSameCorridor(transit.coordinates, fastest.coordinates);
 
       fastest.alternativesFound = alternativesFound;
       safe.alternativesFound = alternativesFound;
       safe.sameCorridorAsFastest = safeMatchesFastest;
       swiftSafe.alternativesFound = alternativesFound;
       swiftSafe.sameCorridorAsFastest = swiftMatchesFastest;
+      transit.alternativesFound = alternativesFound;
+      transit.sameCorridorAsFastest = transitMatchesFastest;
 
       divergence = analyzeRouteDivergence(safe.coordinates, fastest.coordinates, 35);
 
@@ -226,6 +239,11 @@ export async function getOrchestratedRoutes(
         safe.sameRouteReason = reason;
         fastest.isIdenticalToOtherRoutes = true;
         fastest.sameRouteReason = reason;
+        if (!fastest.isOfflineSynthetic) {
+          fastest.warningNotice = safe.warningNotice;
+        }
+        transit.isIdenticalToOtherRoutes = transitMatchesFastest;
+        if (transitMatchesFastest) transit.sameRouteReason = reason;
         if (!swiftSafe.isOfflineSynthetic) {
           const swiftDiv = analyzeRouteDivergence(swiftSafe.coordinates, fastest.coordinates, 35);
           if (swiftDiv.isIdentical || swiftMatchesFastest) {
@@ -248,12 +266,15 @@ export async function getOrchestratedRoutes(
 
         if (!swiftSafe.isOfflineSynthetic) {
           const swiftDiv = analyzeRouteDivergence(swiftSafe.coordinates, fastest.coordinates, 30);
-          if (!swiftDiv.isIdentical) {
+          if (!swiftDiv.isIdentical && !swiftMatchesFastest) {
             swiftSafe.isIdenticalToOtherRoutes = false;
             swiftSafe.divergencePoint = swiftDiv.divergencePoint;
             swiftSafe.convergencePoint = swiftDiv.convergencePoint;
             swiftSafe.divergentDistanceMeters = swiftDiv.divergentDistanceMeters;
             swiftSafe.divergenceSummary = swiftDiv.divergenceSummary;
+          } else {
+            swiftSafe.isIdenticalToOtherRoutes = true;
+            swiftSafe.sameRouteReason = 'Follows the same physical road as Fastest Direct.';
           }
         }
       }

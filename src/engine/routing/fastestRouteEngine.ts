@@ -102,7 +102,11 @@ export function calculateFastestRoute(
     isRecommendedNightRoute: false,
     engineSource,
     isOfflineSynthetic,
-    warningNotice: 'Caution: Reduced nighttime illumination and sparse emergency shelter coverage along interior cuts.',
+    warningNotice: isOfflineSynthetic
+      ? 'OFFLINE APPROXIMATE LINE: Not snapped to real roads. Do not follow blindly.'
+      : factors.compositeScore < 65
+        ? 'Caution: Lower nighttime illumination or sparse emergency shelter coverage along this direct route.'
+        : undefined,
     reasons: [
       'Minimizes overall travel distance and travel duration.',
       'Warning: Traverses stretches with lower illumination and sparse 24/7 commercial footfall.',

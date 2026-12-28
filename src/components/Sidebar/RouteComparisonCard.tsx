@@ -5,6 +5,7 @@ import { ShieldCheck, Bus, AlertTriangle, Building, Compass, Shield, Store, Spar
 import { analyzeRouteShelters } from '../../services/corridorShelterEngine';
 import { getKnownSafeHavensSync } from '../../services/liveShelterService';
 import { MapplsStatusResponse } from '../../services/mapplsRoutingService';
+import { isSameCorridor } from '../../engine/routing/routeHelpers';
 
 interface Props {
   routes: {
@@ -33,7 +34,26 @@ export const RouteComparisonCard: React.FC<Props> = ({
   mapplsStatus = null
 }) => {
   const t = getTranslation(currentLanguage);
-  const routeList = [routes.safe, routes.balanced, routes.fastest, ...(routes.transit ? [routes.transit] : [])].filter(Boolean);
+  const allRoutes = [routes.safe, routes.balanced, routes.fastest, ...(routes.transit ? [routes.transit] : [])].filter(Boolean);
+
+  const primarySameCorridor =
+    !routes.safe.isOfflineSynthetic &&
+    !routes.fastest.isOfflineSynthetic &&
+    isSameCorridor(routes.safe.coordinates, routes.fastest.coordinates) &&
+    isSameCorridor(routes.balanced.coordinates, routes.fastest.coordinates) &&
+    routes.safe.engineSource === routes.fastest.engineSource &&
+    routes.balanced.engineSource === routes.fastest.engineSource;
+
+  const transitAlsoSame =
+    primarySameCorridor &&
+    routes.transit &&
+    !routes.transit.isOfflineSynthetic &&
+    isSameCorridor(routes.transit.coordinates, routes.fastest.coordinates) &&
+    routes.transit.engineSource === routes.fastest.engineSource;
+
+  const routeList = primarySameCorridor
+    ? (transitAlsoSame ? [routes.safe] : [routes.safe, ...(routes.transit ? [routes.transit] : [])])
+    : allRoutes;
 
   // Pre-calculate real-time corridor shelter metrics for each candidate route dynamically
   const shelterMetricsMap: Record<string, ReturnType<typeof analyzeRouteShelters>> = useMemo(() => {
@@ -53,31 +73,52 @@ export const RouteComparisonCard: React.FC<Props> = ({
     return 'var(--danger-crimson)';
   };
 
-  const getRouteBadge = (type: RouteOption['routeType']) => {
-    switch (type) {
+  const getRouteBadge = (route: RouteOption) => {
+    const isCombinedPrimary = primarySameCorridor && route.id === routes.safe.id;
+    if (isCombinedPrimary) {
+      return {
+        icon: <Compass size={13} color="var(--haven-blue)" />,
+        label: transitAlsoSame
+          ? 'Single Viable Corridor · All 4 Route Modes Share This Road'
+          : 'Single Viable Corridor · Safest, Swift & Safe & Fastest Share This Road',
+        className: 'gmaps-badge-balanced'
+      };
+    }
+
+    const isSharedWithFastest = Boolean(route.isIdenticalToOtherRoutes || route.sameCorridorAsFastest);
+
+    switch (route.routeType) {
       case 'safe':
         return {
           icon: <ShieldCheck size={13} color="var(--safe-emerald)" />,
-          label: `${t.safeRoute} · ${currentLanguage === 'mr' ? 'सतत प्रकाश व्यवस्था' : currentLanguage === 'hi' ? 'निरंतर रोशनी' : 'Continuous Lighting'}`,
+          label: isSharedWithFastest
+            ? `${t.safeRoute} · Same Road as Fastest`
+            : `${t.safeRoute} · ${currentLanguage === 'mr' ? 'सतत प्रकाश व्यवस्था' : currentLanguage === 'hi' ? 'निरंतर रोशनी' : 'Continuous Lighting'}`,
           className: 'gmaps-badge-safe'
         };
       case 'fastest':
         return {
-          icon: <AlertTriangle size={13} color="var(--danger-crimson)" />,
-          label: `${t.fastestRoute} · ${currentLanguage === 'mr' ? 'अंधारे शॉर्टकट' : currentLanguage === 'hi' ? 'अंधेरे शॉर्टकट' : '4 High-Risk Unlit Cuts'}`,
-          className: 'gmaps-badge-danger'
+          icon: <AlertTriangle size={13} color={isSharedWithFastest ? 'var(--haven-blue)' : 'var(--danger-crimson)'} />,
+          label: isSharedWithFastest
+            ? `${t.fastestRoute} · Same Road as Safest`
+            : `${t.fastestRoute} · ${currentLanguage === 'mr' ? 'सध्याचा वेगवान मार्ग' : currentLanguage === 'hi' ? 'सबसे तेज़ मार्ग' : 'Fastest Direct Path'}`,
+          className: isSharedWithFastest ? 'gmaps-badge-balanced' : 'gmaps-badge-danger'
         };
       case 'balanced':
         return {
           icon: <Bus size={13} color="var(--haven-blue)" />,
-          label: `${t.balancedRoute} · ${currentLanguage === 'mr' ? 'मेट्रो व बस कॉरिडोअर' : currentLanguage === 'hi' ? 'मेट्रो एवं बस कॉरिडोर' : 'Metro Transit'}`,
+          label: isSharedWithFastest
+            ? `${t.balancedRoute} · Same Road as Fastest`
+            : `${t.balancedRoute} · ${currentLanguage === 'mr' ? 'संतुलित मार्ग' : currentLanguage === 'hi' ? 'संतुलित मार्ग' : 'Balanced Corridor'}`,
           className: 'gmaps-badge-balanced'
         };
       case 'transit':
       default:
         return {
           icon: <Bus size={13} color="var(--haven-blue)" />,
-          label: `${currentLanguage === 'mr' ? 'सार्वजनिक वाहतूक कॉरिडोअर' : currentLanguage === 'hi' ? 'सार्वजनिक परिवहन कॉरिडोर' : 'Transit Boulevard'} · ${currentLanguage === 'mr' ? 'हायवे व बस' : currentLanguage === 'hi' ? 'हाईवे एवं बस' : 'Highways & Hubs'}`,
+          label: isSharedWithFastest
+            ? `${currentLanguage === 'mr' ? 'सार्वजनिक वाहतूक कॉरिडोअर' : currentLanguage === 'hi' ? 'सार्वजनिक परिवहन कॉरिडोर' : 'Transit-Corridor Proxy'} · Same Road`
+            : `${currentLanguage === 'mr' ? 'सार्वजनिक वाहतूक कॉरिडोअर' : currentLanguage === 'hi' ? 'सार्वजनिक परिवहन कॉरिडोर' : 'Transit Boulevard'} · ${currentLanguage === 'mr' ? 'हायवे व बस' : currentLanguage === 'hi' ? 'हाईवे एवं बस' : 'Highways & Hubs'}`,
           className: 'gmaps-badge-balanced'
         };
     }
@@ -216,11 +257,12 @@ export const RouteComparisonCard: React.FC<Props> = ({
       )}
 
       {routeList.map((route) => {
-        const isActive = route.id === activeRouteId;
+        const isActive = route.id === activeRouteId || (primarySameCorridor && route.id === routes.safe.id && (activeRouteId === routes.balanced.id || activeRouteId === routes.fastest.id));
         const scoreColor = getScoreColor(route.safetyScore);
-        const badge = getRouteBadge(route.routeType);
+        const badge = getRouteBadge(route);
         const viaName = getViaName(route);
         const shelterMetrics = shelterMetricsMap[route.routeType];
+        const isSharedRoad = Boolean(route.isIdenticalToOtherRoutes || route.sameCorridorAsFastest || (primarySameCorridor && route.id === routes.safe.id));
 
         // Circular gauge parameters
         const radius = 18;
@@ -310,7 +352,7 @@ export const RouteComparisonCard: React.FC<Props> = ({
                 <span>{badge.label}</span>
               </span>
 
-              {route.routeType === 'safe' && (
+              {route.routeType === 'safe' && !isSharedRoad && route.safetyScore > routes.fastest.safetyScore && (
                 <span
                   style={{
                     fontSize: '9px',
@@ -322,13 +364,13 @@ export const RouteComparisonCard: React.FC<Props> = ({
                     border: '1px solid rgba(16, 185, 129, 0.25)',
                     whiteSpace: 'nowrap'
                   }}
-                  title="Overcomes standard GPS shortcut algorithms by penalizing unlit alleys"
+                  title="Avoids lower-scoring shortcut corridor"
                 >
-                  🛡️ Anti-Shortcut Shield
+                  🛡️ Higher-Safety Alternative
                 </span>
               )}
 
-              {route.routeType === 'fastest' && (
+              {route.routeType === 'fastest' && !isSharedRoad && (
                 <span
                   style={{
                     fontSize: '9px',
@@ -340,9 +382,9 @@ export const RouteComparisonCard: React.FC<Props> = ({
                     border: '1px solid rgba(239, 68, 68, 0.25)',
                     whiteSpace: 'nowrap'
                   }}
-                  title="Generic GPS default: routes through unlit alleys to save minimal travel time"
+                  title="Direct shortest-time corridor"
                 >
-                  ⚠️ Generic GPS Default
+                  ⏱️ Direct Shortest Corridor
                 </span>
               )}
 
@@ -485,7 +527,7 @@ export const RouteComparisonCard: React.FC<Props> = ({
                 </div>
 
                 {/* Identical Road Corridor Notice */}
-                {route.isIdenticalToOtherRoutes && (
+                {(route.isIdenticalToOtherRoutes || (primarySameCorridor && route.id === routes.safe.id)) && (
                   <div style={{
                     marginTop: '8px',
                     padding: '8px 10px',
@@ -504,17 +546,19 @@ export const RouteComparisonCard: React.FC<Props> = ({
                     <Compass size={14} style={{ flexShrink: 0, marginTop: '1px', color: 'var(--haven-blue)' }} />
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ fontWeight: 800, color: 'var(--haven-blue)', fontSize: '10px' }}>
-                        SINGLE VIABLE ROADWAY CORRIDOR
+                        {primarySameCorridor
+                          ? (transitAlsoSame ? 'COMBINED CORRIDOR · ALL 4 MODES SHARE THIS ROAD' : 'COMBINED CORRIDOR · SAFEST, SWIFT & FASTEST SHARE THIS ROAD')
+                          : 'SINGLE VIABLE ROADWAY CORRIDOR'}
                       </div>
                       <div style={{ color: 'var(--text-secondary)', fontSize: '10px', marginTop: '2px', wordBreak: 'break-word' }}>
-                        {route.sameRouteReason || 'Origin and destination are linked by only one continuous carriageway. Safe Shield and Fastest follow the same road.'}
+                        {route.sameRouteReason || 'Origin and destination are linked by only one viable roadway here, so these options follow the same road and have identical factor scores.'}
                       </div>
                     </div>
                   </div>
                 )}
 
                 {/* Road Divergence & Bifurcation Notice */}
-                {!route.isIdenticalToOtherRoutes && route.divergentDistanceMeters && route.divergentDistanceMeters > 0 && (
+                {!route.isIdenticalToOtherRoutes && !primarySameCorridor && route.divergentDistanceMeters && route.divergentDistanceMeters > 0 && (
                   <div style={{
                     marginTop: '8px',
                     padding: '8px 10px',
@@ -542,8 +586,8 @@ export const RouteComparisonCard: React.FC<Props> = ({
                   </div>
                 )}
 
-                {/* Competitor Advantage Insight Callout (Anti-Google Maps Shortcut) */}
-                {route.routeType === 'safe' && (
+                {/* Distinct Safe Route Comparison Note (only when Safe is genuinely distinct and higher-scoring than Fastest) */}
+                {route.routeType === 'safe' && !isSharedRoad && route.safetyScore > routes.fastest.safetyScore && (
                   <div style={{
                     marginTop: '8px',
                     padding: '8px 10px',
@@ -562,10 +606,10 @@ export const RouteComparisonCard: React.FC<Props> = ({
                     <ShieldCheck size={14} style={{ flexShrink: 0, marginTop: '1px', color: 'var(--safe-emerald)' }} />
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ fontWeight: 800, color: 'var(--safe-emerald)', fontSize: '10px' }}>
-                        SURAKSHIT ADVANTAGE OVER GENERIC MAPS
+                        HIGHER INFRASTRUCTURE SCORE (+{route.safetyScore - routes.fastest.safetyScore} PTS VS FASTEST)
                       </div>
                       <div style={{ color: 'var(--text-secondary)', fontSize: '10px', marginTop: '2px', wordBreak: 'break-word' }}>
-                        Rejects unlit shortcuts that generic map apps default to. Maximizes continuous street illumination and 24/7 verified police shelters.
+                        Follows a distinct road corridor with stronger combined lighting, commercial activity, transit, or emergency shelter proximity.
                       </div>
                     </div>
                   </div>
@@ -608,8 +652,8 @@ export const RouteComparisonCard: React.FC<Props> = ({
                   </div>
                 )}
 
-                {/* Warning Callout for Unrecommended Route */}
-                {(route.warningNotice || (route.routeType === 'fastest' && !shelterMetrics.shelterDesert.hasDesert)) && (
+                {/* Warning Callout for Unrecommended / Lower-Safety Route */}
+                {route.warningNotice && (
                   <div style={{
                     marginTop: '8px',
                     padding: '6px 10px',
@@ -629,10 +673,10 @@ export const RouteComparisonCard: React.FC<Props> = ({
                     <AlertTriangle size={13} style={{ flexShrink: 0, marginTop: '2px', color: '#ef4444' }} />
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ fontWeight: 800, color: '#f87171', fontSize: '10px' }}>
-                        GENERIC NAVIGATION DANGEROUS SHORTCUT
+                        ROUTE CAUTION
                       </div>
                       <div style={{ fontSize: '10px', marginTop: '2px', color: '#fecaca', wordBreak: 'break-word' }}>
-                        {route.warningNotice || (currentLanguage === 'mr' ? '⚠️ रात्रीच्या वेळी शिफारस केलेली नाही: ४ अंधारे रस्ते, बंद दुकाने, उच्च धोका.' : currentLanguage === 'hi' ? '⚠️ रात में अनुशंसित नहीं: 4 अंधेरे रास्ते, बंद दुकानें, अत्यधिक जोखिम।' : 'Generic navigation algorithms route through here solely to save travel time, exposing commuters to dark stretches with zero verified emergency refuges.')}
+                        {route.warningNotice}
                       </div>
                     </div>
                   </div>

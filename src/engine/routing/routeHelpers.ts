@@ -1,9 +1,117 @@
-import { SegmentDetail, FactorBreakdown, DynamicEvent, RoadClass, RouteManeuver, RouteDivergenceAnalysis, TravelProfile } from '../../types/routing';
+import { SegmentDetail, FactorBreakdown, DynamicEvent, RoadClass, RouteManeuver, RouteDivergenceAnalysis, TravelProfile, SafeHaven } from '../../types/routing';
 import { PUNE_SAFE_HAVENS } from '../../data/safeHavens';
 import { getKnownSafeHavensSync } from '../../services/liveShelterService';
 import { PAN_INDIA_LANDMARKS } from '../../services/geocodingService';
 import { PUNE_DARK_SPOTS } from '../../data/civicAdminData';
+import { PUNE_CATEGORIZED_POIS } from '../../data/punePois';
 import PAN_INDIA_OPEN_DATA from '../../data/panIndiaOpenData.json';
+
+function isCoordinateInPune(pt: [number, number]): boolean {
+  return pt[0] >= 18.2 && pt[0] <= 18.9 && pt[1] >= 73.5 && pt[1] <= 74.2;
+}
+
+/**
+ * Collects unique havens/POIs along start, midpoint, and end of a route
+ * (plus Pune categorized POIs when any route point lies in Pune) without inventing data.
+ */
+function collectRouteContextHavens(coords: [number, number][]): SafeHaven[] {
+  const seenIds = new Set<string>();
+  const collected: SafeHaven[] = [];
+
+  const anchorIndices = Array.from(
+    new Set([0, Math.floor(coords.length / 4), Math.floor(coords.length / 2), Math.floor((coords.length * 3) / 4), coords.length - 1])
+  );
+
+  let anyInPune = false;
+  for (const idx of anchorIndices) {
+    const pt = coords[idx];
+    if (!pt) continue;
+    if (isCoordinateInPune(pt)) anyInPune = true;
+    for (const h of getKnownSafeHavensSync(pt)) {
+      if (!h.coordinates || seenIds.has(h.id)) continue;
+      seenIds.add(h.id);
+      collected.push(h);
+    }
+  }
+
+  if (anyInPune) {
+    for (const poi of PUNE_CATEGORIZED_POIS) {
+      if (seenIds.has(poi.id)) continue;
+      // Avoid double-counting POIs within 60m of an already collected haven of matching type
+      const duplicateNearby = collected.some(
+        (h) => h.coordinates && getDistanceMeters(h.coordinates, poi.coordinates) <= 60
+      );
+      if (duplicateNearby) continue;
+      seenIds.add(poi.id);
+      const mappedType: SafeHaven['type'] =
+        poi.category === 'transit'
+          ? 'transit_hub'
+          : poi.category === 'cafe' || poi.category === 'fuel'
+            ? 'commercial_refuge'
+            : poi.category;
+      collected.push({
+        id: poi.id,
+        name: poi.name,
+        type: mappedType,
+        coordinates: poi.coordinates,
+        address: poi.address,
+        timing: poi.openHours,
+        contact: poi.phone,
+        trustScore: poi.safetyScore
+      });
+    }
+  }
+
+  return collected;
+}
+
+/**
+ * Computes exact point-to-segment distance in meters using local flat-earth projection.
+ */
+export function pointToSegmentDistanceMeters(
+  p: [number, number],
+  a: [number, number],
+  b: [number, number]
+): number {
+  const latScale = 111320;
+  const lngScale = 105000;
+  const px = p[1] * lngScale;
+  const py = p[0] * latScale;
+  const ax = a[1] * lngScale;
+  const ay = a[0] * latScale;
+  const bx = b[1] * lngScale;
+  const by = b[0] * latScale;
+
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-6) {
+    return Math.hypot(px - ax, py - ay);
+  }
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+  const projX = ax + t * dx;
+  const projY = ay + t * dy;
+  return Math.hypot(px - projX, py - projY);
+}
+
+/**
+ * Computes minimum distance in meters from a point to every segment of a polyline.
+ */
+export function minDistanceToPolylineMeters(
+  p: [number, number],
+  polyline: [number, number][]
+): number {
+  if (!polyline || polyline.length === 0) return Infinity;
+  if (polyline.length === 1) return getDistanceMeters(p, polyline[0]);
+
+  let minD = Infinity;
+  for (let i = 0; i < polyline.length - 1; i++) {
+    const d = pointToSegmentDistanceMeters(p, polyline[i], polyline[i + 1]);
+    if (d < minD) minD = d;
+    if (minD < 5) return minD;
+  }
+  return minD;
+}
 
 /**
  * Canonical OSRM routing profile resolver shared identically by ALL solvers.
@@ -14,7 +122,8 @@ export function resolveOsrmMode(profile: TravelProfile): 'foot' | 'driving' {
 }
 
 /**
- * Pure geometry-driven safety factor evaluator shared identically by Safe, SwiftSafe, and Fastest solvers.
+ * Pure geometry-driven, distance-weighted safety factor evaluator shared identically by Safe, SwiftSafe, and Fastest solvers.
+ * Evaluates lighting, activity, transit, emergency access, and incident penalties across every segment along the full route.
  * Identical route geometry ALWAYS produces identical lighting, activity, transit, emergency, and compositeScore.
  */
 export function evaluateCorridorFactors(
@@ -26,55 +135,152 @@ export function evaluateCorridorFactors(
     return { lighting: 0.5, activity: 0.4, transit: 0.4, emergency: 0.2, incidentPenalty: 0, compositeScore: 40 };
   }
 
-  const mid = coords[Math.floor(coords.length / 2)];
-  const havens = getKnownSafeHavensSync(mid);
-  const sampleStep = Math.max(1, Math.floor(coords.length / 15));
+  const havens = collectRouteContextHavens(coords);
+  const emergencyHavens = havens.filter(
+    (h) => h.coordinates && (
+      h.type === 'police' ||
+      h.type === 'hospital' ||
+      h.type === 'pharmacy' ||
+      h.type === 'pharmacy_247' ||
+      h.type === 'women_shelter' ||
+      h.type === 'crisis_shelter'
+    )
+  );
+  const transitPts: [number, number][] = [
+    ...havens
+      .filter((h) => h.coordinates && h.type === 'transit_hub')
+      .map((h) => h.coordinates as [number, number]),
+    ...PAN_INDIA_LANDMARKS
+      .filter((lm) => lm.category === 'transit')
+      .map((lm) => lm.coordinates)
+  ];
+  const polygons = (PAN_INDIA_OPEN_DATA as any).opencity_streetlight_polygons || [];
 
-  let minHavenDist = Infinity;
-  let nearbyHavenHits = 0;
-  let nearbyTransitHits = 0;
-  for (let i = 0; i < coords.length; i += sampleStep) {
-    const pt = coords[i];
+  // Compute distance-weighted arterial road ratio from maneuvers when available
+  let arterialRatio = 0.5;
+  if (maneuvers && maneuvers.length > 0) {
+    let majorWeight = 0;
+    let totalManeuverWeight = 0;
+    for (const m of maneuvers) {
+      const w = Math.max(1, m.distanceMeters || 1);
+      totalManeuverWeight += w;
+      if (/(highway|expressway|marg|road|ring|avenue|boulevard|nh-|sh-|chowk|bridge|flyover)/i.test(m.roadName || '')) {
+        majorWeight += w;
+      }
+    }
+    if (totalManeuverWeight > 0) {
+      arterialRatio = majorWeight / totalManeuverWeight;
+    }
+  }
+
+  // Build distance-weighted segments along the entire route (downsample only extreme >1200pt routes for performance)
+  const step = Math.max(1, Math.floor(coords.length / 600));
+  const segments: Array<{ a: [number, number]; b: [number, number]; mid: [number, number]; len: number }> = [];
+  for (let i = 0; i < coords.length - 1; i += step) {
+    const a = coords[i];
+    const b = coords[Math.min(coords.length - 1, i + step)];
+    const len = getDistanceMeters(a, b);
+    if (len > 0) {
+      segments.push({
+        a,
+        b,
+        mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2],
+        len
+      });
+    }
+  }
+  if (segments.length === 0) {
+    segments.push({ a: coords[0], b: coords[0], mid: coords[0], len: 1 });
+  }
+
+  let totalWeight = 0;
+  let weightedLighting = 0;
+  let weightedActivity = 0;
+  let weightedTransit = 0;
+  let weightedEmergency = 0;
+
+  for (const seg of segments) {
+    const pt = seg.mid;
+    const w = seg.len;
+    totalWeight += w;
+
+    // 1. Emergency haven proximity at this segment
+    let minEmergDist = Infinity;
+    for (const h of emergencyHavens) {
+      const d = getDistanceMeters(pt, h.coordinates as [number, number]);
+      if (d < minEmergDist) minEmergDist = d;
+    }
+    const segEmergency = minEmergDist < 5000
+      ? Math.max(0.15, Math.min(0.98, Math.exp(-minEmergDist / 650)))
+      : 0.15;
+
+    // 2. Transit proximity at this segment
+    let minTransitDist = Infinity;
+    for (const tPt of transitPts) {
+      const d = getDistanceMeters(pt, tPt);
+      if (d < minTransitDist) minTransitDist = d;
+    }
+    const segTransit = minTransitDist < 3000
+      ? Math.max(0.25, Math.min(0.96, Math.exp(-minTransitDist / 500)))
+      : 0.25;
+
+    // 3. Commercial / public activity & lighting spillover at this segment
+    let nearbyActivityCount = 0;
+    let spilloverCount = 0;
     for (const h of havens) {
       if (!h.coordinates) continue;
       const d = getDistanceMeters(pt, h.coordinates);
-      if (d < minHavenDist) minHavenDist = d;
-      if (d <= 450) nearbyHavenHits++;
-      if (h.type === 'transit_hub' && d <= 600) nearbyTransitHits++;
+      if (d <= 550) nearbyActivityCount++;
+      if (d <= 250 && (h.type === 'commercial_refuge' || h.type === 'pharmacy' || h.type === 'pharmacy_247' || h.type === 'hospital')) {
+        spilloverCount++;
+      }
     }
-  }
-  const emergency = Number(
-    (minHavenDist < 5000 ? Math.max(0.2, Math.min(0.95, Math.exp(-minHavenDist / 650))) : 0.2).toFixed(2)
-  );
+    const segActivity = Math.max(
+      0.25,
+      Math.min(0.95, 0.25 + (Math.log(1 + nearbyActivityCount) / Math.log(7)) * 0.70)
+    );
 
-  const polygons = (PAN_INDIA_OPEN_DATA as any).opencity_streetlight_polygons || [];
-  let polyCoverage = 0;
-  for (let i = 0; i < coords.length; i += sampleStep) {
-    const pt = coords[i];
+    // 4. Streetlight coverage & local dark-spot / outage adjustment at this segment
+    let segPolyCoverage = 0;
     for (const poly of polygons) {
-      if (poly.center && getDistanceMeters(pt, poly.center) <= 2200) {
-        polyCoverage = Math.max(polyCoverage, Number(poly.coverage || 0));
+      if (!poly.center) continue;
+      const dPoly = getDistanceMeters(pt, poly.center);
+      if (dPoly <= 2200) {
+        const decayed = Number(poly.coverage || 0) * (1 - 0.35 * (dPoly / 2200));
+        if (decayed > segPolyCoverage) segPolyCoverage = decayed;
       }
     }
-  }
-  let arterialRatio = 0.5;
-  if (maneuvers && maneuvers.length > 0) {
-    let namedMajor = 0;
-    for (const m of maneuvers) {
-      if (/(highway|expressway|marg|road|ring|avenue|boulevard|nh-|sh-)/i.test(m.roadName || '')) {
-        namedMajor++;
-      }
-    }
-    arterialRatio = namedMajor / maneuvers.length;
-  }
-  const lighting = Number(
-    Math.max(0.25, Math.min(0.95, polyCoverage > 0 ? polyCoverage * 0.65 + arterialRatio * 0.35 : 0.45 + arterialRatio * 0.35)).toFixed(2)
-  );
 
-  const sampleCount = Math.max(1, Math.ceil(coords.length / sampleStep));
-  const havenDensity = Math.min(1, nearbyHavenHits / (sampleCount * 1.5));
-  const activity = Number(Math.max(0.3, Math.min(0.92, 0.35 + havenDensity * 0.55)).toFixed(2));
-  const transit = Number(Math.max(0.3, Math.min(0.9, nearbyTransitHits > 0 ? 0.55 + Math.min(0.35, nearbyTransitHits * 0.08) : 0.4)).toFixed(2));
+    let segOutageDrop = 0;
+    for (const ds of PUNE_DARK_SPOTS) {
+      if (ds.coordinates.some((dsPt) => pointToSegmentDistanceMeters(dsPt, seg.a, seg.b) < 120)) {
+        segOutageDrop = Math.max(segOutageDrop, 0.20);
+        break;
+      }
+    }
+    for (const evt of activeEvents) {
+      if (evt.active && evt.type === 'streetlight_outage' && pointToSegmentDistanceMeters(evt.coordinates, seg.a, seg.b) < 150) {
+        segOutageDrop = Math.max(segOutageDrop, evt.severity * 0.30);
+      }
+    }
+
+    const spilloverBoost = Math.min(0.18, spilloverCount * 0.06);
+    const baseLighting = segPolyCoverage > 0
+      ? segPolyCoverage * 0.55 + arterialRatio * 0.35
+      : 0.42 + arterialRatio * 0.38;
+    const segLighting = Math.max(0.15, Math.min(0.98, baseLighting + spilloverBoost - segOutageDrop));
+
+    weightedLighting += w * segLighting;
+    weightedActivity += w * segActivity;
+    weightedTransit += w * segTransit;
+    weightedEmergency += w * segEmergency;
+  }
+
+  const denom = Math.max(1, totalWeight);
+  const lighting = Number((weightedLighting / denom).toFixed(2));
+  const activity = Number((weightedActivity / denom).toFixed(2));
+  const transit = Number((weightedTransit / denom).toFixed(2));
+  const emergency = Number((weightedEmergency / denom).toFixed(2));
   const incidentPenalty = calculateHazardPenalty(coords, activeEvents);
 
   const raw = 0.35 * lighting + 0.25 * activity + 0.15 * transit + 0.25 * emergency - 0.35 * incidentPenalty;
@@ -146,30 +352,43 @@ export function getMinDistanceToHavens(coords: [number, number][]): number {
 }
 
 /**
- * Checks for proximity to municipal dark spots and active community hazards
+ * Checks for proximity to municipal dark spots and active community hazards (distance-weighted across segments).
  */
 export function calculateHazardPenalty(coords: [number, number][], activeEvents: DynamicEvent[] = []): number {
-  let penalty = 0.0;
-  const step = Math.max(1, Math.floor(coords.length / 30));
+  if (!coords || coords.length === 0) return 0;
 
-  for (let i = 0; i < coords.length; i += step) {
-    const pt = coords[i];
+  let totalWeight = 0;
+  let weightedPenalty = 0;
+  let hitCount = 0;
+  const step = Math.max(1, Math.floor(coords.length / 400));
+
+  for (let i = 0; i < coords.length - 1; i += step) {
+    const a = coords[i];
+    const b = coords[Math.min(coords.length - 1, i + step)];
+    const w = Math.max(1, getDistanceMeters(a, b));
+    totalWeight += w;
+
+    let segPenalty = 0;
     for (const ds of PUNE_DARK_SPOTS) {
-      for (const dsPt of ds.coordinates) {
-        if (getDistanceMeters(pt, dsPt) < 90) {
-          penalty += 0.08;
-          break;
-        }
+      if (ds.coordinates.some((dsPt) => pointToSegmentDistanceMeters(dsPt, a, b) < 110)) {
+        segPenalty += 0.35;
+        hitCount++;
+        break;
       }
     }
     for (const evt of activeEvents) {
-      if (evt.active && getDistanceMeters(pt, evt.coordinates) < 120) {
-        penalty += evt.severity * 0.15;
+      if (evt.active && pointToSegmentDistanceMeters(evt.coordinates, a, b) < 140) {
+        segPenalty += evt.severity * 0.65;
+        hitCount++;
       }
     }
+    weightedPenalty += w * Math.min(0.65, segPenalty);
   }
 
-  return Number(Math.min(0.65, penalty).toFixed(2));
+  if (totalWeight === 0 || hitCount === 0) return 0;
+  const avgExposure = weightedPenalty / totalWeight;
+  const localizedFloor = Math.min(0.18, hitCount * 0.04);
+  return Number(Math.min(0.65, Math.max(avgExposure, localizedFloor)).toFixed(2));
 }
 
 /**
@@ -376,7 +595,7 @@ export function findCorridorWaypoint(
       const totalDetour = dOrigin + dDest;
       const ratio = totalDetour / directDist;
 
-      if (ratio >= 1.05 && ratio <= 1.55 && dOrigin >= directDist * 0.10 && dDest >= directDist * 0.10) {
+      if (ratio >= 1.02 && ratio <= 1.28 && dOrigin >= directDist * 0.10 && dDest >= directDist * 0.10) {
         const score = (h.trustScore || 85) - ratio * 15;
         if (score > bestScore) {
           bestScore = score;
@@ -391,7 +610,7 @@ export function findCorridorWaypoint(
       const dOrigin = getDistanceMeters(origin, lm.coordinates);
       const dDest = getDistanceMeters(lm.coordinates, dest);
       const ratio = (dOrigin + dDest) / directDist;
-      if (ratio >= 1.05 && ratio <= 1.45 && dOrigin >= directDist * 0.10 && dDest >= directDist * 0.10) {
+      if (ratio >= 1.02 && ratio <= 1.28 && dOrigin >= directDist * 0.10 && dDest >= directDist * 0.10) {
         return lm.coordinates;
       }
     }
@@ -418,7 +637,7 @@ export function findCorridorWaypoint(
       const totalDetour = dOrigin + dDest;
       const ratio = totalDetour / directDist;
 
-      if (ratio >= 1.05 && ratio <= 1.55 && dOrigin >= directDist * 0.10 && dDest >= directDist * 0.10) {
+      if (ratio >= 1.02 && ratio <= 1.28 && dOrigin >= directDist * 0.10 && dDest >= directDist * 0.10) {
         if (ratio < minDetour) {
           minDetour = ratio;
           bestTransit = h.coordinates;
@@ -433,7 +652,7 @@ export function findCorridorWaypoint(
         const dOrigin = getDistanceMeters(origin, lm.coordinates);
         const dDest = getDistanceMeters(lm.coordinates, dest);
         const ratio = (dOrigin + dDest) / directDist;
-        if (ratio >= 1.05 && ratio <= 1.50 && dOrigin >= directDist * 0.10 && dDest >= directDist * 0.10) {
+        if (ratio >= 1.02 && ratio <= 1.28 && dOrigin >= directDist * 0.10 && dDest >= directDist * 0.10) {
           return lm.coordinates;
         }
       }
@@ -448,7 +667,7 @@ export function findCorridorWaypoint(
       const dOrigin = getDistanceMeters(origin, lm.coordinates);
       const dDest = getDistanceMeters(lm.coordinates, dest);
       const ratio = (dOrigin + dDest) / directDist;
-      if (ratio >= 1.04 && ratio <= 1.40 && dOrigin >= directDist * 0.10 && dDest >= directDist * 0.10) {
+      if (ratio >= 1.02 && ratio <= 1.28 && dOrigin >= directDist * 0.10 && dDest >= directDist * 0.10) {
         return lm.coordinates;
       }
     }
@@ -515,29 +734,24 @@ export function validateWaypointRoute(
 }
 
 /**
- * Returns true if >= 95% of sampled points of coordsA lie within 25 m of coordsB.
+ * Returns true if >= 95% of sampled points of coordsA lie within 25 m of coordsB (using exact point-to-segment distance).
  */
 export function isSameCorridor(
   coordsA: [number, number][],
   coordsB: [number, number][]
 ): boolean {
   if (!coordsA || !coordsB || coordsA.length === 0 || coordsB.length === 0) return false;
-  const stepA = Math.max(1, Math.floor(coordsA.length / 60));
-  const stepB = Math.max(1, Math.floor(coordsB.length / 120));
+  if (coordsA === coordsB) return true;
+
+  const stepA = Math.max(1, Math.floor(coordsA.length / 80));
   let sampled = 0;
   let within25m = 0;
 
   for (let i = 0; i < coordsA.length; i += stepA) {
     sampled++;
-    const ptA = coordsA[i];
-    let hit = false;
-    for (let j = 0; j < coordsB.length; j += stepB) {
-      if (getDistanceMeters(ptA, coordsB[j]) <= 25) {
-        hit = true;
-        break;
-      }
+    if (minDistanceToPolylineMeters(coordsA[i], coordsB) <= 25) {
+      within25m++;
     }
-    if (hit) within25m++;
   }
 
   return sampled > 0 && within25m / sampled >= 0.95;
@@ -560,7 +774,7 @@ export function countDistinctCorridors(candidates: Array<{ coordinates: [number,
 
 /**
  * Checks if two coordinate polylines are effectively the same physical path
- * Uses accurate cross-track distance sampling instead of array length heuristic
+ * Uses exact point-to-segment cross-track distance across coordsB.
  */
 export function areRouteCoordinatesDistinct(
   coordsA: [number, number][],
@@ -568,23 +782,15 @@ export function areRouteCoordinatesDistinct(
   minDeviationMeters: number = 40
 ): boolean {
   if (!coordsA || !coordsB || coordsA.length === 0 || coordsB.length === 0) return false;
+  if (coordsA === coordsB) return false;
 
-  const numChecks = 14;
+  const numChecks = 16;
   let maxDeviation = 0;
 
   for (let i = 1; i < numChecks; i++) {
     const idxA = Math.floor((i / numChecks) * coordsA.length);
-    const ptA = coordsA[idxA];
-    let minD = Infinity;
-
-    const stepB = Math.max(1, Math.floor(coordsB.length / 40));
-    for (let j = 0; j < coordsB.length; j += stepB) {
-      const d = getDistanceMeters(ptA, coordsB[j]);
-      if (d < minD) minD = d;
-      if (minD < 12) break;
-    }
-
-    if (minD > maxDeviation) maxDeviation = minD;
+    const d = minDistanceToPolylineMeters(coordsA[idxA], coordsB);
+    if (d > maxDeviation) maxDeviation = d;
     if (maxDeviation >= minDeviationMeters) return true;
   }
 
@@ -602,22 +808,19 @@ export function analyzeRouteDivergence(
   if (!coordsA || !coordsB || coordsA.length === 0 || coordsB.length === 0) {
     return { isIdentical: true, sameRouteReason: 'Insufficient route geometry for divergence comparison.' };
   }
+  if (coordsA === coordsB) {
+    return {
+      isIdentical: true,
+      sameRouteReason: 'Single Roadway Corridor: Only 1 physically viable roadway connects these points (e.g. single bridge, highway overpass, or cul-de-sac). Safe Shield and Fastest follow the same path here.'
+    };
+  }
 
   let divergenceIdx = -1;
   let convergenceIdx = -1;
   let maxDev = 0;
 
   for (let i = 0; i < coordsA.length; i++) {
-    const ptA = coordsA[i];
-    let minD = Infinity;
-
-    const stepB = Math.max(1, Math.floor(coordsB.length / 50));
-    for (let j = 0; j < coordsB.length; j += stepB) {
-      const d = getDistanceMeters(ptA, coordsB[j]);
-      if (d < minD) minD = d;
-      if (minD < 10) break;
-    }
-
+    const minD = minDistanceToPolylineMeters(coordsA[i], coordsB);
     if (minD > maxDev) maxDev = minD;
 
     if (minD >= minDeviationThresholdMeters && divergenceIdx === -1) {
@@ -633,15 +836,7 @@ export function analyzeRouteDivergence(
   }
 
   for (let i = divergenceIdx; i < coordsA.length; i++) {
-    const ptA = coordsA[i];
-    let minD = Infinity;
-    const stepB = Math.max(1, Math.floor(coordsB.length / 50));
-    for (let j = 0; j < coordsB.length; j += stepB) {
-      const d = getDistanceMeters(ptA, coordsB[j]);
-      if (d < minD) minD = d;
-      if (minD < 10) break;
-    }
-
+    const minD = minDistanceToPolylineMeters(coordsA[i], coordsB);
     if (minD <= 25 && i > divergenceIdx + 2) {
       convergenceIdx = i;
       break;
