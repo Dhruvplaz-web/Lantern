@@ -527,6 +527,7 @@ body {
 
 .gmaps-fields-col {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -535,6 +536,7 @@ body {
 
 .gmaps-input-card {
   width: 100%;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1361,13 +1363,20 @@ body {
     display: none !important;
   }
 
-  /* On mobile: Move layer and compass map controls to top-left so they never collide with bottom route buttons */
+  /* On mobile: Move layer and compass map controls to top-left, bounded clear of zoom buttons */
   .map-floating-layer-controls {
     bottom: auto !important;
     top: 12px !important;
     left: 12px !important;
+    right: 54px !important;
+    flex-wrap: wrap !important;
     z-index: 900 !important;
     gap: 6px !important;
+  }
+
+  .leaflet-top.leaflet-right .leaflet-control-zoom {
+    margin-top: 12px !important;
+    margin-right: 10px !important;
   }
 
   .map-floating-layer-controls .btn-civic {
