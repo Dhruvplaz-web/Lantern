@@ -336,10 +336,25 @@ async def list_safe_havens(
     """
     if lat is not None and lon is not None:
         res = query_spatial_havens(lat=lat, lon=lon, radius_meters=radius_meters, haven_type=type)
+        havens = res["havens"]
+        coverage = res["coverage"]
+        # Phase 5: On fresh DBs with 0 spatial_pois rows inside Pune/PCMC, fall back to real POIs
+        # shipped in api/data/pune_osm_context.json.gz (zero browser Overpass calls, honest timing).
+        if len(havens) == 0:
+            from api.safety_overpass import lookup_preloaded_safe_havens
+            preloaded = lookup_preloaded_safe_havens(lat=lat, lon=lon, radius_meters=radius_meters, haven_type=type)
+            if preloaded:
+                havens = preloaded
+                coverage = {
+                    "level": "good" if len(preloaded) >= 10 else "limited",
+                    "count": len(preloaded),
+                    "source": "OpenStreetMap (preloaded Pune/PCMC extract, ODbL)",
+                    "notice": "Served from preloaded Pune/PCMC OSM extract (opening hours unverified unless marked 24/7).",
+                }
         return {
-            "count": len(res["havens"]),
-            "havens": res["havens"],
-            "coverage": res["coverage"]
+            "count": len(havens),
+            "havens": havens,
+            "coverage": coverage
         }
     havens = get_all_safe_havens(haven_type=type)
     return {

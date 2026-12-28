@@ -330,6 +330,82 @@ def _lookup_preload(s: float, w: float, n: float, e: float) -> Optional[Dict[str
     return out
 
 
+def lookup_preloaded_safe_havens(
+    lat: float,
+    lon: float,
+    radius_meters: int = 6500,
+    haven_type: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Returns real police/hospital/pharmacy/fuel POIs from the preloaded Pune/PCMC OSM extract
+    strictly within radius_meters. Used as a zero-Overpass fallback when spatial_pois is empty
+    (e.g., fresh deployment before Geofabrik import). Never fabricates 24/7 opening hours.
+    """
+    from api.database import haversine_distance_meters
+
+    index = _load_preload_index()
+    if index is None:
+        return []
+    ps, pw, pn, pe = index["bbox"]
+    if not (ps <= lat <= pn and pw <= lon <= pe):
+        return []
+
+    lat_pad = radius_meters / 110540.0
+    lon_pad = radius_meters / (111320.0 * max(0.2, math.cos(math.radians(lat))))
+    s, w, n, e = max(ps, lat - lat_pad), max(pw, lon - lon_pad), min(pn, lat + lat_pad), min(pe, lon + lon_pad)
+
+    r0 = int(math.floor(s / _PRELOAD_GRID_STEP))
+    r1 = int(math.floor(n / _PRELOAD_GRID_STEP))
+    c0 = int(math.floor(w / _PRELOAD_GRID_STEP))
+    c1 = int(math.floor(e / _PRELOAD_GRID_STEP))
+
+    place_ids: set[int] = set()
+    place_buckets = index["place_buckets"]
+    for rr in range(r0, r1 + 1):
+        for cc in range(c0, c1 + 1):
+            place_ids.update(place_buckets.get((rr, cc), ()))
+
+    type_map = {
+        "police": "police",
+        "hospital": "hospital",
+        "pharmacy": "pharmacy",
+        "fuel": "supermart_247",
+    }
+    results: List[Dict[str, Any]] = []
+    for idx in sorted(place_ids):
+        pl = index["places"][idx]
+        am = str(pl.get("amenity") or "").lower()
+        mapped = type_map.get(am)
+        if not mapped:
+            continue
+        if haven_type and mapped != haven_type:
+            continue
+        plat, plon = float(pl["lat"]), float(pl["lon"])
+        dist = haversine_distance_meters(lat, lon, plat, plon)
+        if dist > radius_meters:
+            continue
+        oh = pl.get("opening_hours")
+        is_24_7 = isinstance(oh, str) and "24/7" in oh.lower()
+        if am == "fuel" and not is_24_7:
+            continue
+        timing = str(oh).strip() if isinstance(oh, str) and oh.strip() else "Hours unverified"
+        results.append({
+            "id": f"preload_osm_{idx}",
+            "name": f"{am.title()} ({round(dist)} m)",
+            "type": mapped,
+            "coordinates": [plat, plon],
+            "address": f"Near ({plat:.4f}, {plon:.4f})",
+            "timing": timing,
+            "hoursConfidence": "verified_24_7" if is_24_7 else ("likely" if mapped in ("police", "hospital") else "unknown"),
+            "is24x7": is_24_7,
+            "distance_meters": round(dist),
+            "source": index["source"],
+            "verifiedBy": "OpenStreetMap (preloaded extract, ODbL)",
+        })
+    results.sort(key=lambda h: h["distance_meters"])
+    return results[:120]
+
+
 def _tile_coords_for_bbox(s: float, w: float, n: float, e: float) -> List[Tuple[float, float, float, float]]:
     step = PERSISTENT_TILE_STEP
     r0 = int(math.floor(s / step))
