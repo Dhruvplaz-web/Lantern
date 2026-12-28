@@ -55,7 +55,7 @@ const ROLE_META: Record<'commuter' | 'admin' | 'volunteer' | 'enterprise', RoleM
   },
   admin: {
     id: 'admin',
-    tabLabel: 'Admin',
+    tabLabel: 'Civic Admin',
     badge: 'Civic Administration Gateway',
     title: 'Civic Municipal Admin Login',
     description:

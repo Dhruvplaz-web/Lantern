@@ -90,17 +90,30 @@ export const NocturnalWeatherCard: React.FC<NocturnalWeatherCardProps> = ({
     isLive: true
   });
 
-  // Load real-time live weather on mount or coordinates update
+  // Load real-time live weather on mount, coordinate change, every 5 min, and when tab returns online/visible
   useEffect(() => {
     let isMounted = true;
-    fetchLiveIndiaWeather(currentCoordinates).then(data => {
-      if (isMounted) {
-        setWeather(data);
-        setLastRefreshed(data.lastUpdated || 'Just now');
-      }
-    });
+    const syncWeather = () => {
+      if (!currentCoordinates) return;
+      fetchLiveIndiaWeather(currentCoordinates).then(data => {
+        if (isMounted) {
+          setWeather(data);
+          setLastRefreshed(data.lastUpdated || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+        }
+      });
+    };
+    syncWeather();
+    const interval = setInterval(syncWeather, 5 * 60 * 1000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') syncWeather();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', syncWeather);
     return () => {
       isMounted = false;
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', syncWeather);
     };
   }, [currentCoordinates?.[0], currentCoordinates?.[1]]);
 

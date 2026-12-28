@@ -1,0 +1,182 @@
+"""
+Read-only adapter for the curated pan-India SQLite places database (data/lantern_places.sqlite).
+
+Safety & honesty rules:
+- Opens strictly read-only (`?mode=ro`); never mutates the dataset.
+- Returns only rows with `in_production = 1` AND `sources.licence_cleared = 1`.
+  (Automatically excludes unverified-licence sources like `bprd_police_2019`.)
+- Never presents `health_sub_center` as an emergency hospital.
+- Never fabricates "24/7" opening hours when `opening_hours` is missing.
+- Gracefully returns empty results if the SQLite file is absent (e.g. fresh cloud deploy).
+"""
+
+from __future__ import annotations
+
+from contextlib import closing
+import math
+import os
+import sqlite3
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+_DEFAULT_DB_PATH = _REPO_ROOT / "data" / "lantern_places.sqlite"
+
+# Map curated DB categories -> SafeHavenType (strictly excluding health_sub_center and street_lamp)
+_CATEGORY_MAP: Dict[str, Tuple[str, str]] = {
+    "police": ("police", "Police Station"),
+    "hospital": ("hospital", "Hospital"),
+    "health_district_hospital": ("hospital", "District Hospital"),
+    "health_community_health_centre": ("hospital", "Community Health Centre"),
+    "health_taluk_hospital": ("hospital", "Taluk Hospital"),
+    "pharmacy": ("pharmacy", "Pharmacy"),
+    "bus_station": ("transit_hub", "Bus Station"),
+    "railway_station": ("transit_hub", "Railway Station"),
+    "metro_station": ("transit_hub", "Metro Station"),
+    "fuel": ("commercial_refuge", "Fuel Station"),
+}
+
+_SOURCE_LABELS: Dict[str, str] = {
+    "osm": "OpenStreetMap (ODbL)",
+    "nic_health": "NIC Health Directory (GODL-India)",
+}
+
+# Per-haven-type fetch quotas so police and hospitals are never crowded out by pharmacies/fuel
+_TYPE_QUOTAS: Dict[str, int] = {
+    "police": 20,
+    "hospital": 20,
+    "pharmacy": 15,
+    "transit_hub": 10,
+    "commercial_refuge": 10,
+}
+
+
+def resolve_places_db_path() -> Optional[Path]:
+    raw = os.getenv("LANTERN_PLACES_DB", "").strip()
+    candidate = Path(raw) if raw else _DEFAULT_DB_PATH
+    if candidate.is_file():
+        return candidate
+    return None
+
+
+def _connect_ro(path: Path) -> sqlite3.Connection:
+    uri = f"file:{path.as_posix()}?mode=ro"
+    conn = sqlite3.connect(uri, uri=True, timeout=3.0)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def _haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    r = 6_371_000.0
+    p1 = math.radians(lat1)
+    p2 = math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+
+
+def places_db_status() -> Dict[str, Any]:
+    path = resolve_places_db_path()
+    if not path:
+        return {"connected": False, "path": None, "production_places": 0}
+    try:
+        with closing(_connect_ro(path)) as conn:
+            total = conn.execute(
+                """
+                SELECT COUNT(*) FROM places p
+                JOIN sources s ON s.source = p.source
+                WHERE p.in_production = 1 AND s.licence_cleared = 1
+                """
+            ).fetchone()[0]
+        return {"connected": True, "path": str(path.name), "production_places": int(total)}
+    except Exception as exc:
+        return {"connected": False, "error": type(exc).__name__, "production_places": 0}
+
+
+def query_places_db_havens(
+    lat: float,
+    lon: float,
+    radius_meters: int = 6500,
+    haven_type: Optional[str] = None,
+    max_total: int = 75,
+) -> List[Dict[str, Any]]:
+    path = resolve_places_db_path()
+    if not path:
+        return []
+
+    categories = [
+        cat for cat, (mapped_type, _) in _CATEGORY_MAP.items()
+        if not haven_type or mapped_type == haven_type
+    ]
+    if not categories:
+        return []
+
+    lat_delta = radius_meters / 111_000.0
+    lon_scale = max(0.2, math.cos(math.radians(lat)))
+    lon_delta = radius_meters / (111_000.0 * lon_scale)
+    min_lat, max_lat = lat - lat_delta, lat + lat_delta
+    min_lon, max_lon = lon - lon_delta, lon + lon_delta
+
+    placeholders = ",".join("?" for _ in categories)
+    params: List[Any] = [*categories, min_lat, max_lat, min_lon, max_lon]
+
+    sql = f"""
+        SELECT p.id, p.source, p.category, p.name, p.lat, p.lon,
+               p.district, p.state, p.opening_hours, p.phone, p.source_date
+        FROM places p
+        JOIN sources s ON s.source = p.source
+        WHERE p.in_production = 1
+          AND s.licence_cleared = 1
+          AND p.category IN ({placeholders})
+          AND p.lat BETWEEN ? AND ?
+          AND p.lon BETWEEN ? AND ?
+        LIMIT 800
+    """
+
+    try:
+        with closing(_connect_ro(path)) as conn:
+            rows = conn.execute(sql, params).fetchall()
+    except Exception:
+        return []
+
+    buckets: Dict[str, List[Tuple[float, Dict[str, Any]]]] = {}
+    for row in rows:
+        rlat = float(row["lat"])
+        rlon = float(row["lon"])
+        dist = _haversine_m(lat, lon, rlat, rlon)
+        if dist > radius_meters:
+            continue
+        mapped_type, default_label = _CATEGORY_MAP[row["category"]]
+        name = (row["name"] or "").strip() or f"{default_label} ({row['district'] or row['state'] or 'Nearby'})"
+        hours = (row["opening_hours"] or "").strip()
+        is_247 = hours == "24/7"
+        phone = (row["phone"] or "").strip() or ("112" if mapped_type == "police" else "")
+        area = ", ".join(x for x in (row["district"], row["state"]) if x) or "India"
+        src_label = _SOURCE_LABELS.get(row["source"], row["source"])
+        if row["source_date"]:
+            src_label = f"{src_label} · {row['source_date']}"
+
+        haven: Dict[str, Any] = {
+            "id": f"places_{row['id']}",
+            "name": name,
+            "type": mapped_type,
+            "coordinates": [rlat, rlon],
+            "address": area,
+            "timing": "24/7 (OpenStreetMap)" if is_247 else (hours if hours else "Hours unknown"),
+            "hoursConfidence": "verified_24_7" if is_247 else "unknown",
+            "contact": phone,
+            "verifiedBy": src_label,
+            "source": "places_db",
+            "distanceMeters": round(dist),
+        }
+        buckets.setdefault(mapped_type, []).append((dist, haven))
+
+    results: List[Dict[str, Any]] = []
+    for htype, items in buckets.items():
+        items.sort(key=lambda pair: pair[0])
+        quota = max_total if haven_type else _TYPE_QUOTAS.get(htype, 10)
+        results.extend(item for _, item in items[:quota])
+
+    results.sort(key=lambda h: h["distanceMeters"])
+    return results[:max_total]

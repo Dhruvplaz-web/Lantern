@@ -308,6 +308,7 @@ def _db_persistence_status() -> Dict[str, Any]:
 
 @app.get("/api/health")
 async def health_check():
+    from api.places_db import places_db_status
     return {
         "status": "online",
         "system": "Lantern Routing Engine",
@@ -315,6 +316,7 @@ async def health_check():
         "database": "SQLite (api/lantern_local.db)",  # Postgres is not implemented; DATABASE_URL is ignored
         "db_persistence": _db_persistence_status(),
         "osm_safe_havens": _osm_import_status(),
+        "places_db": places_db_status(),
         "anti_redlining": True,
         "un_sdgs": ["SDG-5 Gender Equality", "SDG-11 Sustainable Cities"]
     }
@@ -335,6 +337,21 @@ async def list_safe_havens(
     Returns per-city coverage metadata ('good', 'limited', 'none') instead of leaking Pune records.
     """
     if lat is not None and lon is not None:
+        # 1. Primary: licence-cleared read-only pan-India places DB when available on disk
+        from api.places_db import query_places_db_havens
+        db_havens = query_places_db_havens(lat=lat, lon=lon, radius_meters=radius_meters, haven_type=type)
+        if db_havens:
+            return {
+                "count": len(db_havens),
+                "havens": db_havens,
+                "coverage": {
+                    "level": "good" if len(db_havens) >= 10 else "limited",
+                    "count": len(db_havens),
+                    "source": "Curated pan-India SQLite places DB (licence-cleared sources)",
+                    "notice": "Opening hours shown only when present in source data; unverified rows marked 'Hours unknown'.",
+                },
+            }
+
         res = query_spatial_havens(lat=lat, lon=lon, radius_meters=radius_meters, haven_type=type)
         havens = res["havens"]
         coverage = res["coverage"]

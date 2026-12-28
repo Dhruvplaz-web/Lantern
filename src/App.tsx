@@ -2095,15 +2095,77 @@ export const App: React.FC = () => {
         />
       </Suspense>
 
-      {/* Emergency 112 SOS Cockpit Modal */}
-      <EmergencySosModal
-        isOpen={isSosOpen}
-        onClose={() => setIsSosOpen(false)}
-        currentPosition={activeUserCoordinates}
-        activeRouteName={activeRoute.name}
-        crossTrackDistanceMeters={telemetry.crossTrackDistanceMeters}
-        tripId={trackingTripId}
-      />
+      {/* Emergency 112 SOS Cockpit Modal (isolated with direct dial fallback so SOS can never black out the screen) */}
+      <ErrorBoundary
+        fallback={
+          isSosOpen ? (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Emergency SOS fallback"
+              style={{
+                position: 'fixed',
+                inset: 0,
+                zIndex: 100000,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: 'rgba(8, 12, 20, 0.9)',
+                padding: '16px',
+              }}
+            >
+              <div
+                style={{
+                  width: '100%',
+                  maxWidth: '360px',
+                  backgroundColor: '#12151e',
+                  border: '1px solid rgba(239, 68, 68, 0.5)',
+                  borderRadius: '14px',
+                  padding: '20px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '12px',
+                  color: '#f8fafc',
+                }}
+              >
+                <div style={{ fontSize: '15px', fontWeight: 800, color: '#fca5a5' }}>
+                  Emergency Quick Dial
+                </div>
+                <div style={{ fontSize: '12px', color: '#cbd5e1', lineHeight: 1.45 }}>
+                  The SOS screen hit an unexpected error, but direct emergency calling still works right away:
+                </div>
+                <a href="tel:112" style={{ textAlign: 'center', padding: '12px', borderRadius: '10px', backgroundColor: '#dc2626', color: '#fff', fontWeight: 800, fontSize: '15px', textDecoration: 'none' }}>
+                  Call 112 (Emergency)
+                </a>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                  <a href="tel:181" style={{ textAlign: 'center', padding: '10px', borderRadius: '8px', backgroundColor: 'rgba(239, 68, 68, 0.16)', border: '1px solid rgba(239, 68, 68, 0.4)', color: '#fecaca', fontWeight: 700, fontSize: '13px', textDecoration: 'none' }}>
+                    Women 181
+                  </a>
+                  <a href="tel:1091" style={{ textAlign: 'center', padding: '10px', borderRadius: '8px', backgroundColor: 'rgba(239, 68, 68, 0.16)', border: '1px solid rgba(239, 68, 68, 0.4)', color: '#fecaca', fontWeight: 700, fontSize: '13px', textDecoration: 'none' }}>
+                    Women 1091
+                  </a>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsSosOpen(false)}
+                  style={{ padding: '8px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.18)', backgroundColor: 'transparent', color: '#cbd5e1', cursor: 'pointer', fontSize: '12px', fontWeight: 600 }}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          ) : null
+        }
+      >
+        <EmergencySosModal
+          isOpen={isSosOpen}
+          onClose={() => setIsSosOpen(false)}
+          currentPosition={activeUserCoordinates}
+          activeRouteName={activeRoute.name}
+          crossTrackDistanceMeters={telemetry.crossTrackDistanceMeters}
+          tripId={trackingTripId}
+        />
+      </ErrorBoundary>
 
       {/* Safe Cab & Auto Ride Shield Modal (demo flag only) */}
       {FEATURES.demoDashboards && (
