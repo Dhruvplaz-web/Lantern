@@ -545,7 +545,7 @@ export const Header: React.FC<Props> = ({
               fontWeight: 700,
               cursor: 'pointer'
             }}
-            title="Log in as Commuter, Civic Admin, or Suraksha Sahayak"
+            title="Log in as Commuter, Civic Admin, Suraksha Sahayak, or Enterprise"
           >
             <User size={13} />
             <span className="btn-label">Login / Select Role</span>

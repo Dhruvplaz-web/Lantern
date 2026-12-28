@@ -1258,7 +1258,7 @@ export const App: React.FC = () => {
           {userRole === 'volunteer' && (
             <section className="sidebar-section">
               <div role="note" data-testid="demo-data-banner" style={{ margin: '0 0 8px', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--accent-amber)', backgroundColor: 'rgba(245,158,11,0.12)', fontSize: '11px', color: '#fde68a' }}>
-                Demo data: this dashboard shows made-up sample people and trips. It is not connected to real accounts yet.
+                Local workspace: alerts and status changes are saved in this browser and are not connected to live dispatch.
               </div>
               <ErrorBoundary fallbackTitle="Volunteer Cockpit Error">
                 <Suspense fallback={<div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>Loading Volunteer Cockpit...</div>}>
@@ -1271,7 +1271,7 @@ export const App: React.FC = () => {
           {userRole === 'enterprise' && (
             <section className="sidebar-section">
               <div role="note" data-testid="demo-data-banner" style={{ margin: '0 0 8px', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--accent-amber)', backgroundColor: 'rgba(245,158,11,0.12)', fontSize: '11px', color: '#fde68a' }}>
-                Demo data: this dashboard shows made-up sample people and trips. It is not connected to real accounts yet.
+                Local workspace: roster rows and status updates are saved in this browser (no live fleet GPS connected).
               </div>
               <ErrorBoundary fallbackTitle="Enterprise Transport Cockpit Error">
                 <Suspense fallback={<div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>Loading Enterprise Cockpit...</div>}>

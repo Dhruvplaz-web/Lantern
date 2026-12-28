@@ -1,24 +1,26 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import L from 'leaflet';
 import { getBaseTileConfig } from '../../config/mapTiles';
-import { 
-  Building2, 
-  ShieldCheck, 
-  AlertTriangle, 
-  Car, 
-  Upload, 
-  Download, 
-  Clock, 
-  MapPin, 
-  Phone, 
-  CheckCircle2, 
-  Search, 
-  ChevronRight,
+import {
+  Building2,
+  ShieldCheck,
+  AlertTriangle,
+  Car,
+  Upload,
+  Download,
+  Clock,
+  MapPin,
+  Phone,
+  CheckCircle2,
+  Search,
   ExternalLink,
   Lock,
   FileSpreadsheet,
   Navigation,
-  Award
+  Award,
+  Plus,
+  RotateCcw,
+  Trash2,
 } from 'lucide-react';
 import { ComplianceCertificateModal } from './ComplianceCertificateModal';
 
@@ -26,7 +28,7 @@ export interface ShiftEmployeeRecord {
   id: string;
   employeeName: string;
   department: string;
-  shiftWindow: string; // e.g. "20:00 - 04:30 IST"
+  shiftWindow: string;
   cabNumber: string;
   driverName: string;
   driverPhone: string;
@@ -39,6 +41,8 @@ export interface ShiftEmployeeRecord {
   escortVerified: boolean;
   coordinates?: [number, number];
 }
+
+const STORAGE_ROSTER_KEY = 'lantern_enterprise_roster_v1';
 
 function parseCsvLine(line: string): string[] {
   const result: string[] = [];
@@ -56,112 +60,144 @@ function parseCsvLine(line: string): string[] {
     }
   }
   result.push(current.trim());
-  return result.map(c => c.replace(/^["']|["']$/g, '').trim());
+  return result.map((c) => c.replace(/^["']|["']$/g, '').trim());
 }
 
 const INITIAL_ROSTER: ShiftEmployeeRecord[] = [
   {
     id: 'EMP-9021',
-    employeeName: 'Ananya Sharma',
-    department: 'Cloud Ops / SRE',
+    employeeName: 'Ananya Sharma (sample)',
+    department: 'Cloud Ops',
     shiftWindow: '21:00 - 05:30 IST',
     cabNumber: 'MH 12 QX 4492',
     driverName: 'Ramesh Pawar',
-    driverPhone: '+91 98220 11982',
-    vendorName: 'Hinjawadi Fleet Logistics',
-    pickupAddress: 'Hinjawadi Phase 3 SEZ, Pune',
-    dropAddress: 'Kothrud Stand, Pune',
+    driverPhone: '',
+    vendorName: 'Sample Fleet A',
+    pickupAddress: 'Hinjawadi Phase 3, Pune',
+    dropAddress: 'Kothrud, Pune',
     status: 'in_transit',
     crossTrackMeters: 14,
-    lastPing: '20 seconds ago',
+    lastPing: 'Sample entry',
     escortVerified: true,
-    coordinates: [18.5912, 73.7389]
+    coordinates: [18.5912, 73.7389],
   },
   {
     id: 'EMP-9044',
-    employeeName: 'Priya Iyer',
-    department: 'Financial Crime / AML',
+    employeeName: 'Priya Iyer (sample)',
+    department: 'Operations',
     shiftWindow: '22:00 - 06:30 IST',
     cabNumber: 'MH 14 TR 7810',
     driverName: 'Sanjay Ghorpade',
-    driverPhone: '+91 98902 44321',
-    vendorName: 'SwiftTransit Corporate',
-    pickupAddress: 'Magarpatta Cybercity, Tower 7',
-    dropAddress: 'Viman Nagar, Datta Mandir Chowk',
+    driverPhone: '',
+    vendorName: 'Sample Fleet B',
+    pickupAddress: 'Magarpatta, Pune',
+    dropAddress: 'Viman Nagar, Pune',
     status: 'in_transit',
     crossTrackMeters: 22,
-    lastPing: '45 seconds ago',
+    lastPing: 'Sample entry',
     escortVerified: true,
-    coordinates: [18.5185, 73.8420]
+    coordinates: [18.5185, 73.842],
   },
   {
     id: 'EMP-9108',
-    employeeName: 'Meera Deshmukh',
-    department: 'Global Security Operations Center',
+    employeeName: 'Meera Deshmukh (sample)',
+    department: 'Security Ops',
     shiftWindow: '20:30 - 05:00 IST',
     cabNumber: 'MH 12 JK 3110',
     driverName: 'Vikas Jadhav',
-    driverPhone: '+91 97654 33210',
-    vendorName: 'CityShield Mobility',
-    pickupAddress: 'EON IT Park, Kharadi',
-    dropAddress: 'Baner High Street, Pune',
+    driverPhone: '',
+    vendorName: 'Sample Fleet C',
+    pickupAddress: 'Kharadi, Pune',
+    dropAddress: 'Baner, Pune',
     status: 'deviation_alert',
     crossTrackMeters: 94,
-    lastPing: '8 seconds ago',
+    lastPing: 'Sample entry',
     escortVerified: false,
-    coordinates: [18.5550, 73.7925]
+    coordinates: [18.555, 73.7925],
   },
   {
     id: 'EMP-8991',
-    employeeName: 'Tanvi Kulkarni',
-    department: 'Customer Escalations',
+    employeeName: 'Tanvi Kulkarni (sample)',
+    department: 'Support',
     shiftWindow: '19:00 - 03:30 IST',
     cabNumber: 'MH 12 AB 9988',
     driverName: 'Mahesh Gaikwad',
-    driverPhone: '+91 98228 90123',
-    vendorName: 'Hinjawadi Fleet Logistics',
-    pickupAddress: 'Senapati Bapat Road Tech Zone',
-    dropAddress: 'Aundh Gaon, Pune',
+    driverPhone: '',
+    vendorName: 'Sample Fleet A',
+    pickupAddress: 'SB Road, Pune',
+    dropAddress: 'Aundh, Pune',
     status: 'safe_arrival',
     crossTrackMeters: 6,
-    lastPing: 'Completed at 03:28 IST',
+    lastPing: 'Sample entry',
     escortVerified: true,
-    coordinates: [18.5365, 73.8315]
-  }
+    coordinates: [18.5365, 73.8315],
+  },
 ];
 
+function loadRoster(): ShiftEmployeeRecord[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_ROSTER_KEY);
+    if (!raw) return INITIAL_ROSTER;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : INITIAL_ROSTER;
+  } catch {
+    return INITIAL_ROSTER;
+  }
+}
+
 export const EnterpriseCockpit: React.FC = () => {
-  const [roster, setRoster] = useState<ShiftEmployeeRecord[]>(INITIAL_ROSTER);
+  const [roster, setRoster] = useState<ShiftEmployeeRecord[]>(() =>
+    typeof window !== 'undefined' ? loadRoster() : INITIAL_ROSTER
+  );
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [selectedEmp, setSelectedEmp] = useState<ShiftEmployeeRecord | null>(INITIAL_ROSTER[2]);
-  const [isExporting, setIsExporting] = useState<boolean>(false);
+  const [selectedId, setSelectedId] = useState<string | null>(() => roster[2]?.id ?? roster[0]?.id ?? null);
   const [auditBanner, setAuditBanner] = useState<string | null>(null);
   const [showCertModal, setShowCertModal] = useState<boolean>(false);
+  const [showAddForm, setShowAddForm] = useState<boolean>(false);
 
+  const [newName, setNewName] = useState('');
+  const [newDept, setNewDept] = useState('');
+  const [newCab, setNewCab] = useState('');
+  const [newDriver, setNewDriver] = useState('');
+  const [newPhone, setNewPhone] = useState('');
+  const [newPickup, setNewPickup] = useState('');
+  const [newDrop, setNewDrop] = useState('');
+  const [newShift, setNewShift] = useState('21:00 - 05:30 IST');
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const fleetMapContainerRef = useRef<HTMLDivElement>(null);
   const fleetMapInstanceRef = useRef<L.Map | null>(null);
   const fleetMarkersGroupRef = useRef<L.LayerGroup | null>(null);
 
   useEffect(() => {
-    if (!fleetMapContainerRef.current || fleetMapInstanceRef.current) return;
+    try {
+      localStorage.setItem(STORAGE_ROSTER_KEY, JSON.stringify(roster));
+    } catch {
+      // Keep working in memory if storage is unavailable.
+    }
+  }, [roster]);
 
+  const selectedEmp = useMemo(
+    () => roster.find((r) => r.id === selectedId) ?? null,
+    [roster, selectedId]
+  );
+
+  useEffect(() => {
+    if (!fleetMapContainerRef.current || fleetMapInstanceRef.current) return;
     const map = L.map(fleetMapContainerRef.current, {
-      center: [18.5500, 73.8100],
+      center: [18.55, 73.81],
       zoom: 12,
       zoomControl: false,
-      attributionControl: true
+      attributionControl: true,
     });
-
     const baseTiles = getBaseTileConfig();
     L.tileLayer(baseTiles.url, {
       attribution: baseTiles.attribution,
-      maxZoom: baseTiles.maxZoom
+      maxZoom: baseTiles.maxZoom,
     }).addTo(map);
-
     fleetMarkersGroupRef.current = L.layerGroup().addTo(map);
     fleetMapInstanceRef.current = map;
-
     return () => {
       map.remove();
       fleetMapInstanceRef.current = null;
@@ -172,854 +208,586 @@ export const EnterpriseCockpit: React.FC = () => {
     const map = fleetMapInstanceRef.current;
     const group = fleetMarkersGroupRef.current;
     if (!map || !group) return;
-
     group.clearLayers();
-
     const bounds: [number, number][] = [];
-
-    roster.forEach(emp => {
+    roster.forEach((emp) => {
       if (!emp.coordinates) return;
       bounds.push(emp.coordinates);
-
       const isAlert = emp.status === 'deviation_alert';
       const isArrived = emp.status === 'safe_arrival';
-      const color = isAlert ? '#ef4444' : isArrived ? '#3b82f6' : '#10b981';
-
-      // 50m Geofence aura circle
-      const geofenceCircle = L.circle(emp.coordinates, {
-        radius: isAlert ? 90 : 50,
-        color: color,
-        weight: 1.5,
+      const color = isAlert ? '#ef4444' : isArrived ? '#10b981' : '#3b82f6';
+      group.addLayer(
+        L.circle(emp.coordinates, {
+          radius: isAlert ? 90 : 50,
+          color,
+          weight: 1.5,
+          fillColor: color,
+          fillOpacity: isAlert ? 0.22 : 0.12,
+          dashArray: isAlert ? '4, 4' : undefined,
+        })
+      );
+      const marker = L.circleMarker(emp.coordinates, {
+        radius: 7,
+        color: '#ffffff',
+        weight: 2,
         fillColor: color,
-        fillOpacity: isAlert ? 0.25 : 0.12,
-        dashArray: isAlert ? '4, 4' : undefined
+        fillOpacity: 1,
       });
-      group.addLayer(geofenceCircle);
-
-      // Cab vehicle marker
-      const cabIcon = L.divIcon({
-        className: 'enterprise-cab-marker',
-        html: `
-          <div style="position:relative; width:30px; height:30px; display:flex; align-items:center; justify-content:center; cursor:pointer;">
-            <div style="position:absolute; width:30px; height:30px; border-radius:50%; background:${color}33; animation:${isAlert ? 'pulse-ring 1.2s infinite' : 'none'};"></div>
-            <div style="background:${color}; color:#fff; width:22px; height:22px; border-radius:50%; display:flex; align-items:center; justify-content:center; border:2px solid #fff; box-shadow:0 2px 8px rgba(0,0,0,0.4); font-size:11px;">
-              🚕
-            </div>
-          </div>
-        `,
-        iconSize: [30, 30],
-        iconAnchor: [15, 15]
-      });
-
-      const marker = L.marker(emp.coordinates, { icon: cabIcon });
-      marker.on('click', () => setSelectedEmp(emp));
-      marker.bindTooltip(`
-        <div style="font-family:'Inter',sans-serif; font-size:11px;">
-          <strong>${emp.cabNumber}</strong> (${emp.driverName})<br/>
-          <span>Commuter: ${emp.employeeName}</span><br/>
-          <span style="color:${color}; font-weight:800;">Status: ${emp.status.toUpperCase()}</span><br/>
-          <span>Detour: ${emp.crossTrackMeters}m</span>
-        </div>
-      `, { sticky: true });
-
+      marker.on('click', () => setSelectedId(emp.id));
+      marker.bindTooltip(`${emp.cabNumber} · ${emp.employeeName} (${emp.status.replace(/_/g, ' ')})`, { sticky: true });
       group.addLayer(marker);
     });
-
     if (bounds.length > 0) {
-      map.fitBounds(L.latLngBounds(bounds), { padding: [30, 30], maxZoom: 14 });
+      map.fitBounds(L.latLngBounds(bounds), { padding: [24, 24], maxZoom: 14 });
     }
   }, [roster]);
 
   useEffect(() => {
     if (selectedEmp?.coordinates && fleetMapInstanceRef.current) {
-      fleetMapInstanceRef.current.flyTo(selectedEmp.coordinates, 15, { animate: true, duration: 0.8 });
+      fleetMapInstanceRef.current.flyTo(selectedEmp.coordinates, 14, { animate: true, duration: 0.6 });
     }
-  }, [selectedEmp]);
+  }, [selectedEmp?.id]);
 
   const filteredRoster = useMemo(() => {
-    return roster.filter(rec => {
+    const q = searchQuery.toLowerCase();
+    return roster.filter((rec) => {
       const matchesFilter = filterStatus === 'all' || rec.status === filterStatus;
-      const matchesSearch = 
-        rec.employeeName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        rec.cabNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        rec.department.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        rec.id.toLowerCase().includes(searchQuery.toLowerCase());
+      const matchesSearch =
+        !q ||
+        rec.employeeName.toLowerCase().includes(q) ||
+        rec.cabNumber.toLowerCase().includes(q) ||
+        rec.department.toLowerCase().includes(q) ||
+        rec.id.toLowerCase().includes(q);
       return matchesFilter && matchesSearch;
     });
   }, [roster, filterStatus, searchQuery]);
 
-  // Aggregate Metrics
   const totalEmployees = roster.length;
-  const inTransitCount = roster.filter(r => r.status === 'in_transit').length;
-  const alertCount = roster.filter(r => r.status === 'deviation_alert').length;
-  const complianceRate = Math.round(((totalEmployees - alertCount) / totalEmployees) * 100);
+  const inTransitCount = roster.filter((r) => r.status === 'in_transit').length;
+  const alertCount = roster.filter((r) => r.status === 'deviation_alert').length;
+  const arrivedCount = roster.filter((r) => r.status === 'safe_arrival').length;
+  const complianceRate = totalEmployees > 0 ? Math.round(((totalEmployees - alertCount) / totalEmployees) * 100) : 100;
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const flashBanner = (msg: string) => {
+    setAuditBanner(msg);
+    setTimeout(() => setAuditBanner(null), 6000);
+  };
 
-  const handleGenerateAuditReport = () => {
-    setIsExporting(true);
-    setTimeout(() => {
-      setIsExporting(false);
-      const csvHeader = 'Employee ID,Employee Name,Department,Shift Window,Cab Plate,Driver Name,Driver Phone,Vendor,Pickup Address,Drop Address,Status,CrossTrack Meters,Escort Verified,Audit Timestamp\n';
-      const csvRows = roster.map(r => 
-        `"${r.id}","${r.employeeName}","${r.department}","${r.shiftWindow}","${r.cabNumber}","${r.driverName}","${r.driverPhone}","${r.vendorName}","${r.pickupAddress}","${r.dropAddress}","${r.status}",${r.crossTrackMeters},${r.escortVerified ? 'YES' : 'NO'},"${new Date().toISOString()}"`
-      ).join('\n');
-
-      const blob = new Blob([csvHeader + csvRows], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.setAttribute('href', url);
-      link.setAttribute('download', `lantern-shift-roster-export-${new Date().toISOString().slice(0, 10)}.csv`);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-
-      setAuditBanner(`Roster export downloaded (${roster.length} rows). This is a data export, not a compliance certificate.`);
-      setTimeout(() => setAuditBanner(null), 8000);
-    }, 900);
+  const handleExportCsv = () => {
+    const csvHeader =
+      'Employee ID,Employee Name,Department,Shift Window,Cab Plate,Driver Name,Driver Phone,Vendor,Pickup Address,Drop Address,Status,CrossTrack Meters,Escort Verified,Export Timestamp\n';
+    const csvRows = roster
+      .map(
+        (r) =>
+          `"${r.id}","${r.employeeName}","${r.department}","${r.shiftWindow}","${r.cabNumber}","${r.driverName}","${r.driverPhone}","${r.vendorName}","${r.pickupAddress}","${r.dropAddress}","${r.status}",${r.crossTrackMeters},${r.escortVerified ? 'YES' : 'NO'},"${new Date().toISOString()}"`
+      )
+      .join('\n');
+    const url = URL.createObjectURL(new Blob([csvHeader + csvRows], { type: 'text/csv;charset=utf-8;' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `lantern-shift-roster-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    flashBanner(`Exported ${roster.length} roster rows to CSV (local data export, not a legal certificate).`);
   };
 
   const handleDownloadTemplate = () => {
-    const template = 'Employee ID,Employee Name,Department,Shift Window,Cab Number,Driver Name,Driver Phone,Vendor Name,Pickup Address,Drop Address\n' +
-      'EMP-1001,Kavita Nair,Data Engineering,21:00 - 05:30 IST,MH 12 AB 1234,Ganesh Shinde,+91 98220 00111,SwiftTransit,Hinjawadi Phase 1,Baner Main Road\n' +
-      'EMP-1002,Sneha Patil,DevOps & Cloud,22:00 - 06:30 IST,MH 14 CD 5678,Sunil Jadhav,+91 98220 00222,Hinjawadi Logistics,Magarpatta Tower 3,Kalyani Nagar';
-    const blob = new Blob([template], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
+    const template =
+      'Employee ID,Employee Name,Department,Shift Window,Cab Number,Driver Name,Driver Phone,Vendor Name,Pickup Address,Drop Address\n' +
+      'EMP-1001,Kavita Nair,Data Engineering,21:00 - 05:30 IST,MH 12 AB 1234,Ganesh Shinde,,Fleet Vendor,Hinjawadi Phase 1,Baner Main Road\n' +
+      'EMP-1002,Sneha Patil,Cloud Ops,22:00 - 06:30 IST,MH 14 CD 5678,Sunil Jadhav,,Fleet Vendor,Magarpatta,Kalyani Nagar';
+    const url = URL.createObjectURL(new Blob([template], { type: 'text/csv;charset=utf-8;' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'surakshit_shift_roster_template.csv';
-    document.body.appendChild(link);
+    link.download = 'lantern_shift_roster_template.csv';
     link.click();
-    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
-
     const reader = new FileReader();
     reader.onload = (e) => {
       const text = e.target?.result as string;
       if (!text) return;
-
-      const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+      const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
       if (lines.length < 2) {
-        alert('Invalid CSV: Please include at least one employee record row below the header.');
+        flashBanner('CSV needs a header row and at least one data row.');
         return;
       }
-
       const parsed: ShiftEmployeeRecord[] = [];
-      // Skip header row
       for (let i = 1; i < lines.length; i++) {
         const cols = parseCsvLine(lines[i]);
         if (cols.length >= 6) {
           parsed.push({
-            id: cols[0] || `EMP-${Math.floor(1000 + Math.random() * 9000)}`,
-            employeeName: cols[1] || 'Corporate Commuter',
+            id: cols[0] || `EMP-${Date.now()}-${i}`,
+            employeeName: cols[1] || 'Employee',
             department: cols[2] || 'Operations',
             shiftWindow: cols[3] || '20:00 - 04:30 IST',
-            cabNumber: cols[4] || 'MH 12 XX 0000',
-            driverName: cols[5] || 'Assigned Driver',
+            cabNumber: cols[4] || 'Unassigned',
+            driverName: cols[5] || 'Unassigned',
             driverPhone: cols[6] || '',
-            vendorName: cols[7] || 'Corporate Transport Fleet',
-            pickupAddress: cols[8] || 'Corporate Tech Park Campus',
-            dropAddress: cols[9] || 'Registered Residence',
+            vendorName: cols[7] || 'External Vendor',
+            pickupAddress: cols[8] || 'Pickup TBD',
+            dropAddress: cols[9] || 'Drop TBD',
             status: 'in_transit',
-            crossTrackMeters: Math.floor(8 + Math.random() * 25),
-            lastPing: 'Just now (CSV Ingestion)',
-            escortVerified: true,
-            coordinates: [18.5500 + (Math.random() * 0.08 - 0.04), 73.8000 + (Math.random() * 0.08 - 0.04)]
+            crossTrackMeters: 0,
+            lastPing: 'Imported from CSV (no live GPS)',
+            escortVerified: false,
           });
         }
       }
-
       if (parsed.length > 0) {
-        setRoster(prev => [...parsed, ...prev]);
-        setAuditBanner(`Successfully ingested ${parsed.length} shift transit records from "${file.name}". Real-time geofence monitoring active.`);
-        setTimeout(() => setAuditBanner(null), 8000);
+        setRoster((prev) => [...parsed, ...prev]);
+        setSelectedId(parsed[0].id);
+        flashBanner(`Loaded ${parsed.length} rows from "${file.name}" into browser storage (no live GPS connected).`);
       }
     };
     reader.readAsText(file);
-    // Reset file input
     event.target.value = '';
   };
 
+  const handleAddTrip = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newName.trim() || !newCab.trim()) return;
+    const record: ShiftEmployeeRecord = {
+      id: `EMP-${String(Date.now()).slice(-4)}`,
+      employeeName: newName.trim(),
+      department: newDept.trim() || 'Operations',
+      shiftWindow: newShift.trim() || '21:00 - 05:30 IST',
+      cabNumber: newCab.trim(),
+      driverName: newDriver.trim() || 'Unassigned',
+      driverPhone: newPhone.trim(),
+      vendorName: 'Manual Entry',
+      pickupAddress: newPickup.trim() || 'Pickup TBD',
+      dropAddress: newDrop.trim() || 'Drop TBD',
+      status: 'in_transit',
+      crossTrackMeters: 0,
+      lastPing: 'Added manually',
+      escortVerified: false,
+    };
+    setRoster((prev) => [record, ...prev]);
+    setSelectedId(record.id);
+    setNewName('');
+    setNewDept('');
+    setNewCab('');
+    setNewDriver('');
+    setNewPhone('');
+    setNewPickup('');
+    setNewDrop('');
+    setShowAddForm(false);
+    flashBanner(`Added ${record.employeeName} (${record.cabNumber}) to local roster.`);
+  };
+
+  const updateRecord = (id: string, patch: Partial<ShiftEmployeeRecord>) => {
+    setRoster((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch, lastPing: `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` } : r)));
+  };
+
+  const removeRecord = (id: string) => {
+    setRoster((prev) => prev.filter((r) => r.id !== id));
+    if (selectedId === id) setSelectedId(null);
+  };
+
+  const resetSample = () => {
+    setRoster(INITIAL_ROSTER);
+    setSelectedId(INITIAL_ROSTER[2].id);
+    setFilterStatus('all');
+    flashBanner('Sample roster restored.');
+  };
+
+  const inputStyle: React.CSSProperties = {
+    width: '100%',
+    boxSizing: 'border-box',
+    padding: '7px 10px',
+    borderRadius: '6px',
+    border: '1px solid var(--border-subtle)',
+    backgroundColor: 'var(--surface-card)',
+    color: 'var(--text-primary)',
+    fontSize: '12px',
+  };
+
   return (
-    <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      {/* Enterprise Header Badge */}
-      <div 
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }} data-testid="enterprise-cockpit">
+      {/* Header */}
+      <div
         style={{
-          display: 'flex', 
-          justifyContent: 'space-between', 
-          alignItems: 'center',
-          backgroundColor: 'var(--surface-elevated, #16181f)',
-          padding: '14px 18px',
-          borderRadius: '12px',
-          border: '1px solid rgba(255, 255, 255, 0.08)'
+          backgroundColor: 'rgba(59, 130, 246, 0.08)',
+          padding: '12px',
+          borderRadius: '10px',
+          border: '1px solid rgba(59, 130, 246, 0.25)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '10px',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <div 
-            style={{ 
-              width: '38px', 
-              height: '38px', 
-              borderRadius: '8px', 
-              backgroundColor: 'rgba(59, 130, 246, 0.16)', 
-              color: '#60a5fa',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              border: '1px solid rgba(59, 130, 246, 0.3)'
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+            <Building2 size={18} color="#60a5fa" style={{ flexShrink: 0 }} aria-hidden="true" />
+            <div style={{ minWidth: 0 }}>
+              <h2 style={{ fontSize: '14px', fontWeight: 800, margin: 0, color: 'var(--text-primary)' }}>
+                Enterprise Transport Desk
+              </h2>
+              <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+                Local Workspace · saved in this browser (no live GPS feed)
+              </div>
+            </div>
+          </div>
+          <span
+            style={{
+              fontSize: '9px',
+              fontWeight: 800,
+              padding: '2px 8px',
+              borderRadius: '999px',
+              backgroundColor: 'rgba(245, 158, 11, 0.16)',
+              color: '#fde68a',
+              border: '1px solid rgba(245, 158, 11, 0.35)',
             }}
           >
-            <Building2 size={20} />
-          </div>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <h2 style={{ fontSize: '15px', fontWeight: 800, margin: 0, color: 'var(--text-primary)' }}>
-                B2B Enterprise Cab Shield & Transport Desk
-              </h2>
-              <span 
-                style={{ 
-                  fontSize: '10px', 
-                  fontWeight: 800, 
-                  padding: '2px 8px', 
-                  borderRadius: '10px', 
-                  backgroundColor: 'rgba(16, 185, 129, 0.15)', 
-                  color: 'var(--safe-emerald)',
-                  border: '1px solid rgba(16, 185, 129, 0.3)'
-                }}
-              >
-                TENANT: TECH_MAHINDRA_HQ
-              </span>
-            </div>
-            <p style={{ margin: '2px 0 0', fontSize: '11px', color: 'var(--text-muted)' }}>
-              Night-shift commute monitoring (8:00 PM – 6:00 AM) · records for your own review
-            </p>
-          </div>
+            LOCAL DEMO
+          </span>
         </div>
 
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-          <input
-            type="file"
-            ref={fileInputRef}
-            accept=".csv,text/csv"
-            onChange={handleFileUpload}
-            style={{ display: 'none' }}
-          />
-
-          <button
-            type="button"
-            onClick={handleDownloadTemplate}
-            title="Download clean CSV shift roster template"
-            className="btn-civic"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '6px 10px',
-              fontSize: '11px',
-              fontWeight: 700,
-              backgroundColor: 'rgba(255, 255, 255, 0.04)',
-              border: '1px solid rgba(255, 255, 255, 0.08)',
-              borderRadius: '8px',
-              color: 'var(--text-secondary)',
-              cursor: 'pointer'
-            }}
-          >
-            <FileSpreadsheet size={13} />
-            <span>CSV Template</span>
+        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+          <input type="file" ref={fileInputRef} accept=".csv,text/csv" onChange={handleFileUpload} style={{ display: 'none' }} />
+          <button type="button" onClick={() => setShowAddForm((v) => !v)} className="btn-civic btn-primary-amber" style={{ padding: '6px 10px', fontSize: '11px', fontWeight: 700 }}>
+            <Plus size={12} aria-hidden="true" /> {showAddForm ? 'Cancel' : 'Add Trip'}
           </button>
-
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="btn-civic"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '6px 12px',
-              fontSize: '11px',
-              fontWeight: 700,
-              backgroundColor: 'rgba(59, 130, 246, 0.15)',
-              border: '1px solid rgba(59, 130, 246, 0.3)',
-              color: '#93c5fd',
-              borderRadius: '8px',
-              cursor: 'pointer'
-            }}
-          >
-            <Upload size={13} />
-            <span>Upload Shift Roster (CSV)</span>
+          <button type="button" onClick={() => fileInputRef.current?.click()} className="btn-civic" style={{ padding: '6px 10px', fontSize: '11px' }}>
+            <Upload size={12} aria-hidden="true" /> Import CSV
           </button>
-
-          <button
-            type="button"
-            onClick={() => setShowCertModal(true)}
-            className="btn-civic"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '6px 12px',
-              fontSize: '11px',
-              fontWeight: 700,
-              backgroundColor: 'rgba(245, 158, 11, 0.2)',
-              border: '1px solid rgba(245, 158, 11, 0.4)',
-              color: '#fbbf24',
-              borderRadius: '8px',
-              cursor: 'pointer'
-            }}
-            title="View and print an internal night-shift commute summary"
-          >
-            <Award size={13} />
-            <span>Commute Summary</span>
+          <button type="button" onClick={handleDownloadTemplate} className="btn-civic" style={{ padding: '6px 10px', fontSize: '11px' }}>
+            <FileSpreadsheet size={12} aria-hidden="true" /> Template
           </button>
-
-          <button
-            type="button"
-            onClick={handleGenerateAuditReport}
-            disabled={isExporting}
-            className="btn-civic"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '6px 12px',
-              fontSize: '11px',
-              fontWeight: 700,
-              backgroundColor: '#2563eb',
-              color: '#ffffff',
-              border: 'none',
-              borderRadius: '8px',
-              cursor: 'pointer'
-            }}
-            title="Download full CSV roster audit log with geofence timestamps"
-          >
-            <Download size={13} />
-            <span>{isExporting ? 'Generating Audit...' : 'Export CSV Audit'}</span>
+          <button type="button" onClick={handleExportCsv} className="btn-civic" style={{ padding: '6px 10px', fontSize: '11px' }}>
+            <Download size={12} aria-hidden="true" /> Export
+          </button>
+          <button type="button" onClick={() => setShowCertModal(true)} className="btn-civic" style={{ padding: '6px 10px', fontSize: '11px' }}>
+            <Award size={12} aria-hidden="true" /> Summary
+          </button>
+          <button type="button" onClick={resetSample} className="btn-civic" style={{ padding: '6px 8px', fontSize: '11px' }} title="Reset sample roster">
+            <RotateCcw size={12} aria-hidden="true" />
           </button>
         </div>
       </div>
 
       {auditBanner && (
         <div
+          role="status"
           style={{
-            padding: '12px 16px',
+            padding: '8px 12px',
             backgroundColor: 'rgba(16, 185, 129, 0.12)',
-            border: '1px solid var(--safe-emerald)',
+            border: '1px solid rgba(16, 185, 129, 0.35)',
             borderRadius: '8px',
             color: 'var(--safe-emerald)',
-            fontSize: '12px',
-            fontWeight: 700,
+            fontSize: '11px',
+            fontWeight: 600,
             display: 'flex',
             alignItems: 'center',
-            gap: '8px',
-            animation: 'fadeIn 0.2s ease-out'
+            gap: '6px',
           }}
         >
-          <CheckCircle2 size={16} />
+          <CheckCircle2 size={14} style={{ flexShrink: 0 }} aria-hidden="true" />
           <span>{auditBanner}</span>
         </div>
       )}
 
-      {/* KPI Stat Cards (Tremor Design Density) */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px' }}>
-        <div style={{ backgroundColor: 'var(--surface-elevated, #16181f)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
-          <div style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <Car size={13} />
-            <span>ACTIVE FLEET CABS</span>
+      {showAddForm && (
+        <form
+          onSubmit={handleAddTrip}
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px',
+            padding: '12px',
+            borderRadius: '10px',
+            backgroundColor: 'var(--surface-elevated)',
+            border: '1px solid var(--border-subtle)',
+          }}
+        >
+          <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-primary)' }}>New Shift Trip</div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+            <input required aria-label="Employee name" placeholder="Employee name *" value={newName} onChange={(e) => setNewName(e.target.value)} style={inputStyle} />
+            <input aria-label="Department" placeholder="Department" value={newDept} onChange={(e) => setNewDept(e.target.value)} style={inputStyle} />
+            <input required aria-label="Cab plate" placeholder="Cab plate *" value={newCab} onChange={(e) => setNewCab(e.target.value)} style={inputStyle} />
+            <input aria-label="Driver name" placeholder="Driver name" value={newDriver} onChange={(e) => setNewDriver(e.target.value)} style={inputStyle} />
+            <input aria-label="Driver phone" placeholder="Driver phone" value={newPhone} onChange={(e) => setNewPhone(e.target.value)} style={inputStyle} />
+            <input aria-label="Shift window" placeholder="Shift window" value={newShift} onChange={(e) => setNewShift(e.target.value)} style={inputStyle} />
+            <input aria-label="Pickup address" placeholder="Pickup location" value={newPickup} onChange={(e) => setNewPickup(e.target.value)} style={inputStyle} />
+            <input aria-label="Drop address" placeholder="Drop location" value={newDrop} onChange={(e) => setNewDrop(e.target.value)} style={inputStyle} />
           </div>
-          <div style={{ fontSize: '22px', fontWeight: 800, marginTop: '6px', fontFamily: 'monospace' }}>
-            {totalEmployees} <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 500 }}>cabs active</span>
-          </div>
-          <div style={{ fontSize: '10px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-            4 Hinjawadi · 2 Kharadi · 1 Magarpatta
-          </div>
-        </div>
+          <button type="submit" className="btn-civic btn-primary-amber" style={{ alignSelf: 'flex-start', padding: '7px 14px', fontSize: '11px', fontWeight: 700 }}>
+            Save Trip Locally
+          </button>
+        </form>
+      )}
 
-        <div style={{ backgroundColor: 'var(--surface-elevated, #16181f)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
-          <div style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <Clock size={13} />
-            <span>COMMUTERS IN TRANSIT</span>
+      {/* KPI Grid (2x2 fits cleanly in sidebar and mobile) */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
+        <div style={{ backgroundColor: 'var(--surface-card)', padding: '10px', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
+          <div style={{ fontSize: '10px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+            <Car size={12} aria-hidden="true" /> ROSTER TRIPS
           </div>
-          <div style={{ fontSize: '22px', fontWeight: 800, marginTop: '6px', fontFamily: 'monospace', color: '#60a5fa' }}>
-            {inTransitCount}
-          </div>
-          <div style={{ fontSize: '10px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-            All equipped with live corridor watchdog
-          </div>
+          <div className="mono-num" style={{ fontSize: '18px', fontWeight: 800, marginTop: '2px' }}>{totalEmployees}</div>
+          <div style={{ fontSize: '10px', color: 'var(--text-secondary)' }}>{arrivedCount} arrived</div>
         </div>
-
-        <div style={{ backgroundColor: 'var(--surface-elevated, #16181f)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
-          <div style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <AlertTriangle size={13} color={alertCount > 0 ? '#ef4444' : 'var(--text-muted)'} />
-            <span style={{ color: alertCount > 0 ? '#ef4444' : 'var(--text-muted)' }}>DEVIATION ALERTS</span>
+        <div style={{ backgroundColor: 'var(--surface-card)', padding: '10px', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
+          <div style={{ fontSize: '10px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+            <Clock size={12} aria-hidden="true" /> IN TRANSIT
           </div>
-          <div style={{ fontSize: '22px', fontWeight: 800, marginTop: '6px', fontFamily: 'monospace', color: alertCount > 0 ? '#ef4444' : 'var(--safe-emerald)' }}>
-            {alertCount}
-          </div>
-          <div style={{ fontSize: '10px', color: alertCount > 0 ? '#f87171' : 'var(--text-secondary)', marginTop: '4px' }}>
-            {alertCount > 0 ? 'Off-route detour flagged (>85m)' : 'Zero off-route detours'}
-          </div>
+          <div className="mono-num" style={{ fontSize: '18px', fontWeight: 800, marginTop: '2px', color: '#60a5fa' }}>{inTransitCount}</div>
+          <div style={{ fontSize: '10px', color: 'var(--text-secondary)' }}>Manual status</div>
         </div>
-
-        <div style={{ backgroundColor: 'var(--surface-elevated, #16181f)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
-          <div style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <ShieldCheck size={13} color="var(--safe-emerald)" />
-            <span>TRIPS WITHOUT OPEN ALERTS</span>
+        <div style={{ backgroundColor: 'var(--surface-card)', padding: '10px', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
+          <div style={{ fontSize: '10px', color: alertCount > 0 ? '#f87171' : 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+            <AlertTriangle size={12} aria-hidden="true" /> FLAGGED
           </div>
-          <div style={{ fontSize: '22px', fontWeight: 800, marginTop: '6px', fontFamily: 'monospace', color: 'var(--safe-emerald)' }}>
-            {complianceRate}%
+          <div className="mono-num" style={{ fontSize: '18px', fontWeight: 800, marginTop: '2px', color: alertCount > 0 ? '#ef4444' : 'var(--safe-emerald)' }}>{alertCount}</div>
+          <div style={{ fontSize: '10px', color: 'var(--text-secondary)' }}>Open deviation flags</div>
+        </div>
+        <div style={{ backgroundColor: 'var(--surface-card)', padding: '10px', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
+          <div style={{ fontSize: '10px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+            <ShieldCheck size={12} color="var(--safe-emerald)" aria-hidden="true" /> NO OPEN FLAG
           </div>
-          <div style={{ fontSize: '10px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-            Share of tracked trips with no route-deviation alert
-          </div>
+          <div className="mono-num" style={{ fontSize: '18px', fontWeight: 800, marginTop: '2px', color: 'var(--safe-emerald)' }}>{complianceRate}%</div>
+          <div style={{ fontSize: '10px', color: 'var(--text-secondary)' }}>Of roster entries</div>
         </div>
       </div>
 
-      {/* Fleet Live Radar Map View */}
+      {/* Reference Pin Map */}
       <div
         style={{
-          backgroundColor: 'var(--surface-elevated, #16181f)',
-          borderRadius: '12px',
-          border: '1px solid rgba(255, 255, 255, 0.08)',
-          padding: '16px',
+          backgroundColor: 'var(--surface-card)',
+          borderRadius: '10px',
+          border: '1px solid var(--border-subtle)',
+          padding: '10px',
           display: 'flex',
           flexDirection: 'column',
-          gap: '10px'
+          gap: '8px',
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <div style={{
-              width: '26px',
-              height: '26px',
-              borderRadius: '6px',
-              backgroundColor: 'rgba(59, 130, 246, 0.2)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#60a5fa'
-            }}>
-              <Navigation size={14} />
-            </div>
-            <div>
-              <span style={{ fontSize: '13px', fontWeight: 800, color: 'var(--text-primary)' }}>
-                Live Fleet Radar &amp; Geofence Monitoring
-              </span>
-              <span style={{ fontSize: '11px', color: 'var(--text-muted)', marginLeft: '8px' }}>
-                {roster.length} Cabs Active · 50m Deviation Geofence Armed
-              </span>
-            </div>
-          </div>
-          <span style={{
-            fontSize: '10px',
-            fontWeight: 800,
-            padding: '2px 8px',
-            borderRadius: '9999px',
-            backgroundColor: 'rgba(16, 185, 129, 0.15)',
-            color: 'var(--safe-emerald)',
-            border: '1px solid rgba(16, 185, 129, 0.3)'
-          }}>
-            ● LIVE GPS &amp; CELLULAR TELEMETRY
-          </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', fontWeight: 700, color: 'var(--text-primary)' }}>
+          <Navigation size={13} color="#60a5fa" aria-hidden="true" />
+          <span>Roster Pin Map (static / sample coordinates)</span>
         </div>
         <div
           ref={fleetMapContainerRef}
-          style={{
-            width: '100%',
-            height: '240px',
-            borderRadius: '10px',
-            overflow: 'hidden',
-            border: '1px solid rgba(255, 255, 255, 0.08)',
-            position: 'relative'
-          }}
+          style={{ width: '100%', height: '170px', borderRadius: '8px', overflow: 'hidden', border: '1px solid var(--border-subtle)' }}
         />
       </div>
 
-      {/* Main Grid: Shift Roster Table & Selected Employee Inspection Panel */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: '16px' }}>
-        {/* Left Column: Live Shift Roster */}
-        <div 
+      {/* Search & Filter */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <div
           style={{
-            backgroundColor: 'var(--surface-elevated, #16181f)',
-            borderRadius: '12px',
-            border: '1px solid rgba(255, 255, 255, 0.08)',
-            padding: '16px',
             display: 'flex',
-            flexDirection: 'column',
-            gap: '12px'
+            alignItems: 'center',
+            gap: '8px',
+            backgroundColor: 'var(--surface-card)',
+            border: '1px solid var(--border-subtle)',
+            borderRadius: '8px',
+            padding: '7px 10px',
           }}
         >
-          {/* Search & Filter Bar */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
-            <div 
-              style={{ 
-                flex: 1, 
-                display: 'flex', 
-                alignItems: 'center', 
-                gap: '8px', 
-                backgroundColor: 'rgba(255, 255, 255, 0.04)', 
-                border: '1px solid rgba(255, 255, 255, 0.08)', 
-                borderRadius: '8px', 
-                padding: '6px 10px' 
-              }}
-            >
-              <Search size={14} color="var(--text-muted)" />
-              <input
-                type="text"
-                placeholder="Search employee, cab plate, or department..."
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  outline: 'none',
-                  color: 'var(--text-primary)',
-                  fontSize: '12px',
-                  width: '100%'
-                }}
-              />
-            </div>
-
-            <div style={{ display: 'flex', gap: '4px' }}>
-              {(['all', 'in_transit', 'deviation_alert', 'safe_arrival'] as const).map(tab => (
-                <button
-                  key={tab}
-                  type="button"
-                  onClick={() => setFilterStatus(tab)}
-                  style={{
-                    padding: '5px 10px',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    borderRadius: '6px',
-                    border: '1px solid',
-                    borderColor: filterStatus === tab ? '#3b82f6' : 'rgba(255, 255, 255, 0.08)',
-                    backgroundColor: filterStatus === tab ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
-                    color: filterStatus === tab ? '#60a5fa' : 'var(--text-muted)',
-                    cursor: 'pointer'
-                  }}
-                >
-                  {tab === 'all' ? 'All' : tab === 'in_transit' ? 'In Transit' : tab === 'deviation_alert' ? 'Alerts' : 'Arrived'}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Roster Table */}
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '12px' }}>
-              <thead>
-                <tr style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.08)', color: 'var(--text-muted)', fontSize: '10px' }}>
-                  <th style={{ padding: '8px 10px' }}>EMPLOYEE</th>
-                  <th style={{ padding: '8px 10px' }}>CAB & DRIVER</th>
-                  <th style={{ padding: '8px 10px' }}>CORRIDOR</th>
-                  <th style={{ padding: '8px 10px' }}>DEVIATION</th>
-                  <th style={{ padding: '8px 10px' }}>STATUS</th>
-                  <th style={{ padding: '8px 6px' }}>ACTION</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredRoster.map(rec => {
-                  const isSelected = selectedEmp?.id === rec.id;
-                  const isAlert = rec.status === 'deviation_alert';
-
-                  return (
-                    <tr 
-                      key={rec.id}
-                      onClick={() => setSelectedEmp(rec)}
-                      style={{
-                        borderBottom: '1px solid rgba(255, 255, 255, 0.05)',
-                        backgroundColor: isSelected 
-                          ? 'rgba(59, 130, 246, 0.1)' 
-                          : isAlert 
-                            ? 'rgba(239, 68, 68, 0.06)' 
-                            : 'transparent',
-                        cursor: 'pointer',
-                        transition: 'background 0.15s'
-                      }}
-                    >
-                      <td style={{ padding: '10px' }}>
-                        <div style={{ fontWeight: 800, color: 'var(--text-primary)' }}>{rec.employeeName}</div>
-                        <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{rec.id} · {rec.department}</div>
-                      </td>
-
-                      <td style={{ padding: '10px' }}>
-                        <div style={{ fontWeight: 700, fontFamily: 'monospace', color: '#93c5fd' }}>{rec.cabNumber}</div>
-                        <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{rec.driverName}</div>
-                      </td>
-
-                      <td style={{ padding: '10px' }}>
-                        <div style={{ fontSize: '11px', color: 'var(--text-secondary)', maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {rec.dropAddress}
-                        </div>
-                        <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{rec.shiftWindow}</div>
-                      </td>
-
-                      <td style={{ padding: '10px', fontFamily: 'monospace' }}>
-                        <span style={{ 
-                          fontWeight: 800, 
-                          color: rec.crossTrackMeters > 50 ? '#ef4444' : 'var(--safe-emerald)' 
-                        }}>
-                          {rec.crossTrackMeters}m
-                        </span>
-                      </td>
-
-                      <td style={{ padding: '10px' }}>
-                        <span 
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            fontSize: '9px',
-                            fontWeight: 800,
-                            padding: '2px 6px',
-                            borderRadius: '4px',
-                            backgroundColor:
-                              rec.status === 'deviation_alert' 
-                                ? 'rgba(239, 68, 68, 0.18)' 
-                                : rec.status === 'safe_arrival' 
-                                  ? 'rgba(16, 185, 129, 0.18)' 
-                                  : 'rgba(59, 130, 246, 0.18)',
-                            color:
-                              rec.status === 'deviation_alert' 
-                                ? '#f87171' 
-                                : rec.status === 'safe_arrival' 
-                                  ? 'var(--safe-emerald)' 
-                                  : '#60a5fa',
-                            border: `1px solid ${
-                              rec.status === 'deviation_alert' 
-                                ? 'rgba(239, 68, 68, 0.4)' 
-                                : rec.status === 'safe_arrival' 
-                                  ? 'rgba(16, 185, 129, 0.4)' 
-                                  : 'rgba(59, 130, 246, 0.4)'
-                            }`
-                          }}
-                        >
-                          {rec.status === 'deviation_alert' ? 'OFF ROUTE' : rec.status === 'safe_arrival' ? 'ARRIVED' : 'IN TRANSIT'}
-                        </span>
-                      </td>
-
-                      <td style={{ padding: '10px 6px' }}>
-                        <ChevronRight size={14} color="var(--text-muted)" />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <Search size={14} color="var(--text-muted)" aria-hidden="true" />
+          <input
+            type="text"
+            aria-label="Search roster"
+            placeholder="Search employee, cab plate, or dept..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            style={{ background: 'none', border: 'none', color: 'var(--text-primary)', fontSize: '12px', width: '100%', minWidth: 0 }}
+          />
         </div>
-
-        {/* Right Column: Deep Inspection & Audit Verification Card */}
-        {selectedEmp ? (
-          <div 
-            style={{
-              backgroundColor: 'var(--surface-elevated, #16181f)',
-              borderRadius: '12px',
-              border: `1px solid ${selectedEmp.status === 'deviation_alert' ? 'rgba(239, 68, 68, 0.35)' : 'rgba(255, 255, 255, 0.08)'}`,
-              padding: '16px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '14px'
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-              <div>
-                <span style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 700 }}>LIVE CAB TELEMATICS INSPECTION</span>
-                <h3 style={{ margin: '2px 0 0', fontSize: '16px', fontWeight: 800, color: 'var(--text-primary)' }}>
-                  {selectedEmp.employeeName}
-                </h3>
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                  {selectedEmp.id} · {selectedEmp.department}
-                </div>
-              </div>
-
-              {selectedEmp.status === 'deviation_alert' && (
-                <span 
-                  style={{ 
-                    display: 'inline-flex', 
-                    alignItems: 'center', 
-                    gap: '4px', 
-                    backgroundColor: 'rgba(239, 68, 68, 0.18)', 
-                    color: '#ef4444', 
-                    padding: '3px 8px', 
-                    borderRadius: '6px', 
-                    fontSize: '10px', 
-                    fontWeight: 800,
-                    border: '1px solid rgba(239, 68, 68, 0.35)'
-                  }}
-                >
-                  <AlertTriangle size={12} />
-                  CRITICAL DEVIATION
-                </span>
-              )}
-            </div>
-
-            {/* Cab & Driver Telemetry */}
-            <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.03)', padding: '12px', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
-              <div style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 700, marginBottom: '6px' }}>ASSIGNED VEHICLE & DRIVER</div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <div style={{ fontSize: '14px', fontWeight: 800, fontFamily: 'monospace', color: '#93c5fd' }}>
-                    {selectedEmp.cabNumber}
-                  </div>
-                  <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
-                    {selectedEmp.driverName} ({selectedEmp.vendorName})
-                  </div>
-                </div>
-                <a
-                  href={`tel:${selectedEmp.driverPhone}`}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '6px 10px',
-                    borderRadius: '6px',
-                    backgroundColor: 'rgba(16, 185, 129, 0.15)',
-                    color: 'var(--safe-emerald)',
-                    textDecoration: 'none',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    border: '1px solid rgba(16, 185, 129, 0.3)'
-                  }}
-                >
-                  <Phone size={12} />
-                  <span>Call Driver</span>
-                </a>
-              </div>
-            </div>
-
-            {/* Corridor Cross-Track Health */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-              <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.03)', padding: '10px', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
-                <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>CROSS-TRACK DEVIATION</div>
-                <div style={{ fontSize: '16px', fontWeight: 800, fontFamily: 'monospace', marginTop: '2px', color: selectedEmp.crossTrackMeters > 50 ? '#ef4444' : 'var(--safe-emerald)' }}>
-                  {selectedEmp.crossTrackMeters} meters
-                </div>
-                <div style={{ fontSize: '9px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                  Threshold: 85m off-route limit
-                </div>
-              </div>
-
-              <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.03)', padding: '10px', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
-                <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>SECURITY ESCORT</div>
-                <div style={{ fontSize: '16px', fontWeight: 800, marginTop: '2px', color: selectedEmp.escortVerified ? 'var(--safe-emerald)' : '#f59e0b' }}>
-                  {selectedEmp.escortVerified ? 'VERIFIED' : 'PENDING'}
-                </div>
-                <div style={{ fontSize: '9px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                  Mandatory for female night shifts
-                </div>
-              </div>
-            </div>
-
-            {/* Route Addresses */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '11px' }}>
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
-                <MapPin size={14} color="#60a5fa" style={{ marginTop: '2px', flexShrink: 0 }} />
-                <div>
-                  <div style={{ fontSize: '9px', color: 'var(--text-muted)', fontWeight: 700 }}>PICKUP FACILITY</div>
-                  <div style={{ color: 'var(--text-primary)' }}>{selectedEmp.pickupAddress}</div>
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
-                <MapPin size={14} color="var(--safe-emerald)" style={{ marginTop: '2px', flexShrink: 0 }} />
-                <div>
-                  <div style={{ fontSize: '9px', color: 'var(--text-muted)', fontWeight: 700 }}>DESTINATION RESIDENCE</div>
-                  <div style={{ color: 'var(--text-primary)' }}>{selectedEmp.dropAddress}</div>
-                </div>
-              </div>
-            </div>
-
-            {/* Legal Compliance Box */}
-            <div 
+        <div role="group" aria-label="Filter roster status" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '4px' }}>
+          {(['all', 'in_transit', 'deviation_alert', 'safe_arrival'] as const).map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              aria-pressed={filterStatus === tab}
+              onClick={() => setFilterStatus(tab)}
               style={{
-                backgroundColor: 'rgba(59, 130, 246, 0.08)',
-                padding: '12px',
-                borderRadius: '8px',
-                border: '1px solid rgba(59, 130, 246, 0.25)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '6px'
+                padding: '6px 4px',
+                fontSize: '10px',
+                fontWeight: 700,
+                borderRadius: '6px',
+                border: `1px solid ${filterStatus === tab ? '#3b82f6' : 'var(--border-subtle)'}`,
+                backgroundColor: filterStatus === tab ? 'rgba(59, 130, 246, 0.2)' : 'transparent',
+                color: filterStatus === tab ? '#93c5fd' : 'var(--text-muted)',
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', fontWeight: 800, color: '#93c5fd' }}>
-                <Lock size={13} />
-                <span>Session record</span>
-              </div>
-              <div style={{ fontSize: '10px', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                This session is shown on your dashboard only while the page is open. Lantern does not create legal or tamper-proof records.
-              </div>
-            </div>
+              {tab === 'all' ? 'All' : tab === 'in_transit' ? 'Active' : tab === 'deviation_alert' ? 'Flagged' : 'Arrived'}
+            </button>
+          ))}
+        </div>
+      </div>
 
-            {/* Action Buttons */}
-            <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
-              <button
-                type="button"
-                onClick={() => alert(`Escalating to Corporate Safety Control Room for cab ${selectedEmp.cabNumber}...`)}
-                style={{
-                  flex: 1,
-                  padding: '8px',
-                  borderRadius: '6px',
-                  backgroundColor: 'rgba(239, 68, 68, 0.15)',
-                  color: '#ef4444',
-                  border: '1px solid rgba(239, 68, 68, 0.3)',
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  cursor: 'pointer'
-                }}
-              >
-                Trigger Safety Protocol
-              </button>
-
-              <button
-                type="button"
-                onClick={() => alert(`Opening live telemetry map stream for ${selectedEmp.employeeName}...`)}
-                style={{
-                  flex: 1,
-                  padding: '8px',
-                  borderRadius: '6px',
-                  backgroundColor: 'rgba(255, 255, 255, 0.06)',
-                  color: 'var(--text-primary)',
-                  border: '1px solid rgba(255, 255, 255, 0.12)',
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '4px'
-                }}
-              >
-                <ExternalLink size={12} />
-                <span>Inspect Corridor</span>
-              </button>
-            </div>
+      {/* Roster Cards (fits sidebar/mobile cleanly without cramped tables) */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+        {filteredRoster.length === 0 ? (
+          <div style={{ padding: '16px', textAlign: 'center', fontSize: '12px', color: 'var(--text-muted)', border: '1px dashed var(--border-subtle)', borderRadius: '8px' }}>
+            No matching roster entries.
           </div>
         ) : (
-          <div 
-            style={{
-              backgroundColor: 'var(--surface-elevated, #16181f)',
-              borderRadius: '12px',
-              border: '1px solid rgba(255, 255, 255, 0.08)',
-              padding: '32px 16px',
-              textAlign: 'center',
-              color: 'var(--text-muted)'
-            }}
-          >
-            <Car size={32} style={{ margin: '0 auto 8px', opacity: 0.4 }} />
-            <div style={{ fontSize: '13px', fontWeight: 700 }}>Select a cab from the roster to inspect live telematics</div>
-          </div>
+          filteredRoster.map((rec) => {
+            const isSelected = selectedId === rec.id;
+            const statusColor =
+              rec.status === 'deviation_alert' ? '#f87171' : rec.status === 'safe_arrival' ? 'var(--safe-emerald)' : '#60a5fa';
+            return (
+              <button
+                key={rec.id}
+                type="button"
+                onClick={() => setSelectedId(rec.id)}
+                aria-pressed={isSelected}
+                style={{
+                  width: '100%',
+                  textAlign: 'left',
+                  padding: '10px',
+                  borderRadius: '8px',
+                  cursor: 'pointer',
+                  backgroundColor: isSelected ? 'rgba(59, 130, 246, 0.12)' : 'var(--surface-card)',
+                  border: `1px solid ${isSelected ? '#3b82f6' : rec.status === 'deviation_alert' ? 'rgba(239, 68, 68, 0.4)' : 'var(--border-subtle)'}`,
+                  color: 'var(--text-primary)',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '8px',
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: '12px', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {rec.employeeName}
+                  </div>
+                  <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                    <span className="mono-num" style={{ color: '#93c5fd' }}>{rec.cabNumber}</span> · {rec.driverName}
+                  </div>
+                </div>
+                <span style={{ fontSize: '9px', fontWeight: 800, color: statusColor, padding: '2px 6px', borderRadius: '4px', backgroundColor: 'rgba(255,255,255,0.05)', flexShrink: 0 }}>
+                  {rec.status === 'deviation_alert' ? 'FLAGGED' : rec.status === 'safe_arrival' ? 'ARRIVED' : 'IN TRANSIT'}
+                </span>
+              </button>
+            );
+          })
         )}
       </div>
 
-      {/* Internal night-shift commute summary (not a certificate) */}
+      {/* Selected Trip Inspector & Working Actions */}
+      {selectedEmp && (
+        <div
+          style={{
+            backgroundColor: 'var(--surface-card)',
+            borderRadius: '10px',
+            border: `1px solid ${selectedEmp.status === 'deviation_alert' ? 'rgba(239, 68, 68, 0.4)' : 'var(--border-subtle)'}`,
+            padding: '12px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '10px',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 700 }}>SELECTED TRIP</div>
+              <div style={{ fontSize: '14px', fontWeight: 800, color: 'var(--text-primary)' }}>{selectedEmp.employeeName}</div>
+              <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+                {selectedEmp.id} · {selectedEmp.department} · {selectedEmp.shiftWindow}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => removeRecord(selectedEmp.id)}
+              aria-label="Remove trip"
+              title="Remove trip from local roster"
+              className="btn-civic"
+              style={{ padding: '5px 7px', color: '#f87171', borderColor: 'rgba(239, 68, 68, 0.3)' }}
+            >
+              <Trash2 size={12} aria-hidden="true" />
+            </button>
+          </div>
+
+          <div style={{ fontSize: '11px', display: 'flex', flexDirection: 'column', gap: '4px', color: 'var(--text-secondary)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <MapPin size={12} color="#60a5fa" style={{ flexShrink: 0 }} aria-hidden="true" />
+              <span>{selectedEmp.pickupAddress} → {selectedEmp.dropAddress}</span>
+            </div>
+            <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+              {selectedEmp.cabNumber} · {selectedEmp.driverName} · {selectedEmp.vendorName} · {selectedEmp.lastPing}
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+            {selectedEmp.status !== 'safe_arrival' && (
+              <button
+                type="button"
+                onClick={() => updateRecord(selectedEmp.id, { status: 'safe_arrival', crossTrackMeters: 0 })}
+                className="btn-civic"
+                style={{ fontSize: '10px', padding: '6px 9px', color: 'var(--safe-emerald)', borderColor: 'rgba(16, 185, 129, 0.4)' }}
+              >
+                Mark Arrived
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() =>
+                updateRecord(selectedEmp.id, {
+                  status: selectedEmp.status === 'deviation_alert' ? 'in_transit' : 'deviation_alert',
+                })
+              }
+              className="btn-civic"
+              style={{ fontSize: '10px', padding: '6px 9px', color: selectedEmp.status === 'deviation_alert' ? '#60a5fa' : '#f87171', borderColor: selectedEmp.status === 'deviation_alert' ? 'rgba(59, 130, 246, 0.4)' : 'rgba(239, 68, 68, 0.4)' }}
+            >
+              {selectedEmp.status === 'deviation_alert' ? 'Clear Flag' : 'Flag Deviation'}
+            </button>
+            <button
+              type="button"
+              onClick={() => updateRecord(selectedEmp.id, { escortVerified: !selectedEmp.escortVerified })}
+              className="btn-civic"
+              style={{ fontSize: '10px', padding: '6px 9px' }}
+            >
+              Escort: {selectedEmp.escortVerified ? 'Verified' : 'Pending'}
+            </button>
+            {selectedEmp.driverPhone && (
+              <a href={`tel:${selectedEmp.driverPhone}`} className="btn-civic" style={{ fontSize: '10px', padding: '6px 9px', textDecoration: 'none', color: 'var(--safe-emerald)' }}>
+                <Phone size={11} aria-hidden="true" /> Call Driver
+              </a>
+            )}
+            {selectedEmp.coordinates && (
+              <a
+                href={`https://www.openstreetmap.org/?mlat=${selectedEmp.coordinates[0]}&mlon=${selectedEmp.coordinates[1]}#map=16/${selectedEmp.coordinates[0]}/${selectedEmp.coordinates[1]}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-civic"
+                style={{ fontSize: '10px', padding: '6px 9px', textDecoration: 'none', color: 'var(--haven-blue)' }}
+              >
+                <ExternalLink size={11} aria-hidden="true" /> Map
+              </a>
+            )}
+          </div>
+
+          <div
+            style={{
+              backgroundColor: 'rgba(59, 130, 246, 0.08)',
+              padding: '8px 10px',
+              borderRadius: '6px',
+              border: '1px solid rgba(59, 130, 246, 0.2)',
+              fontSize: '10px',
+              color: 'var(--text-secondary)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+            }}
+          >
+            <Lock size={12} color="#93c5fd" style={{ flexShrink: 0 }} aria-hidden="true" />
+            <span>Saved in this browser only. Lantern does not stream live GPS or issue legal compliance records.</span>
+          </div>
+        </div>
+      )}
+
       <ComplianceCertificateModal
         isOpen={showCertModal}
         onClose={() => setShowCertModal(false)}
-        tenantName="Your organisation"
+        tenantName="Local Workspace"
         totalEmployees={totalEmployees}
         complianceRate={complianceRate}
         inTransitCount={inTransitCount}
