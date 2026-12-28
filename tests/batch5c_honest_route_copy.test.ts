@@ -10,7 +10,6 @@ import {
 import { calculateFastestRoute } from '../src/engine/routing/fastestRouteEngine';
 import { calculateSafestRoute } from '../src/engine/routing/safestRouteEngine';
 import { calculateSwiftSafeRoute } from '../src/engine/routing/swiftSafeRouteEngine';
-import { calculateTransitRoute } from '../src/engine/routing/transitRouteEngine';
 import { RouteComparisonCard } from '../src/components/Sidebar/RouteComparisonCard';
 
 // Dense straight-ish arterial polyline (Delhi CP -> IGI scale, 537 vertices like the audit case).
@@ -106,12 +105,11 @@ describe('Batch 5C: route card renders data-derived copy', () => {
   const safe = calculateSafestRoute(coords, 19800, 'two_wheeler', [], 26, [], 'osrm', false);
   const balanced = calculateSwiftSafeRoute(coords, 19800, 'two_wheeler', [], 26, [], 'osrm', false);
   const fastest = calculateFastestRoute(coords, 19800, 'two_wheeler', [], 26, [], 'osrm', false);
-  const transit = calculateTransitRoute(coords, 19900, 'two_wheeler', [], 25, [], 'osrm', false);
 
   const render = (activeRouteId: string, overrides: Partial<{ fastest: typeof fastest; safe: typeof safe }> = {}) =>
     renderToStaticMarkup(
       React.createElement(RouteComparisonCard, {
-        routes: { safe: overrides.safe || safe, balanced, fastest: overrides.fastest || fastest, transit },
+        routes: { safe: overrides.safe || safe, balanced, fastest: overrides.fastest || fastest },
         activeRouteId,
         onSelectRoute: () => {}
       })

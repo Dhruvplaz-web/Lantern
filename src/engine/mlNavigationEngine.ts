@@ -43,7 +43,6 @@ export function predictDeepETA(input: ETAPredictionInput): ETAPredictionResult {
   let baseSpeed = 4.8;
   if (profile === 'two_wheeler') baseSpeed = 36.0;
   else if (profile === 'four_wheeler') baseSpeed = 45.0;
-  else if (profile === 'transit') baseSpeed = 24.0;
 
   // Curvature tortuosity index (points per kilometer)
   const tortuosity = distKm > 0 ? totalCurvePoints / distKm : 10;
@@ -175,7 +174,7 @@ export function evaluateNightRouteSafety(factors: FactorBreakdown): {
     return {
       compositeScore: score,
       recommendationTag: 'BALANCED_ALTERNATIVE',
-      badgeTitle: 'Transit Alternative (Moderate Safety)',
+      badgeTitle: 'Balanced Alternative (Moderate Safety)',
       badgeColor: '#3b82f6',
       summaryWarning: undefined
     };

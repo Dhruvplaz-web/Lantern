@@ -1,7 +1,6 @@
 import React from 'react';
 import { SegmentDetail, AppLanguage } from '../../types/routing';
-import { Layers, ShieldCheck, AlertTriangle, Lightbulb, Camera, Bus } from 'lucide-react';
-import { findNearestTransitNode } from '../../services/liveTransitService';
+import { Layers, ShieldCheck, AlertTriangle, Lightbulb, Camera } from 'lucide-react';
 
 interface Props {
   segments: SegmentDetail[];
@@ -106,21 +105,6 @@ export const SegmentInspector: React.FC<Props> = ({
             <Lightbulb size={13} color="var(--accent-amber)" />
             <span><strong>{illumLabel}</strong> {selectedSegment.illuminationSource}</span>
           </div>
-
-          {/* Live Public Transit Feeder Proximity */}
-          {(() => {
-            const segCoords = selectedSegment.coordinates?.[0] || [18.5204, 73.8567];
-            const nearestTransit = findNearestTransitNode(segCoords);
-            if (!nearestTransit) return null;
-            return (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '11px', color: 'var(--text-secondary)', marginBottom: '10px', backgroundColor: 'rgba(59, 130, 246, 0.08)', border: '1px solid rgba(59, 130, 246, 0.22)', padding: '6px 10px', borderRadius: 'var(--radius-sm)' }}>
-                <Bus size={13} color="#60a5fa" style={{ flexShrink: 0 }} />
-                <span>
-                  <strong>{currentLanguage === 'mr' ? 'थेट सार्वजनिक वाहतूक:' : currentLanguage === 'hi' ? 'लाइव सार्वजनिक परिवहन:' : 'Live Transit Link:'}</strong> {nearestTransit.stop.name} ({nearestTransit.stop.operator} · <span className="mono-num">{nearestTransit.distanceMeters}m</span> {currentLanguage === 'mr' ? 'दूर' : currentLanguage === 'hi' ? 'दूर' : 'away'})
-                </span>
-              </div>
-            );
-          })()}
 
           {/* Micro safety cues */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>

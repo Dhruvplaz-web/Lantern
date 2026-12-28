@@ -5,8 +5,8 @@ export { getOrchestratedRoutes };
 export type { RouteCollection };
 
 /**
- * Master road routing bridge: Delegates to the modular 4-engine Route Orchestrator
- * (safestRouteEngine, swiftSafeRouteEngine, fastestRouteEngine, transitRouteEngine).
+ * Master road routing bridge: Delegates to the modular 3-engine Route Orchestrator
+ * (safestRouteEngine, swiftSafeRouteEngine, fastestRouteEngine).
  * Fully backward-compatible with legacy callers expecting { fastest, safe, balanced }.
  */
 export async function getRoadAlignedRoutes(

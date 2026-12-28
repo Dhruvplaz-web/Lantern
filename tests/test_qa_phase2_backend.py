@@ -38,6 +38,25 @@ class TestQaPhase2Backend(unittest.TestCase):
             # Without OSM lighting data, backend must not invent a haven-only safety score
             self.assertIsNone(r["safety_score"])
 
+    def test_transit_mode_is_rejected(self):
+        res = self.client.post(
+            "/api/routes/calculate",
+            json={
+                "origin": {"lat": 18.5204, "lon": 73.8567, "name": "FC Road"},
+                "destination": {"lat": 18.5320, "lon": 73.8520, "name": "Shivajinagar"},
+                "mode": "transit",
+                "safety_beta": 0.8,
+            },
+        )
+        self.assertEqual(res.status_code, 422, f"Expected 422 for removed transit mode, got {res.status_code}: {res.text[:200]}")
+
+    def test_transit_feedback_mode_is_rejected(self):
+        res = self.client.post(
+            "/api/feedback",
+            json={"rating": 4, "route_type": "transit", "travel_mode": "transit"},
+        )
+        self.assertEqual(res.status_code, 422, f"Expected 422 for removed transit feedback enum, got {res.status_code}: {res.text[:200]}")
+
 
 if __name__ == "__main__":
     unittest.main()

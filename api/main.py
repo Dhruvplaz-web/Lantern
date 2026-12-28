@@ -190,7 +190,7 @@ class RouteRequest(BaseModel):
     origin: LocationPoint
     destination: LocationPoint
     safety_beta: float = Field(default=0.8, ge=0.0, le=1.5, allow_inf_nan=False, description="Safety preference trade-off weight")
-    mode: Literal["pedestrian", "two_wheeler", "four_wheeler", "transit"] = Field(default="pedestrian")
+    mode: Literal["pedestrian", "two_wheeler", "four_wheeler"] = Field(default="pedestrian")
 
 class SafetyScoreRequest(BaseModel):
     length_meters: float = Field(..., gt=0.0, le=3000000.0, allow_inf_nan=False)
@@ -551,7 +551,6 @@ MODE_TRAVEL_CONFIG = {
     "pedestrian": {"speed_kmh": 5.0, "wait_minutes": 0.0},
     "two_wheeler": {"speed_kmh": 28.0, "wait_minutes": 0.0},
     "four_wheeler": {"speed_kmh": 24.0, "wait_minutes": 0.0},
-    "transit": {"speed_kmh": 14.0, "wait_minutes": 7.0},
 }
 
 MODE_SPEEDS_KMH = {k: v["speed_kmh"] for k, v in MODE_TRAVEL_CONFIG.items()}
@@ -885,13 +884,13 @@ async def update_ride_monitoring(
     return {"status": "ok", "ride_id": ride_id, "monitoring": req.monitoring_enabled}
 
 class TripFeedbackCreate(BaseModel):
-    route_type: Optional[Literal["safe", "balanced", "fastest", "transit", "alternative"]] = None
+    route_type: Optional[Literal["safe", "balanced", "fastest", "alternative"]] = None
     rating: int = Field(..., ge=1, le=5)
     tags: List[Literal["lit", "shops", "police", "dark", "isolated", "dogs"]] = Field(default_factory=list, max_length=6)
     comment: Optional[str] = Field(default=None, max_length=500)
     # Context for checking scores against experience (optional; no identity or location).
     hour: Optional[int] = Field(default=None, ge=0, le=23)
-    travel_mode: Optional[Literal["pedestrian", "two_wheeler", "four_wheeler", "transit"]] = None
+    travel_mode: Optional[Literal["pedestrian", "two_wheeler", "four_wheeler"]] = None
     predicted_score: Optional[int] = Field(default=None, ge=0, le=100)
     engine: Optional[Literal["lantern_city_graph", "mappls", "osrm", "valhalla", "nasa_blended", "offline_fallback"]] = None
 

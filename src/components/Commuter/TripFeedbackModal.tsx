@@ -15,7 +15,7 @@ interface Props {
   isOpen: boolean;
   onClose: () => void;
   onOpenHazardReport: () => void;
-  routeType?: 'safe' | 'balanced' | 'fastest' | 'transit' | 'alternative';
+  routeType?: 'safe' | 'balanced' | 'fastest' | 'alternative';
   routeName?: string;
   destinationName?: string;
   travelProfile?: TravelProfile;

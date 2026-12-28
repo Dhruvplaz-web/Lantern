@@ -11,7 +11,6 @@ export interface RouteBundle {
   safe: RouteOption;
   balanced: RouteOption;
   swiftSafe?: RouteOption;
-  transit?: RouteOption;
   alternatives?: RouteOption[];
 }
 
@@ -85,9 +84,6 @@ export function applyWeatherAdjustment<T extends RouteBundle>(
   const swiftSafe = routes.swiftSafe
     ? adjustSingleRoute(routes.swiftSafe, weatherProfile, 10, 1)
     : undefined;
-  const transit = routes.transit
-    ? adjustSingleRoute(routes.transit, weatherProfile, 10, 1)
-    : undefined;
   const alternatives = routes.alternatives
     ? routes.alternatives.map(a => adjustSingleRoute(a, weatherProfile, 10, 1))
     : undefined;
@@ -98,7 +94,6 @@ export function applyWeatherAdjustment<T extends RouteBundle>(
     fastest,
     balanced,
     ...(swiftSafe !== undefined ? { swiftSafe } : {}),
-    ...(transit !== undefined ? { transit } : {}),
     ...(alternatives !== undefined ? { alternatives } : {}),
   };
 }

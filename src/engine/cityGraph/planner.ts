@@ -409,14 +409,5 @@ export function planCityRoutes(
   const distinct = 1 + (sameSafe ? 0 : 1) + (sameBal || (Math.abs(balanced.distanceMeters - safe.distanceMeters) < 5 && balanced.coordinates.length === safe.coordinates.length) ? 0 : 1);
   for (const r of [fastest, safe, balanced]) r.alternativesFound = distinct;
 
-  const transit: RouteOption = {
-    ...balanced,
-    id: 'route_transit',
-    name: T.routeName.transit,
-    routeType: 'transit',
-    tagline: T.tagline.transit,
-    reasons: [T.transitNote, ...balanced.reasons],
-  };
-
-  return { safe, swiftSafe: balanced, fastest, transit, balanced };
+  return { safe, swiftSafe: balanced, fastest, balanced };
 }

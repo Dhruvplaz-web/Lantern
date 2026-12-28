@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { safetyText } from '../../i18n/safetyText';
 import { RouteOption, AppLanguage, CandidatePoolSummary } from '../../types/routing';
 import { getTranslation } from '../../services/localizationService';
-import { ShieldCheck, Bus, AlertTriangle, Building, Compass, Shield, Store, Sparkles, Car, Clock, Scale } from 'lucide-react';
+import { ShieldCheck, AlertTriangle, Building, Compass, Shield, Store, Sparkles, Car, Clock, Scale } from 'lucide-react';
 import { analyzeRouteShelters } from '../../services/corridorShelterEngine';
 import { getKnownSafeHavensSync } from '../../services/liveShelterService';
 import { MapplsStatusResponse } from '../../services/mapplsRoutingService';
@@ -13,7 +13,6 @@ interface Props {
     fastest: RouteOption;
     safe: RouteOption;
     balanced: RouteOption;
-    transit?: RouteOption;
     alternatives?: RouteOption[];
     candidateSummary?: CandidatePoolSummary;
     safeUnavailableReason?: string;
@@ -106,16 +105,10 @@ export const RouteComparisonCard: React.FC<Props> = ({
           className: 'gmaps-badge-balanced'
         };
       case 'alternative':
+      default:
         return {
           icon: <Compass size={13} color="var(--text-secondary)" />,
           label: pick('Alternative Road · Compare options', 'वैकल्पिक मार्ग · विकल्प तुलना', 'पर्यायी मार्ग · तुलना करा'),
-          className: 'gmaps-badge-balanced'
-        };
-      case 'transit':
-      default:
-        return {
-          icon: <Bus size={13} color="var(--haven-blue)" />,
-          label: `${pick('Road route near transit corridors', 'परिवहन कॉरिडोर के पास सड़क मार्ग', 'वाहतूक कॉरिडोअरजवळील रस्ता')} · ${pick('no live schedules', 'लाइव समय-सारणी नहीं', 'थेट वेळापत्रक नाही')}`,
           className: 'gmaps-badge-balanced'
         };
     }

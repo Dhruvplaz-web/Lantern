@@ -48,7 +48,7 @@ export interface SegmentDetail {
   keySafetyNotes: string[];
 }
 
-export type TravelProfile = 'pedestrian' | 'two_wheeler' | 'four_wheeler' | 'transit';
+export type TravelProfile = 'pedestrian' | 'two_wheeler' | 'four_wheeler';
 
 export type ManeuverType =
   | 'depart'
@@ -82,7 +82,7 @@ export interface RouteOption {
   id: string;
   name: string;
   tagline: string;
-  routeType: 'fastest' | 'safe' | 'balanced' | 'transit' | 'alternative';
+  routeType: 'fastest' | 'safe' | 'balanced' | 'alternative';
   travelProfile?: TravelProfile;
   distanceMeters: number;
   durationMinutes: number;
@@ -164,7 +164,6 @@ export interface RouteCollection {
   safe: RouteOption;        // 🛡️ Maximum Shield
   swiftSafe: RouteOption;   // ⚡ Swift & Safe
   fastest: RouteOption;     // ⏱️ Fastest Direct
-  transit?: RouteOption;    // Hidden in UI (not real public transit)
   balanced: RouteOption;    // Backward-compatible alias for swiftSafe
   alternatives?: RouteOption[]; // Distinct alternative roads when safety is unknown or >2 roads exist
   candidateSummary?: CandidatePoolSummary;

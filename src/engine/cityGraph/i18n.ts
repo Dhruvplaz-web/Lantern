@@ -7,8 +7,8 @@ export type Lang = 'en' | 'hi' | 'mr';
 type Fn<A extends unknown[] = []> = (...a: A) => string;
 
 export interface PlannerText {
-  routeName: { fastest: string; safe: string; balanced: string; transit: string };
-  tagline: { fastest: string; safe: string; balanced: string; transit: string };
+  routeName: { fastest: string; safe: string; balanced: string };
+  tagline: { fastest: string; safe: string; balanced: string };
   hour: Fn<[number]>;
   km: Fn<[number]>;
   sameAsFastest: string;
@@ -40,7 +40,6 @@ export interface PlannerText {
   sources: { osm: string; nasa: string; ghsl: string; mapillary: string };
   sameRouteSafe: string;
   sameRouteBalanced: string;
-  transitNote: string;
   // segments & turns
   road: { footpath: string; unpaved: string; steps: string; service: string; unnamed: string };
   light: { lit: string; unlit: string; probablyLit: string; unknown: string; probablyDark: string };
@@ -70,12 +69,11 @@ function hour12(h: number, am: string, pm: string) {
 }
 
 const EN: PlannerText = {
-  routeName: { fastest: 'Fastest', safe: 'Safest', balanced: 'Balanced', transit: 'Road route' },
+  routeName: { fastest: 'Fastest', safe: 'Safest', balanced: 'Balanced' },
   tagline: {
     fastest: 'Least travel time; not chosen for safety',
     safe: 'Prefers lit, busy roads with places open at this hour',
     balanced: 'A little longer for a better safety score',
-    transit: 'Road route; no live bus or train times',
   },
   hour: h => hour12(h, 'am', 'pm'),
   km: m => kmFmt(m, 'km', 'm'),
@@ -108,7 +106,6 @@ const EN: PlannerText = {
   sources: { osm: 'OpenStreetMap', nasa: 'NASA night-light satellite data', ghsl: 'EU built-up area maps', mapillary: 'streetlights seen in Mapillary photos' },
   sameRouteSafe: 'No safer path within the time limit; the fastest route is also the best-scoring one.',
   sameRouteBalanced: 'No safer path within the time limit for a balanced route.',
-  transitNote: 'Live bus and train times are not available yet; this is the balanced road route.',
   road: { footpath: 'footpath', unpaved: 'unpaved path', steps: 'steps', service: 'service lane', unnamed: 'unnamed road' },
   light: { lit: 'mapped as lit', unlit: 'mapped as unlit', probablyLit: 'probably lit (estimate)', unknown: 'lighting unknown', probablyDark: 'probably dark (estimate)' },
   noteLighting: w => `Lighting: ${w}`,
@@ -131,12 +128,11 @@ const MR_TURN: Record<string, string> = {
 };
 
 const HI: PlannerText = {
-  routeName: { fastest: 'सबसे तेज़', safe: 'सबसे सुरक्षित', balanced: 'संतुलित', transit: 'सड़क मार्ग' },
+  routeName: { fastest: 'सबसे तेज़', safe: 'सबसे सुरक्षित', balanced: 'संतुलित' },
   tagline: {
     fastest: 'सबसे कम समय; सुरक्षा के लिए नहीं चुना गया',
     safe: 'रोशनी वाली, चहल-पहल वाली सड़कें और इस समय खुली जगहें',
     balanced: 'थोड़ा लंबा, पर बेहतर सुरक्षा अनुमान',
-    transit: 'सड़क मार्ग; बस/ट्रेन का लाइव समय नहीं',
   },
   hour: h => {
     const hh = h % 24;
@@ -174,7 +170,6 @@ const HI: PlannerText = {
   sources: { osm: 'OpenStreetMap', nasa: 'नासा का रात्रि-प्रकाश उपग्रह डेटा', ghsl: 'EU बसावट मानचित्र', mapillary: 'Mapillary तस्वीरों में दिखी स्ट्रीटलाइट' },
   sameRouteSafe: 'समय-सीमा में कोई ज़्यादा सुरक्षित रास्ता नहीं; सबसे तेज़ रास्ता ही सबसे अच्छा अनुमान वाला है।',
   sameRouteBalanced: 'संतुलित रास्ते के लिए समय-सीमा में कोई ज़्यादा सुरक्षित रास्ता नहीं।',
-  transitNote: 'बस और ट्रेन का लाइव समय अभी उपलब्ध नहीं है; यह संतुलित सड़क मार्ग है।',
   road: { footpath: 'फ़ुटपाथ', unpaved: 'कच्चा रास्ता', steps: 'सीढ़ियाँ', service: 'सर्विस लेन', unnamed: 'बिना नाम की सड़क' },
   light: { lit: 'रोशनी दर्ज', unlit: 'बिना रोशनी दर्ज', probablyLit: 'शायद रोशनी (अनुमान)', unknown: 'रोशनी अज्ञात', probablyDark: 'शायद अंधेरा (अनुमान)' },
   noteLighting: w => `रोशनी: ${w}`,
@@ -190,12 +185,11 @@ const HI: PlannerText = {
 };
 
 const MR: PlannerText = {
-  routeName: { fastest: 'सर्वात जलद', safe: 'सर्वात सुरक्षित', balanced: 'संतुलित', transit: 'रस्ता मार्ग' },
+  routeName: { fastest: 'सर्वात जलद', safe: 'सर्वात सुरक्षित', balanced: 'संतुलित' },
   tagline: {
     fastest: 'सर्वात कमी वेळ; सुरक्षेसाठी निवडलेला नाही',
     safe: 'उजेड असलेले, वर्दळीचे रस्ते आणि या वेळी उघडी ठिकाणे',
     balanced: 'थोडा जास्त वेळ, चांगला सुरक्षा अंदाज',
-    transit: 'रस्ता मार्ग; बस/ट्रेनच्या थेट वेळा नाहीत',
   },
   hour: h => {
     const hh = h % 24;
@@ -233,7 +227,6 @@ const MR: PlannerText = {
   sources: { osm: 'OpenStreetMap', nasa: 'नासाची रात्र-प्रकाश उपग्रह माहिती', ghsl: 'EU वस्ती नकाशे', mapillary: 'Mapillary छायाचित्रांत दिसलेले पथदिवे' },
   sameRouteSafe: 'वेळेच्या मर्यादेत यापेक्षा सुरक्षित मार्ग नाही; सर्वात जलद मार्गच सर्वोत्तम अंदाजाचा आहे.',
   sameRouteBalanced: 'संतुलित मार्गासाठी वेळेच्या मर्यादेत यापेक्षा सुरक्षित मार्ग नाही.',
-  transitNote: 'बस आणि ट्रेनच्या थेट वेळा अद्याप उपलब्ध नाहीत; हा संतुलित रस्ता मार्ग आहे.',
   road: { footpath: 'फूटपाथ', unpaved: 'कच्चा रस्ता', steps: 'पायऱ्या', service: 'सर्व्हिस लेन', unnamed: 'नाव नसलेला रस्ता' },
   light: { lit: 'उजेडाची नोंद', unlit: 'उजेड नसल्याची नोंद', probablyLit: 'बहुधा उजेड (अंदाज)', unknown: 'उजेड माहीत नाही', probablyDark: 'बहुधा अंधार (अंदाज)' },
   noteLighting: w => `उजेड: ${w}`,

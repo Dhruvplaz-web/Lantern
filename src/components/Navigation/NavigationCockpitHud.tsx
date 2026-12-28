@@ -14,7 +14,6 @@ import {
   Footprints,
   Bike,
   Car,
-  Bus,
   CornerUpLeft,
   CornerUpRight,
   ArrowUp,
@@ -96,7 +95,6 @@ export const NavigationCockpitHud: React.FC<Props> = ({
       case 'pedestrian': return <Footprints size={15} />;
       case 'two_wheeler': return <Bike size={15} />;
       case 'four_wheeler': return <Car size={15} />;
-      case 'transit': return <Bus size={15} />;
     }
   };
 

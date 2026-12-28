@@ -6,7 +6,6 @@ import { getOrchestratedRoutes, clearOrchestratorCache } from '../src/engine/rou
 import { calculateSafestRoute } from '../src/engine/routing/safestRouteEngine';
 import { calculateSwiftSafeRoute } from '../src/engine/routing/swiftSafeRouteEngine';
 import { calculateFastestRoute } from '../src/engine/routing/fastestRouteEngine';
-import { calculateTransitRoute } from '../src/engine/routing/transitRouteEngine';
 import { RouteComparisonCard } from '../src/components/Sidebar/RouteComparisonCard';
 import { SafetySlider } from '../src/components/Sidebar/SafetySlider';
 
@@ -21,17 +20,16 @@ describe('P4: Wrong start, no straight-line fallback, suggest two-wheeler, hide 
     await expect(getOrchestratedRoutes([23.0, 78.0], [23.03, 78.03], 'pedestrian', [])).rejects.toThrow();
   });
 
-  it('hides the Transit route card and preset from RouteComparisonCard and SafetySlider', () => {
+  it('does not render any Transit route card or preset in RouteComparisonCard and SafetySlider', () => {
     const coords: [number, number][] = [[18.52, 73.85], [18.53, 73.86]];
     const altCoords: [number, number][] = [[18.52, 73.85], [18.535, 73.855], [18.53, 73.86]];
     const safe = calculateSafestRoute(coords, 1500, 'two_wheeler', [], 5, [], 'osrm', false);
     const balanced = calculateSwiftSafeRoute(coords, 1500, 'two_wheeler', [], 5, [], 'osrm', false);
     const fastest = calculateFastestRoute(altCoords, 1400, 'two_wheeler', [], 4, [], 'osrm', false);
-    const transit = calculateTransitRoute(coords, 1500, 'two_wheeler', [], 5, [], 'osrm', false);
 
     const cardHtml = renderToStaticMarkup(
       React.createElement(RouteComparisonCard, {
-        routes: { safe, balanced, fastest, transit },
+        routes: { safe, balanced, fastest },
         activeRouteId: 'route_safe',
         onSelectRoute: () => {},
       })

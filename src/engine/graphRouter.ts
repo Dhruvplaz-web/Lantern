@@ -128,15 +128,13 @@ function aggregateRouteFactors(segments: SegmentDetail[], totalLength: number): 
 export const MODE_TRAVEL_CONFIG: Record<TravelProfile, { speedKmh: number; waitMinutes: number }> = {
   pedestrian: { speedKmh: 5, waitMinutes: 0 },
   two_wheeler: { speedKmh: 28, waitMinutes: 0 },
-  four_wheeler: { speedKmh: 24, waitMinutes: 0 },
-  transit: { speedKmh: 14, waitMinutes: 7 }
+  four_wheeler: { speedKmh: 24, waitMinutes: 0 }
 };
 
 export const MODE_SPEEDS_KMH: Record<TravelProfile, number> = {
   pedestrian: MODE_TRAVEL_CONFIG.pedestrian.speedKmh,
   two_wheeler: MODE_TRAVEL_CONFIG.two_wheeler.speedKmh,
-  four_wheeler: MODE_TRAVEL_CONFIG.four_wheeler.speedKmh,
-  transit: MODE_TRAVEL_CONFIG.transit.speedKmh
+  four_wheeler: MODE_TRAVEL_CONFIG.four_wheeler.speedKmh
 };
 
 export function calculateModeDurationMinutes(distanceMeters: number, profile: TravelProfile = 'pedestrian'): number {
@@ -381,7 +379,7 @@ export function calculateStatewideRoutes(
 
   // Real geographic corridor waypoints
   const safeWp = findCorridorWaypoint(origin, dest, 'safe_haven');
-  const transitWp = findCorridorWaypoint(origin, dest, 'transit');
+  const balancedWp = findCorridorWaypoint(origin, dest, 'necessity');
 
   // 1. Highway corridor option (legacy heuristic template)
   const safeCoords = generateWaypointCorridorPath(origin, safeWp, dest, 24);
@@ -507,7 +505,7 @@ export function calculateStatewideRoutes(
   };
 
   // 3. Balanced Route: Arterial MSRTC Transit Corridor
-  const balancedCoords = generateWaypointCorridorPath(origin, transitWp, dest, 22);
+  const balancedCoords = generateWaypointCorridorPath(origin, balancedWp, dest, 22);
   const balancedDistance = Math.round(baseRoadDistance * 1.03);
   const balancedDuration = calculateModeDurationMinutes(balancedDistance, profile);
   const balancedFactors: FactorBreakdown = {

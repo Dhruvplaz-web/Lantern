@@ -21,7 +21,6 @@ describe('Batch 4B — Real alternatives, no invented waypoints, honest same-cor
     // Remote coords with no verified haven or landmark in corridor
     expect(findCorridorWaypoint([23.0, 78.0], [23.02, 78.02], 'safe_haven')).toBeNull();
     expect(findCorridorWaypoint([23.0, 78.0], [23.02, 78.02], 'necessity')).toBeNull();
-    expect(findCorridorWaypoint([23.0, 78.0], [23.02, 78.02], 'transit')).toBeNull();
   });
 
   it('validateWaypointRoute rejects U-turn inside 60m, rejects distance > 1.30x direct, and accepts smooth route', () => {

@@ -328,7 +328,7 @@ function getHavenFacilityBonus(type: SafeHaven['type']): number {
 export function findCorridorWaypoint(
   origin: [number, number],
   dest: [number, number],
-  strategy: 'safe_haven' | 'necessity' | 'transit',
+  strategy: 'safe_haven' | 'necessity',
   havensOverride?: SafeHaven[]
 ): [number, number] | null {
   const directDist = getDistanceMeters(origin, dest);
@@ -368,49 +368,6 @@ export function findCorridorWaypoint(
       const ratio = (dOrigin + dDest) / directDist;
       if (ratio >= 1.05 && ratio <= 1.45 && dOrigin >= directDist * 0.10 && dDest >= directDist * 0.10) {
         return lm.coordinates;
-      }
-    }
-
-    return null;
-  }
-
-  if (strategy === 'transit') {
-    let bestTransit: [number, number] | null = null;
-    let minDetour = Infinity;
-
-    for (const h of candidateHavens) {
-      const isTransit = h.type === 'transit_hub' ||
-        h.name.toLowerCase().includes('metro') ||
-        h.name.toLowerCase().includes('station') ||
-        h.name.toLowerCase().includes('depot') ||
-        h.name.toLowerCase().includes('stand') ||
-        h.address.toLowerCase().includes('highway');
-
-      if (!isTransit || !h.coordinates) continue;
-
-      const dOrigin = getDistanceMeters(origin, h.coordinates);
-      const dDest = getDistanceMeters(h.coordinates, dest);
-      const totalDetour = dOrigin + dDest;
-      const ratio = totalDetour / directDist;
-
-      if (ratio >= 1.05 && ratio <= 1.55 && dOrigin >= directDist * 0.10 && dDest >= directDist * 0.10) {
-        if (ratio < minDetour) {
-          minDetour = ratio;
-          bestTransit = h.coordinates;
-        }
-      }
-    }
-
-    if (bestTransit) return bestTransit;
-
-    for (const lm of PAN_INDIA_LANDMARKS) {
-      if (lm.category === 'transit') {
-        const dOrigin = getDistanceMeters(origin, lm.coordinates);
-        const dDest = getDistanceMeters(lm.coordinates, dest);
-        const ratio = (dOrigin + dDest) / directDist;
-        if (ratio >= 1.05 && ratio <= 1.50 && dOrigin >= directDist * 0.10 && dDest >= directDist * 0.10) {
-          return lm.coordinates;
-        }
       }
     }
 

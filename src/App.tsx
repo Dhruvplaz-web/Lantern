@@ -628,7 +628,7 @@ export const App: React.FC = () => {
     reasons: ['No route selected yet. Mapped lighting and opening hours are often unknown.']
   }), []);
 
-  // Active Route (Safest, Balanced, Fastest, or Alternative — Transit hidden as it is an ordinary road route)
+  // Active Route (Safest, Balanced, Fastest, or Alternative)
   const activeRoute: RouteOption = useMemo(() => {
     if (!destination || !routes) return emptyRoute;
     const all = [routes.safe, routes.fastest, routes.balanced, ...(routes.alternatives || [])];

@@ -39,7 +39,6 @@ export interface TranslationDictionary {
   walkProfile: string;
   twoWheelerProfile: string;
   fourWheelerProfile: string;
-  transitProfile: string;
   shareWhatsApp: string;
   duressSecurityCheck: string;
   duressKeypadPrompt: string;
@@ -135,7 +134,6 @@ const DICTIONARY: Record<AppLanguage, TranslationDictionary> = {
     walkProfile: 'Walking',
     twoWheelerProfile: 'Two-Wheeler',
     fourWheelerProfile: 'Four-Wheeler',
-    transitProfile: 'Public Transit (Bus/Metro)',
     shareWhatsApp: 'Share Live Trail on WhatsApp',
     duressSecurityCheck: 'Dual-PIN Security Check-In',
     duressKeypadPrompt: 'Enter 4-digit PIN (Personal Security or Duress SOS)',
@@ -229,7 +227,6 @@ const DICTIONARY: Record<AppLanguage, TranslationDictionary> = {
     walkProfile: 'पायदळ',
     twoWheelerProfile: 'दुचाकी',
     fourWheelerProfile: 'चारचाकी',
-    transitProfile: 'सार्वजनिक वाहतूक (बस/मेट्रो)',
     shareWhatsApp: 'व्हॉट्सअ‍ॅपवर थेट मार्ग शेअर करा',
     duressSecurityCheck: 'ड्युअल-पिन सुरक्षा पडताळणी',
     duressKeypadPrompt: '४-अंकी पिन प्रविष्ट करा (वैयक्तिक सुरक्षा किंवा ड्युरेस SOS)',
@@ -323,7 +320,6 @@ const DICTIONARY: Record<AppLanguage, TranslationDictionary> = {
     walkProfile: 'पैदल',
     twoWheelerProfile: 'दोपहिया',
     fourWheelerProfile: 'चारपहिया',
-    transitProfile: 'सार्वजनिक परिवहन (बस/मेट्रो)',
     shareWhatsApp: 'व्हाट्सएप पर लाइव रूट साझा करें',
     duressSecurityCheck: 'दोहरा-पिन सुरक्षा सत्यापन',
     duressKeypadPrompt: '4-अंकीय पिन दर्ज करें (व्यक्तिगत सुरक्षा अथवा ड्यूरेस SOS)',

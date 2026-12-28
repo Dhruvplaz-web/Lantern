@@ -18,14 +18,12 @@ test('F-03: Mappls is credited only on Mappls-sourced routes; never on OSRM rout
     const safest = await vite.ssrLoadModule('/src/engine/routing/safestRouteEngine.ts');
     const swift = await vite.ssrLoadModule('/src/engine/routing/swiftSafeRouteEngine.ts');
     const fastest = await vite.ssrLoadModule('/src/engine/routing/fastestRouteEngine.ts');
-    const transit = await vite.ssrLoadModule('/src/engine/routing/transitRouteEngine.ts');
 
     const coords = Array.from({ length: 40 }, (_, i) => [28.6315 - i * 0.002, 77.2167 - i * 0.003]);
     const build = (src) => ({
       safe: safest.calculateSafestRoute(coords, 19800, 'two_wheeler', [], 26, [], src, false),
       balanced: swift.calculateSwiftSafeRoute(coords, 19800, 'two_wheeler', [], 26, [], src, false),
       fastest: fastest.calculateFastestRoute(coords, 19800, 'two_wheeler', [], 26, [], src, false),
-      transit: transit.calculateTransitRoute(coords, 19900, 'two_wheeler', [], 25, [], 'osrm', false)
     });
     const render = (routes, mapplsStatus) =>
       renderToStaticMarkup(React.createElement(RouteComparisonCard, { routes, activeRouteId: 'route_safe', onSelectRoute: () => {}, mapplsStatus }));

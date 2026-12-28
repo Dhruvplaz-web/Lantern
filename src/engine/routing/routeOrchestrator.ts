@@ -73,7 +73,6 @@ function cloneRouteCollection(c: RouteCollection): RouteCollection {
     swiftSafe: cloneRouteOption(c.swiftSafe),
     fastest: cloneRouteOption(c.fastest),
     balanced: cloneRouteOption(c.balanced),
-    ...(c.transit ? { transit: cloneRouteOption(c.transit) } : {}),
     ...(c.alternatives ? { alternatives: c.alternatives.map(cloneRouteOption) } : {}),
     ...(c.candidateSummary ? {
       candidateSummary: {
@@ -131,7 +130,7 @@ function cacheRouteCollection(key: string, collection: RouteCollection): void {
 
 /**
  * Master Route Orchestrator:
- * Executes 3 autonomous route engines in parallel (Safest, SwiftSafe, Fastest, Transit)
+ * Executes 3 autonomous route engines in parallel (Safest, SwiftSafe, Fastest)
  * Runs topological divergence analysis, marks divergence points, and provides human-readable
  * civic explanations when routes are physically forced to share the same roadway.
  */
