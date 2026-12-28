@@ -1,5 +1,6 @@
 import { AppLanguage } from '../types/routing';
 
+// TODO(human-review): Hindi & Marathi UI strings require native-speaker human review before public launch.
 export interface TranslationDictionary {
   appName: string;
   appTagline: string;

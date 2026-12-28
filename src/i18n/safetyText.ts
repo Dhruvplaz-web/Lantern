@@ -120,6 +120,7 @@ const en = {
 
 export type SafetyText = typeof en;
 
+// TODO(human-review): Native-speaker Hindi & Marathi review required for all safety wording before public launch.
 const hi: SafetyText = {
   fbTitle: 'यह सफ़र कैसा लगा?',
   fbSubtitle: dest => `आपका जवाब Lantern को अपने सुरक्षा अनुमान जाँचने में मदद करता है${dest ? ` (${dest} तक का सफ़र)` : ''}। यह गुमनाम है: नाम या लोकेशन नहीं भेजी जाती।`,

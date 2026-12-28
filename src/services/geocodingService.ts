@@ -1169,6 +1169,13 @@ export async function reverseGeocode(coords: [number, number]): Promise<PuneLoca
   return fallbackLoc;
 }
 
+const loggedGeoWarnings = new Set<string>();
+function warnGeoOnce(key: string, msg: string): void {
+  if (loggedGeoWarnings.has(key)) return;
+  loggedGeoWarnings.add(key);
+  console.warn(msg);
+}
+
 export function getUserCurrentLocation(
   forceFresh: boolean = false,
   onRefresh?: (coords: [number, number], accuracy: number) => void
@@ -1240,7 +1247,7 @@ export function getUserCurrentLocation(
         commitAndResolve(pos.coords.latitude, pos.coords.longitude, true, pos.coords.accuracy);
       },
       (err1) => {
-        console.warn('[Geolocation] High-accuracy fix unavailable or timed out:', err1.message);
+        warnGeoOnce(`high:${err1.message}`, `[Geolocation] High-accuracy fix unavailable or timed out: ${err1.message}`);
 
         // Permission denied: respect it. No IP-based fallback (it would send the user's IP to third
         // parties after they declined location, and city-level guesses are unsafe as a route origin).
@@ -1255,7 +1262,7 @@ export function getUserCurrentLocation(
             commitAndResolve(pos.coords.latitude, pos.coords.longitude, true, pos.coords.accuracy);
           },
           (err2) => {
-            console.warn('[Geolocation] Coarse geolocation failed:', err2.message);
+            warnGeoOnce(`coarse:${err2.message}`, `[Geolocation] Coarse geolocation failed: ${err2.message}`);
             reject(err2);
           },
           {

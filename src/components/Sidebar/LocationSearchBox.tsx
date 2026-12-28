@@ -355,32 +355,24 @@ export const LocationSearchBox: React.FC<Props> = ({
 
         {/* Middle Column: Origin & Destination Inputs */}
         <div className="gmaps-fields-col">
-          {/* Origin Input Card */}
-          <div
-            role="button"
-            tabIndex={0}
-            onClick={() => {
-              setActiveField('origin');
-              setSearchQuery('');
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
+          {/* Origin Input Card (sibling buttons: no nested button inside role=button) */}
+          <div className={`gmaps-input-card ${activeField === 'origin' ? 'focused' : ''}`}>
+            <button
+              type="button"
+              onClick={() => {
                 setActiveField('origin');
                 setSearchQuery('');
-              }
-            }}
-            aria-label={`Change Origin location: currently ${origin.name}`}
-            className={`gmaps-input-card ${activeField === 'origin' ? 'focused' : ''}`}
-          >
-            <div style={{ flex: 1, minWidth: 0 }}>
+              }}
+              aria-label={`Change Origin location: currently ${origin.name}`}
+              style={{ flex: 1, minWidth: 0, background: 'transparent', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit' }}
+            >
               <div style={{ fontSize: '9px', fontWeight: 800, textTransform: 'uppercase', color: 'var(--safe-emerald)', letterSpacing: '0.04em' }}>
                 {currentLanguage === 'mr' ? 'सुरुवात' : currentLanguage === 'hi' ? 'शुरुआत' : 'Origin'}
               </div>
               <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {origin.name}
               </div>
-            </div>
+            </button>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
               <button
@@ -432,29 +424,23 @@ export const LocationSearchBox: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* Destination Input Card */}
+          {/* Destination Input Card (sibling buttons: no nested button inside role=button) */}
           <div
-            role="button"
-            tabIndex={0}
-            onClick={() => {
-              setActiveField('destination');
-              setSearchQuery('');
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                setActiveField('destination');
-                setSearchQuery('');
-              }
-            }}
-            aria-label={destination ? `Destination: ${destination.name}` : 'Set safe destination'}
             className={`gmaps-input-card ${activeField === 'destination' ? 'focused' : ''}`}
             style={{
               backgroundColor: destination ? undefined : 'rgba(245, 158, 11, 0.05)',
               borderStyle: destination ? 'solid' : 'dashed'
             }}
           >
-            <div style={{ flex: 1, minWidth: 0 }}>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveField('destination');
+                setSearchQuery('');
+              }}
+              aria-label={destination ? `Destination: ${destination.name}` : 'Set safe destination'}
+              style={{ flex: 1, minWidth: 0, background: 'transparent', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit' }}
+            >
               <div style={{ fontSize: '9px', fontWeight: 800, textTransform: 'uppercase', color: destination ? 'var(--accent-amber)' : 'var(--text-muted)', letterSpacing: '0.04em' }}>
                 {currentLanguage === 'mr' ? 'गंतव्य' : currentLanguage === 'hi' ? 'गंतव्य' : 'Destination'}
               </div>
@@ -468,7 +454,7 @@ export const LocationSearchBox: React.FC<Props> = ({
               }}>
                 {destination ? destination.name : (currentLanguage === 'mr' ? 'सुरक्षित गंतव्य निवडा (उदा. घर, कॉलेज)...' : currentLanguage === 'hi' ? 'सुरक्षित गंतव्य चुनें (उदा. घर, कॉलेज)...' : 'Where to safely? (Search destination)...')}
               </div>
-            </div>
+            </button>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
               {destination && (

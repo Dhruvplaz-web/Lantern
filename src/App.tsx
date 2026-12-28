@@ -325,6 +325,7 @@ export const App: React.FC = () => {
   const [isNotFound, setIsNotFound] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const lastAutoCollapsedRouteRef = useRef<string | null>(null);
+  const lastWatchdogErrRef = useRef<string>('');
   const [isBetaOpen, setIsBetaOpen] = useState(false);
   const [isSegmentsOpen, setIsSegmentsOpen] = useState(false);
   const [isExplainOpen, setIsExplainOpen] = useState(false);
@@ -787,7 +788,11 @@ export const App: React.FC = () => {
         }
       },
       (err: GeolocationPositionError) => {
-        console.warn('[Watchdog] Geolocation error:', err.message);
+        const msg = err?.message || 'Geolocation unavailable';
+        if (lastWatchdogErrRef.current !== msg) {
+          lastWatchdogErrRef.current = msg;
+          console.warn('[Watchdog] Geolocation error:', msg);
+        }
       }
     );
 
@@ -1720,7 +1725,11 @@ export const App: React.FC = () => {
                     </span>
                   </div>
                   <div className="mobile-peek-name">
-                    {activeRoute.name}
+                    {!activeRoute.isOfflineSynthetic && activeRoute.hasSafetyScore !== false
+                      ? activeRoute.name
+                      : activeRoute.coordinates.length > 1
+                        ? 'Route (safety unknown)'
+                        : 'No route selected'}
                   </div>
                 </div>
                 <div className="mobile-peek-btn">

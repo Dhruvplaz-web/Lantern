@@ -212,7 +212,12 @@ export const MapCockpit: React.FC<Props> = ({
       });
       let errors = 0;
       let loads = 0;
-      layer.on('tileload', () => { loads++; });
+      layer.on('tileload', (e: any) => {
+        loads++;
+        if (e?.tile && typeof e.tile.setAttribute === 'function') {
+          e.tile.setAttribute('alt', '');
+        }
+      });
       layer.on('tileerror', () => {
         errors++;
         if (index + 1 < sources.length && shouldFailOver(errors, loads)) {
@@ -783,15 +788,25 @@ export const MapCockpit: React.FC<Props> = ({
 
     layerGroup.clearLayers();
 
+    const MAX_CONSTRUCTION_MARKERS = 8;
+    let constructionShown = 0;
+
     activeEvents.forEach((ev) => {
       if (!ev.active) return;
 
       const isClosure = ev.type === 'road_closure';
+      if (isClosure) {
+        if (constructionShown >= MAX_CONSTRUCTION_MARKERS) return;
+        constructionShown++;
+      }
+      const size = isClosure ? 20 : 28;
+      const anchor = size / 2;
+      const animStyle = isClosure ? '' : 'animation:pulse-ring 1.4s infinite;';
       const eventIcon = L.divIcon({
         className: 'event-marker',
-        html: `<div style="background:${isClosure ? '#ea580c' : '#ef4444'}; border:2px solid #fff; border-radius:50%; width:32px; height:32px; display:flex; align-items:center; justify-content:center; color:#fff; font-size:16px; box-shadow: 0 4px 12px rgba(0,0,0,0.5); animation:pulse-ring 1.4s infinite;">${isClosure ? '🚧' : '⚠️'}</div>`,
-        iconSize: [32, 32],
-        iconAnchor: [16, 16]
+        html: `<div style="background:${isClosure ? 'rgba(234,88,12,0.85)' : '#ef4444'}; border:1.5px solid #fff; border-radius:50%; width:${size}px; height:${size}px; display:flex; align-items:center; justify-content:center; color:#fff; font-size:${isClosure ? 10 : 14}px; box-shadow: 0 2px 6px rgba(0,0,0,0.4); ${animStyle}">${isClosure ? '🚧' : '⚠️'}</div>`,
+        iconSize: [size, size],
+        iconAnchor: [anchor, anchor]
       });
 
       const marker = L.marker(ev.coordinates, { icon: eventIcon });
@@ -1129,9 +1144,14 @@ export const MapCockpit: React.FC<Props> = ({
               </div>
 
               {/* Toggle State & District Boundaries */}
-              <div
+              <button
+                type="button"
+                aria-pressed={showBoundaries}
                 onClick={() => setShowBoundaries(!showBoundaries)}
                 style={{
+                  width: '100%',
+                  background: 'transparent',
+                  border: 'none',
                   padding: '6px 8px',
                   borderRadius: '6px',
                   cursor: 'pointer',
@@ -1140,7 +1160,8 @@ export const MapCockpit: React.FC<Props> = ({
                   color: 'var(--text-primary)',
                   display: 'flex',
                   alignItems: 'center',
-                  justifyContent: 'space-between'
+                  justifyContent: 'space-between',
+                  textAlign: 'left'
                 }}
               >
                 <span>State & District Outlines</span>
@@ -1154,12 +1175,17 @@ export const MapCockpit: React.FC<Props> = ({
                 }}>
                   {showBoundaries ? 'ON' : 'OFF'}
                 </span>
-              </div>
+              </button>
 
               {/* Toggle City & District Badges */}
-              <div
+              <button
+                type="button"
+                aria-pressed={showCityLabels}
                 onClick={() => setShowCityLabels(!showCityLabels)}
                 style={{
+                  width: '100%',
+                  background: 'transparent',
+                  border: 'none',
                   padding: '6px 8px',
                   borderRadius: '6px',
                   cursor: 'pointer',
@@ -1168,7 +1194,8 @@ export const MapCockpit: React.FC<Props> = ({
                   color: 'var(--text-primary)',
                   display: 'flex',
                   alignItems: 'center',
-                  justifyContent: 'space-between'
+                  justifyContent: 'space-between',
+                  textAlign: 'left'
                 }}
               >
                 <span>City & District Badges</span>
@@ -1182,7 +1209,7 @@ export const MapCockpit: React.FC<Props> = ({
                 }}>
                   {showCityLabels ? 'ON' : 'OFF'}
                 </span>
-              </div>
+              </button>
             </div>
           )}
         </div>

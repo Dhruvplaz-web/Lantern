@@ -27,6 +27,7 @@ export const Footer: React.FC<Props> = ({
   return (
     <footer
       role="contentinfo"
+      className="civic-footer"
       style={{
         backgroundColor: 'var(--surface-card)',
         borderTop: '1px solid var(--border-subtle)',
@@ -42,7 +43,7 @@ export const Footer: React.FC<Props> = ({
       }}
     >
       {/* Left: Breadcrumbs & Civic Alignment */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+      <div className="footer-breadcrumbs" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--text-secondary)' }}>
           <span style={{ fontWeight: 600, color: 'var(--accent-amber)' }}>{corridorLabel}</span>
           <ChevronRight size={11} />

@@ -122,9 +122,9 @@ export const Header: React.FC<Props> = ({
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.15 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
-              <span style={{ fontWeight: 900, fontSize: '16px', color: 'var(--safe-emerald, #10b981)', letterSpacing: '-0.02em' }}>
+              <h1 style={{ margin: 0, fontWeight: 900, fontSize: '16px', color: 'var(--safe-emerald, #10b981)', letterSpacing: '-0.02em', lineHeight: 1.15 }}>
                 Lantern
-              </span>
+              </h1>
             </div>
             <span className="header-brand-subtitle" style={{ fontSize: '9px', fontWeight: 600, color: 'var(--text-muted, #94a3b8)', letterSpacing: '0.02em' }}>
               Safer Routes • Smarter Choices
