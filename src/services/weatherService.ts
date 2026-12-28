@@ -26,13 +26,20 @@ export interface WeatherTelemetry {
   isLive: boolean;
 }
 
-// Default Pune Metropolitan Center
-const DEFAULT_PUNE_COORDS: [number, number] = [18.5204, 73.8567];
+import { BoundedTtlCache } from '../utils/boundedCache';
 
-// In-memory cache with 5-minute TTL
-let cachedWeather: WeatherTelemetry | null = null;
-let lastFetchTimestamp = 0;
+// Size-bounded, coordinate-keyed weather cache (0.1° grid ~11 km, 5-minute TTL)
+// Prevents serving Pune weather when a user checks Delhi, Mumbai, or another city.
 const CACHE_TTL_MS = 5 * 60 * 1000;
+const weatherCache = new BoundedTtlCache<string, WeatherTelemetry>(24, CACHE_TTL_MS);
+
+function weatherCacheKey(coords: [number, number]): string {
+  return `${coords[0].toFixed(1)},${coords[1].toFixed(1)}`;
+}
+
+export function clearWeatherCache(): void {
+  weatherCache.clear();
+}
 
 function mapWeatherCode(code: number): { condition: string; isPrecipitating: boolean; isFoggy: boolean } {
   switch (code) {
@@ -126,12 +133,32 @@ function generateAdvisory(grip: number, visibilityKm: number, temp: number, isPr
 }
 
 /**
- * Fetches real-time weather telemetry from Open-Meteo API for any coordinates across India
+ * Fetches real-time weather telemetry from Open-Meteo API for any coordinates across India.
+ * Cached per 0.1° coordinate cell for 5 minutes; fails honestly when offline.
  */
-export async function fetchLiveIndiaWeather(coords: [number, number] = DEFAULT_PUNE_COORDS): Promise<WeatherTelemetry> {
-  const now = Date.now();
-  if (cachedWeather && now - lastFetchTimestamp < CACHE_TTL_MS) {
-    return cachedWeather;
+export async function fetchLiveIndiaWeather(coords?: [number, number]): Promise<WeatherTelemetry> {
+  if (!coords || !Number.isFinite(coords[0]) || !Number.isFinite(coords[1])) {
+    return {
+      tempCelsius: 0,
+      feelsLikeCelsius: 0,
+      conditionText: 'Weather unavailable (no location selected)',
+      visibilityKm: 0,
+      roadGripPercent: 0,
+      precipitationRiskPercent: 0,
+      humidityPercent: 0,
+      windSpeedKmh: 0,
+      lunarPhase: 'Unknown',
+      lunarIlluminationPercent: 0,
+      advisoryText: 'Select a location to check current weather conditions.',
+      lastUpdated: 'Unavailable',
+      isLive: false,
+    };
+  }
+
+  const key = weatherCacheKey(coords);
+  const cached = weatherCache.get(key);
+  if (cached) {
+    return cached;
   }
 
   const [lat, lng] = coords;
@@ -157,11 +184,17 @@ export async function fetchLiveIndiaWeather(coords: [number, number] = DEFAULT_P
       const precip = Number((current.precipitation ?? 0).toFixed(1));
       const weatherCode = current.weather_code ?? 0;
 
-      // Extract latest visibility in km
-      let visibilityKm = 8.5;
-      if (hourly.visibility && hourly.visibility.length > 0) {
-        const visMeters = hourly.visibility[hourly.visibility.length - 1];
-        if (typeof visMeters === 'number') {
+      // Match visibility to current.time hour (never read the last 7-day forecast entry)
+      let visibilityKm = 0;
+      if (Array.isArray(hourly.visibility) && hourly.visibility.length > 0) {
+        let visIdx = 0;
+        if (typeof current.time === 'string' && Array.isArray(hourly.time)) {
+          const curHourPrefix = current.time.slice(0, 13);
+          const matched = hourly.time.findIndex((t: unknown) => typeof t === 'string' && t.slice(0, 13) === curHourPrefix);
+          if (matched >= 0) visIdx = matched;
+        }
+        const visMeters = hourly.visibility[visIdx];
+        if (typeof visMeters === 'number' && Number.isFinite(visMeters)) {
           visibilityKm = Number((visMeters / 1000).toFixed(1));
         }
       }
@@ -188,35 +221,29 @@ export async function fetchLiveIndiaWeather(coords: [number, number] = DEFAULT_P
         isLive: true
       };
 
-      cachedWeather = result;
-      lastFetchTimestamp = now;
+      weatherCache.set(key, result);
       return result;
     }
   } catch (err) {
-    console.warn('Live Open-Meteo fetch failed or timed out, using calibrated nocturnal baseline:', err);
+    console.warn('Live Open-Meteo fetch failed or timed out:', err);
   }
 
-  // Graceful calibrated baseline if offline
-  const fallbackDate = new Date();
-  const fallbackHour = fallbackDate.getHours();
-  const seasonalTemp = fallbackHour >= 22 || fallbackHour < 6 ? 21 : 24;
-  const fallback: WeatherTelemetry = {
-    tempCelsius: seasonalTemp,
-    feelsLikeCelsius: seasonalTemp - 1,
-    conditionText: 'Clear Sky · Optimal Visibility',
-    visibilityKm: 8.5,
-    roadGripPercent: 96,
-    precipitationRiskPercent: 5,
-    humidityPercent: 58,
-    windSpeedKmh: 9,
-    lunarPhase: 'Waxing Crescent (शुक्ल पक्ष)',
-    lunarIlluminationPercent: 38,
-    advisoryText: 'High ambient clarity along primary road network. No fog or waterlogging obstructions.',
-    lastUpdated: 'Calibrated Live',
+  // Honest offline fallback — never claim "Optimal Visibility" or "Calibrated Live" when unreachable
+  return {
+    tempCelsius: 0,
+    feelsLikeCelsius: 0,
+    conditionText: 'Weather unavailable (offline or unreachable)',
+    visibilityKm: 0,
+    roadGripPercent: 0,
+    precipitationRiskPercent: 0,
+    humidityPercent: 0,
+    windSpeedKmh: 0,
+    lunarPhase: 'Unknown',
+    lunarIlluminationPercent: 0,
+    advisoryText: 'Live weather could not be loaded. Check road conditions and visibility visually.',
+    lastUpdated: 'Unavailable',
     isLive: false
   };
-
-  return fallback;
 }
 
 // Backward-compatible alias
