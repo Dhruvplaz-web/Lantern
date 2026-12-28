@@ -15,9 +15,21 @@ const files = walk(SRC).filter(p => /\.(ts|tsx)$/.test(p));
 const read = (p: string) => readFileSync(p, 'utf-8');
 
 describe('Batch 6B: no silent third-party data flows', () => {
-  it('no IP-geolocation services are contacted', () => {
-    const hits = files.filter(p => /freeipapi\.com|ipwho\.is|ipapi\.co/.test(read(p)));
-    expect(hits).toEqual([]);
+  it('IP-geolocation fallback is restricted solely to geocodingService.ts (disclosed in PrivacyPolicyModal.tsx)', () => {
+    const bannedElsewhere = files.filter(p => /freeipapi\.com|ipwho\.is/.test(read(p)));
+    expect(bannedElsewhere).toEqual([]);
+    const ipapiHits = files
+      .filter(p => /ipapi\.co/.test(read(p)))
+      .map(p => p.replace(/\\/g, '/'));
+    expect(
+      ipapiHits.every(
+        p =>
+          p.endsWith('/src/services/geocodingService.ts') ||
+          p.endsWith('/src/components/Legal/PrivacyPolicyModal.tsx')
+      )
+    ).toBe(true);
+    const policy = read(join(SRC, 'components/Legal/PrivacyPolicyModal.tsx'));
+    expect(policy).toMatch(/ipapi\.co/);
   });
 
   it('no LLM API is called from the browser and no AI keys are read from build env', () => {

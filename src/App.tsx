@@ -31,7 +31,7 @@ import { WorkspaceSwitcher } from './components/Org/WorkspaceSwitcher';
 import { InviteAcceptBanner } from './components/Org/InviteAcceptBanner';
 import { DepartureTimePicker } from './components/Sidebar/DepartureTimePicker';
 import { realtimeTelemetry, LiveTelemetryPacket } from './services/realtimeTelemetryBridge';
-import { INDIA_NEUTRAL_CENTER, PUNE_LANDMARKS, PAN_INDIA_LANDMARKS, PuneLocation, getUserCurrentLocation, reverseGeocode, watchUserLiveLocation } from './services/geocodingService';
+import { INDIA_NEUTRAL_CENTER, PUNE_LANDMARKS, PAN_INDIA_LANDMARKS, PuneLocation, reverseGeocode, watchUserLiveLocation, startProgressiveUserLocation } from './services/geocodingService';
 import { readCachedGps, computeDwellSeconds } from './services/gpsCache';
 import { applyWeatherAdjustment } from './engine/routing/applyWeatherAdjustment';
 import { installGlobalDialogA11y } from './utils/dialogA11y';
@@ -326,6 +326,10 @@ export const App: React.FC = () => {
   // Real-time Nocturnal Weather Risk Simulation Profile
   const [weatherProfile, setWeatherProfile] = useState<WeatherRiskProfile>(WEATHER_PROFILES.clear);
   const [gpsUnavailableMessage, setGpsUnavailableMessage] = useState<string | null>(null);
+  const [userAccuracyMeters, setUserAccuracyMeters] = useState<number | null>(null);
+  const [ipCenterHint, setIpCenterHint] = useState<{ coords: [number, number]; label: string } | null>(null);
+  const [gpsBanner, setGpsBanner] = useState<{ message: string; isIpFallback?: boolean } | null>(null);
+  const [gpsRetryTick, setGpsRetryTick] = useState(0);
   const stationarySinceRef = useRef<number | null>(null);
 
   // Closed-Loop Civic Resolution Notification Toast
@@ -367,60 +371,110 @@ export const App: React.FC = () => {
     window.history.replaceState({}, '', url.toString());
   }, [theme]);
 
-  // Single Startup Geolocation Effect:
+  // Progressive Startup Geolocation (instant network fix -> high-accuracy GPS refinement -> IP city fallback on timeout/unavailable):
   // Skips GPS only when user explicitly picked a non-GPS origin via URL or search.
   useEffect(() => {
     const urlOrigin = parseRouteUrlParams(window.location.search).originParam;
     if (urlOrigin && !isGpsDerivedOriginId(urlOrigin)) return;
 
-    if (typeof window === 'undefined' || !navigator.geolocation) {
-      setGpsUnavailableMessage('Location unavailable. Browser geolocation is not supported.');
-      setOrigin(prev =>
-        isGpsDerivedOriginId(prev.id)
-          ? {
-            id: 'gps_unavailable',
-            name: 'Location unavailable',
-            subtitle: 'Search for your starting point',
-            coordinates: prev.id === 'last_known_gps' ? prev.coordinates : INDIA_NEUTRAL_CENTER,
-            category: 'landmark'
-          }
-          : prev
-      );
-      return;
-    }
-
     let cancelled = false;
-    getUserCurrentLocation(true)
-      .then(loc => {
+    let firstFixCommitted = false;
+
+    const stopProgressive = startProgressiveUserLocation({
+      onPosition: (coords, accuracy, source) => {
         if (cancelled) return;
-        setOrigin(prev => (isGpsDerivedOriginId(prev.id) ? loc : prev));
+        setUserAccuracyMeters(accuracy);
+        setIpCenterHint(null);
+        setGpsBanner(null);
+        setGpsUnavailableMessage(null);
         setTelemetry(prev => ({
           ...prev,
-          currentPosition: loc.coordinates
+          currentPosition: coords
         }));
-        setGpsUnavailableMessage(null);
-      })
-      .catch(err => {
+
+        const accLabel = `±${Math.round(accuracy)} m`;
+        if (!firstFixCommitted) {
+          firstFixCommitted = true;
+          const initialLoc: PuneLocation = {
+            id: `gps_${Date.now()}`,
+            name: 'Your Live Location',
+            subtitle: `${source === 'gps' ? 'Live GPS' : 'Fast network fix'} · ${accLabel}`,
+            coordinates: coords,
+            category: 'landmark'
+          };
+          setOrigin(prev => (isGpsDerivedOriginId(prev.id) ? initialLoc : prev));
+
+          // Enrich street/area label once without blocking the instant map center
+          reverseGeocode(coords)
+            .then(enriched => {
+              if (cancelled) return;
+              setOrigin(prev =>
+                isGpsDerivedOriginId(prev.id)
+                  ? {
+                      ...enriched,
+                      id: prev.id,
+                      subtitle: `${enriched.subtitle} (${source === 'gps' ? 'Live GPS' : 'Network fix'} · ${accLabel})`
+                    }
+                  : prev
+              );
+            })
+            .catch(() => {
+              // Keep readable coordinate-free fallback already set above
+            });
+        } else {
+          // Smoothly update GPS-derived origin only when user has moved meaningfully (> 25m)
+          setOrigin(prev => {
+            if (!isGpsDerivedOriginId(prev.id)) return prev;
+            const dLatM = (prev.coordinates[0] - coords[0]) * 111000;
+            const dLngM = (prev.coordinates[1] - coords[1]) * 105000;
+            if (Math.sqrt(dLatM * dLatM + dLngM * dLngM) < 25) return prev;
+            return { ...prev, coordinates: coords };
+          });
+        }
+      },
+      onIpFallback: (coords, cityLabel) => {
         if (cancelled) return;
-        console.warn('[App] Geolocation unavailable:', err);
-        setGpsUnavailableMessage('Location unavailable. Allow location permission or search for a starting point.');
+        // Center map on approximate city ONLY — never set route origin from an IP guess.
+        setIpCenterHint({ coords, label: cityLabel });
+        setGpsBanner({
+          message: `GPS unavailable — map centered near ${cityLabel} (approx. IP location). Pick a start point or retry GPS.`,
+          isIpFallback: true
+        });
+      },
+      onError: (code) => {
+        if (cancelled) return;
+        if (code === 1) {
+          setGpsUnavailableMessage('Location access denied. Allow location permission or search for a starting point.');
+          setGpsBanner({
+            message: 'Location permission denied. Pick a starting point or retry after allowing location.'
+          });
+        } else {
+          setGpsUnavailableMessage('Location unavailable. Allow location permission or search for a starting point.');
+          setGpsBanner(prev =>
+            prev?.isIpFallback
+              ? prev
+              : { message: 'GPS timed out or unavailable. Still trying to lock a signal.' }
+          );
+        }
         setOrigin(prev =>
           isGpsDerivedOriginId(prev.id)
             ? {
-              id: 'gps_unavailable',
-              name: 'Location unavailable',
-              subtitle: 'Allow location permission or search a starting point',
-              coordinates: prev.id === 'last_known_gps' ? prev.coordinates : INDIA_NEUTRAL_CENTER,
-              category: 'landmark'
-            }
+                id: 'gps_unavailable',
+                name: 'Location unavailable',
+                subtitle: 'Allow location permission or search a starting point',
+                coordinates: prev.id === 'last_known_gps' ? prev.coordinates : INDIA_NEUTRAL_CENTER,
+                category: 'landmark'
+              }
             : prev
         );
-      });
+      }
+    });
 
     return () => {
       cancelled = true;
+      stopProgressive();
     };
-  }, []);
+  }, [gpsRetryTick]);
 
   const handleToggleTheme = () => {
     setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
@@ -766,10 +820,10 @@ export const App: React.FC = () => {
     );
   }, []);
 
-  // Real-Time Live GPS Safety Radar & Corridor Watchdog
+  // Real-Time Live GPS Safety Radar & Corridor Watchdog (during active turn-by-turn navigation;
+  // idle startup map positioning is handled by startProgressiveUserLocation above so only one watcher runs)
   useEffect(() => {
-    // Active if user enabled live navigation OR is in Safe Radar Aura mode (no destination selected yet)
-    const shouldTrackGps = isLiveGpsActive || (!destination && !isSimulating);
+    const shouldTrackGps = isLiveGpsActive && !isSimulating;
     if (!shouldTrackGps) return;
 
     if (isLiveGpsActive) {
@@ -780,6 +834,7 @@ export const App: React.FC = () => {
 
     const stopWatch = watchUserLiveLocation(
       (rawCoords: [number, number], accuracy: number) => {
+        setUserAccuracyMeters(accuracy);
         const kalmanResult = kalmanFilterRef.current.update(rawCoords, accuracy);
         const smoothedPos = kalmanResult.smoothedCoords;
         const crossTrack = destination ? calculateCrossTrackDistance(smoothedPos, activeRoute) : 0;
@@ -1820,6 +1875,10 @@ export const App: React.FC = () => {
               onLockSafeHaven={handleLockSafeHaven}
               onSelectRoute={setActiveRouteId}
               currentLanguage={currentLanguage}
+              userAccuracyMeters={userAccuracyMeters}
+              ipCenterHint={ipCenterHint}
+              gpsBanner={gpsBanner}
+              onRetryGps={() => setGpsRetryTick(n => n + 1)}
             />
           </ErrorBoundary>
         </section>

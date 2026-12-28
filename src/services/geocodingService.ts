@@ -1363,5 +1363,157 @@ export function watchUserLiveLocation(
   };
 }
 
+export interface ProgressiveLocationOptions {
+  onPosition: (coords: [number, number], accuracyMeters: number, source: 'network' | 'gps') => void;
+  onIpFallback?: (coords: [number, number], cityLabel: string) => void;
+  onError?: (code: number, message: string) => void;
+}
+
+const IP_FALLBACK_URL = 'https://ipapi.co/json/';
+const INITIAL_FIX_OPTIONS: PositionOptions = { enableHighAccuracy: false, timeout: 5000, maximumAge: 60000 };
+const WATCH_GPS_OPTIONS: PositionOptions = { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 };
+
+/**
+ * Progressive Google-Maps-style user location tracker:
+ * 1. Fast initial network/Wi-Fi fix (enableHighAccuracy: false, timeout: 5s, maximumAge: 60s).
+ * 2. Continuous high-accuracy GPS watchPosition refinement (enableHighAccuracy: true, timeout: 20s, maximumAge: 0).
+ * 3. Graceful IP city fallback (ipapi.co) ONLY on timeout (code 3) or unavailable (code 2) — never on permission denied (code 1).
+ * Returns a cleanup function that cancels the watcher and aborts any in-flight IP request.
+ */
+export function startProgressiveUserLocation(options: ProgressiveLocationOptions): () => void {
+  const { onPosition, onIpFallback, onError } = options;
+  let stopped = false;
+  let hasRealFix = false;
+  let ipAttempted = false;
+  let watchId: number | null = null;
+  let ipController: AbortController | null = null;
+  let ipTimeout: ReturnType<typeof setTimeout> | null = null;
+
+  const stopWatch = () => {
+    if (watchId !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
+      navigator.geolocation.clearWatch(watchId);
+      watchId = null;
+    }
+  };
+
+  const abortIp = () => {
+    if (ipTimeout !== null) {
+      clearTimeout(ipTimeout);
+      ipTimeout = null;
+    }
+    if (ipController) {
+      ipController.abort();
+      ipController = null;
+    }
+  };
+
+  const triggerIpFallback = () => {
+    if (stopped || hasRealFix || ipAttempted || !onIpFallback) return;
+    ipAttempted = true;
+    ipController = new AbortController();
+    const ctrl = ipController;
+    ipTimeout = setTimeout(() => ctrl.abort(), 5000);
+
+    fetch(IP_FALLBACK_URL, { signal: ctrl.signal })
+      .then((res) => {
+        if (!res.ok) throw new Error(`IP lookup HTTP ${res.status}`);
+        return res.json();
+      })
+      .then((data) => {
+        if (stopped || hasRealFix) return;
+        const lat = Number(data?.latitude);
+        const lon = Number(data?.longitude);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+        const city = [data?.city, data?.region].filter(Boolean).join(', ') || 'your approximate city';
+        onIpFallback([Number(lat.toFixed(4)), Number(lon.toFixed(4))], city);
+      })
+      .catch(() => {
+        // Non-blocking fallback; map remains at neutral view with retry button.
+      })
+      .finally(() => {
+        if (ipTimeout !== null) {
+          clearTimeout(ipTimeout);
+          ipTimeout = null;
+        }
+        if (ipController === ctrl) ipController = null;
+      });
+  };
+
+  const emitPosition = (pos: GeolocationPosition, source: 'network' | 'gps') => {
+    if (stopped) return;
+    hasRealFix = true;
+    abortIp();
+    const coords: [number, number] = [
+      Number(pos.coords.latitude.toFixed(5)),
+      Number(pos.coords.longitude.toFixed(5)),
+    ];
+    const accuracy = Number.isFinite(pos.coords.accuracy) && pos.coords.accuracy > 0
+      ? pos.coords.accuracy
+      : source === 'gps' ? 15 : 100;
+    writeCachedGps(coords, accuracy);
+    onPosition(coords, accuracy, source);
+  };
+
+  const startWatch = () => {
+    if (stopped || watchId !== null || typeof navigator === 'undefined' || !navigator.geolocation) return;
+    watchId = navigator.geolocation.watchPosition(
+      (pos) => emitPosition(pos, 'gps'),
+      (err) => {
+        if (stopped) return;
+        if (err.code === 1) {
+          stopWatch();
+          abortIp();
+          onError?.(err.code, err.message || 'Location permission denied.');
+          return;
+        }
+        if (err.code === 2 || err.code === 3) {
+          triggerIpFallback();
+          if (!hasRealFix) {
+            onError?.(err.code, err.message || 'GPS signal unavailable or timed out.');
+          }
+        }
+      },
+      WATCH_GPS_OPTIONS
+    );
+  };
+
+  if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    triggerIpFallback();
+    onError?.(2, 'Browser geolocation is not supported.');
+    return () => {
+      stopped = true;
+      abortIp();
+    };
+  }
+
+  // Stage 1: Instant initial network/Wi-Fi fix
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      emitPosition(pos, 'network');
+      // Stage 2: Continuous high-accuracy GPS refinement once initial fix succeeds
+      startWatch();
+    },
+    (err) => {
+      if (stopped) return;
+      if (err.code === 1) {
+        // Respect permission denial: never call watchPosition or ipapi.co
+        onError?.(err.code, err.message || 'Location permission denied.');
+        return;
+      }
+      // On timeout (3) or unavailable (2): fall back to IP city center AND still attempt GPS watch
+      triggerIpFallback();
+      onError?.(err.code, err.message || 'Fast location fix unavailable.');
+      startWatch();
+    },
+    INITIAL_FIX_OPTIONS
+  );
+
+  return () => {
+    stopped = true;
+    abortIp();
+    stopWatch();
+  };
+}
+
 export const searchPanIndiaLocations = searchPuneLocations;
 

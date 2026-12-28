@@ -41,6 +41,10 @@ interface Props {
   onLockSafeHaven?: (haven: SafeHaven) => void;
   onSelectRoute?: (id: string) => void;
   currentLanguage?: AppLanguage;
+  userAccuracyMeters?: number | null;
+  ipCenterHint?: { coords: [number, number]; label: string } | null;
+  gpsBanner?: { message: string; isIpFallback?: boolean } | null;
+  onRetryGps?: () => void;
 }
 
 export type MapTileStyle = 'osm' | 'osm_dark' | 'nasa_night';
@@ -68,7 +72,11 @@ export const MapCockpit: React.FC<Props> = ({
   onToggleLiveNavigation,
   onLockSafeHaven,
   onSelectRoute,
-  currentLanguage = 'en'
+  currentLanguage = 'en',
+  userAccuracyMeters = null,
+  ipCenterHint = null,
+  gpsBanner = null,
+  onRetryGps
 }) => {
   const t = getTranslation(currentLanguage);
   const [mapStyle, setMapStyle] = useState<MapTileStyle>('osm');
@@ -91,7 +99,9 @@ export const MapCockpit: React.FC<Props> = ({
   const markersLayerGroupRef = useRef<L.LayerGroup | null>(null);
   const maneuversLayerGroupRef = useRef<L.LayerGroup | null>(null);
   const commuterMarkerRef = useRef<L.Marker | null>(null);
+  const accuracyCircleRef = useRef<L.Circle | null>(null);
   const lastFittedRouteKeyRef = useRef<string>('');
+  const lastIpCenteredKeyRef = useRef<string>('');
 
   const [isNavigating, setIsNavigating] = useState(isLiveNavigating);
   const [isFollowMe, setIsFollowMe] = useState<boolean>(false);
@@ -717,7 +727,15 @@ export const MapCockpit: React.FC<Props> = ({
           map.setView(origin.coordinates, 15);
         }
       } else if (!isNavigating && !destination) {
-        map.setView(INDIA_NEUTRAL_CENTER, INDIA_NEUTRAL_ZOOM);
+        if (ipCenterHint) {
+          const ipKey = `${ipCenterHint.coords[0].toFixed(3)},${ipCenterHint.coords[1].toFixed(3)}`;
+          if (lastIpCenteredKeyRef.current !== ipKey) {
+            lastIpCenteredKeyRef.current = ipKey;
+            map.setView(ipCenterHint.coords, 11);
+          }
+        } else {
+          map.setView(INDIA_NEUTRAL_CENTER, INDIA_NEUTRAL_ZOOM);
+        }
       } else if (!isNavigating && destination) {
         const destIcon = L.divIcon({
           className: 'pro-marker-dest',
@@ -772,7 +790,7 @@ export const MapCockpit: React.FC<Props> = ({
         );
       }
     }
-  }, [userRole, origin, originReady, destination, activeRoute, alternativeRoutes, selectedEdgeId, onSelectSegment, theme, isNavigating]);
+  }, [userRole, origin, originReady, destination, activeRoute, alternativeRoutes, selectedEdgeId, onSelectSegment, theme, isNavigating, ipCenterHint]);
 
   // Clean maneuver layer (turn arrow markers removed per user preference for uncluttered route line)
   useEffect(() => {
@@ -858,7 +876,7 @@ export const MapCockpit: React.FC<Props> = ({
     });
   }, [activeEvents, citizenReports]);
 
-  // Update Commuter Animated Position Marker & Smooth Follow-Me Camera Pan
+  // Update Commuter Blue Dot, Dynamic Accuracy Halo & Smooth Follow-Me Camera Pan
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
@@ -867,6 +885,10 @@ export const MapCockpit: React.FC<Props> = ({
       if (commuterMarkerRef.current) {
         map.removeLayer(commuterMarkerRef.current);
         commuterMarkerRef.current = null;
+      }
+      if (accuracyCircleRef.current) {
+        map.removeLayer(accuracyCircleRef.current);
+        accuracyCircleRef.current = null;
       }
       return;
     }
@@ -889,11 +911,49 @@ export const MapCockpit: React.FC<Props> = ({
       commuterMarkerRef.current.setLatLng(telemetry.currentPosition);
     }
 
+    // Dynamic translucent blue accuracy halo matching position.coords.accuracy (in meters)
+    if (typeof userAccuracyMeters === 'number' && Number.isFinite(userAccuracyMeters) && userAccuracyMeters > 0) {
+      const radiusMeters = Math.max(5, userAccuracyMeters);
+      if (!accuracyCircleRef.current) {
+        accuracyCircleRef.current = L.circle(telemetry.currentPosition, {
+          radius: radiusMeters,
+          color: '#3b82f6',
+          weight: 1.5,
+          opacity: 0.45,
+          fillColor: '#3b82f6',
+          fillOpacity: 0.14,
+          interactive: false
+        }).addTo(map);
+      } else {
+        accuracyCircleRef.current.setLatLng(telemetry.currentPosition);
+        accuracyCircleRef.current.setRadius(radiusMeters);
+      }
+    } else if (accuracyCircleRef.current) {
+      map.removeLayer(accuracyCircleRef.current);
+      accuracyCircleRef.current = null;
+    }
+
     // Auto-pan cockpit tracking ONLY when follow-me is explicitly enabled by the user
     if (isFollowMe) {
       map.panTo(telemetry.currentPosition, { animate: false });
     }
-  }, [telemetry.currentPosition, isFollowMe, originReady]);
+  }, [telemetry.currentPosition, userAccuracyMeters, isFollowMe, originReady]);
+
+  // Clean up blue dot and accuracy halo on unmount
+  useEffect(() => {
+    return () => {
+      const map = mapInstanceRef.current;
+      if (!map) return;
+      if (commuterMarkerRef.current) {
+        map.removeLayer(commuterMarkerRef.current);
+        commuterMarkerRef.current = null;
+      }
+      if (accuracyCircleRef.current) {
+        map.removeLayer(accuracyCircleRef.current);
+        accuracyCircleRef.current = null;
+      }
+    };
+  }, []);
 
   // Screen WakeLock: Prevents mobile device screen from dimming/sleeping during live navigation
   useEffect(() => {
@@ -971,6 +1031,54 @@ export const MapCockpit: React.FC<Props> = ({
 
   return (
     <div className="map-viewport" style={{ cursor: isPickingOnMap ? 'crosshair' : 'default' }}>
+      {gpsBanner && !isPickingOnMap && (
+        <div
+          role="status"
+          data-testid="gps-fallback-banner"
+          style={{
+            position: 'absolute',
+            top: '12px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 1400,
+            maxWidth: 'calc(100% - 24px)',
+            backgroundColor: 'rgba(15, 23, 42, 0.92)',
+            backdropFilter: 'blur(8px)',
+            border: '1px solid rgba(59, 130, 246, 0.45)',
+            color: '#e2e8f0',
+            padding: '8px 12px',
+            borderRadius: '10px',
+            fontSize: '11px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            boxShadow: '0 4px 16px rgba(0, 0, 0, 0.35)'
+          }}
+        >
+          <span>{gpsBanner.message}</span>
+          {onRetryGps && (
+            <button
+              type="button"
+              data-testid="gps-retry-btn"
+              onClick={onRetryGps}
+              style={{
+                background: 'rgba(59, 130, 246, 0.2)',
+                border: '1px solid rgba(96, 165, 250, 0.5)',
+                color: '#93c5fd',
+                borderRadius: '6px',
+                padding: '4px 8px',
+                fontSize: '11px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+                flexShrink: 0
+              }}
+            >
+              Recenter / Retry GPS
+            </button>
+          )}
+        </div>
+      )}
       {isPickingOnMap && (
         <div style={{
           position: 'absolute',
