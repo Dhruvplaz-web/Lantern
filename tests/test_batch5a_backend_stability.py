@@ -67,7 +67,10 @@ class TestBatch5ABackendStability(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.text)
         rec = r.json()["active_recommendation"]
         self.assertEqual(len(rec["coordinates"]), 3)
-        self.assertIn(rec["data_status"], ("computed_from_verified_havens", "no_verified_havens_nearby"))
+        # Updated in QA Phase 2 (9383380): without street-lighting data, /api/routes/calculate
+        # must report safety_unknown_insufficient_data with safety_score=None (never haven-only scores).
+        self.assertEqual(rec["data_status"], "safety_unknown_insufficient_data")
+        self.assertIsNone(rec["safety_score"])
 
     def test_ride_session_rejects_nan_and_out_of_india(self):
         for bad in ({"pickup_lat": float("nan")}, {"pickup_lat": 51.5}, {"destination_lng": -0.12}, {"provider": "evil"}, {"ride_id": "../x"}):

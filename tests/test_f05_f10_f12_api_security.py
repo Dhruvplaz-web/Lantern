@@ -79,6 +79,10 @@ class TestF05F10F12ApiSecurity(unittest.TestCase):
             })),
         ]
         for label, resp in cases:
+            if "scada grievance" in label:
+                # Updated in QA Phase 4 (dd0d9bc): disabled municipal bridge returns 501 before validation
+                self.assertEqual(resp.status_code, 501, f"{label} expected 501, got {resp.status_code}")
+                continue
             self.assertGreaterEqual(resp.status_code, 400, f"{label} returned {resp.status_code}, expected 4xx")
             self.assertLess(resp.status_code, 500, f"{label} crashed with HTTP {resp.status_code}")
 
