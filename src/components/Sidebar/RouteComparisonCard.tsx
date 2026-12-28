@@ -60,7 +60,7 @@ export const RouteComparisonCard: React.FC<Props> = ({
     );
     if (match) {
       match.mergedRoutes.push(r);
-    } else {
+    } else if (displayCards.length < 3) {
       displayCards.push({ primary: r, mergedRoutes: [r] });
     }
   }

@@ -21,6 +21,8 @@ import { offlineStore, saveOfflineCorridor } from './services/offlineRoutingStor
 import { DynamicEvent, TelemetryState, AnomalyCheckState, RouteOption, SafeHaven, UserRole, CitizenReport, AppLanguage, TravelProfile, RouteCollection } from './types/routing';
 import { createDynamicEventFromReport } from './services/hazardService';
 import { getClosureDetourAction } from './utils/routeVisuals';
+import { isSameCorridor } from './engine/routing/routeHelpers';
+import { parseRouteUrlParams } from './utils/routeUrlParams';
 import { getOverpassStatus, subscribeOverpassStatus } from './services/overpassClient';
 import { submitCitizenReport, fetchNearbyReports, ReportSubmitOutcome } from './services/reportService';
 import { locationShareService } from './services/locationShareService';
@@ -104,16 +106,11 @@ export const App: React.FC = () => {
     const rawRoute = params.get('route') || 'route_safe';
     const routeParam = ['route_safe', 'route_fastest', 'route_balanced'].includes(rawRoute) ? rawRoute : 'route_safe';
 
-    const originParam = params.get('origin');
-    const destParam = params.get('dest');
+    const { originParam, destParam, profileParam } = parseRouteUrlParams(window.location.search);
 
     const validRoles: UserRole[] = ['commuter', 'guardian', 'volunteer', 'admin', 'enterprise'];
     const rawRole = params.get('role') as UserRole;
     const roleParam = validRoles.includes(rawRole) && (FEATURES.demoDashboards || (rawRole !== 'volunteer' && rawRole !== 'enterprise')) ? rawRole : 'commuter';
-
-    const validProfiles: TravelProfile[] = ['pedestrian', 'two_wheeler', 'four_wheeler'];
-    const rawProfile = params.get('profile') as TravelProfile;
-    const profileParam = validProfiles.includes(rawProfile) ? rawProfile : 'pedestrian';
 
     const validLangs: AppLanguage[] = ['en', 'mr', 'hi'];
     const rawLang = params.get('lang') as AppLanguage;
@@ -343,8 +340,7 @@ export const App: React.FC = () => {
   // Single Startup Geolocation Effect:
   // Skips GPS only when user explicitly picked a non-GPS origin via URL or search.
   useEffect(() => {
-    const searchParams = new URLSearchParams(window.location.search);
-    const urlOrigin = searchParams.get('origin');
+    const urlOrigin = parseRouteUrlParams(window.location.search).originParam;
     if (urlOrigin && !isGpsDerivedOriginId(urlOrigin)) return;
 
     if (typeof window === 'undefined' || !navigator.geolocation) {
@@ -499,10 +495,19 @@ export const App: React.FC = () => {
     params.set('profile', travelProfile);
     if (!isGpsDerivedOriginId(origin.id)) {
       params.set('origin', origin.id);
+      params.delete('from');
     } else {
       params.delete('origin');
+      params.delete('from');
     }
-    if (destination) { params.set('dest', destination.id); } else { params.delete('dest'); }
+    if (destination) {
+      params.set('dest', destination.id);
+      params.delete('to');
+    } else {
+      params.delete('dest');
+      params.delete('to');
+    }
+    params.delete('mode');
     // Keep the #fragment: guardian tracking links carry their secret key there.
     window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}${window.location.hash}`);
   }, [userRole, currentLanguage, beta, activeRouteId, origin, destination, travelProfile]);
@@ -604,7 +609,7 @@ export const App: React.FC = () => {
     return all.find(r => r.id === activeRouteId) || (routes.safe.noSafetySelection ? routes.balanced : routes.safe);
   }, [activeRouteId, routes, destination, emptyRoute]);
 
-  // Alternative Routes drawn faintly underneath active route
+  // Alternative Routes drawn faintly underneath active route (deduplicated by corridor, capped at 3 total)
   const alternativeRoutes = useMemo(() => {
     if (!destination || !routes) return [];
     const all = [
@@ -613,15 +618,20 @@ export const App: React.FC = () => {
       routes.balanced,
       ...(routes.alternatives || [])
     ];
-    return all.filter(r => r.id !== activeRoute.id);
-  }, [routes, activeRoute.id, destination]);
-
-  // Set default selected edge when active route changes
-  useEffect(() => {
-    if (activeRoute.segments.length > 0) {
-      setSelectedEdgeId(activeRoute.segments[0].edgeId);
+    const distinct: RouteOption[] = [];
+    for (const r of all) {
+      if (r.id === activeRoute.id || !r.coordinates || r.coordinates.length < 2) continue;
+      if (activeRoute.coordinates.length > 1 && isSameCorridor(r.coordinates, activeRoute.coordinates)) continue;
+      if (distinct.some(d => isSameCorridor(d.coordinates, r.coordinates))) continue;
+      distinct.push(r);
     }
-  }, [activeRoute]);
+    return distinct.slice(0, 2);
+  }, [routes, activeRoute.id, activeRoute.coordinates, destination]);
+
+  // Reset highlighted segment whenever the active route changes (never highlight a segment by default)
+  useEffect(() => {
+    setSelectedEdgeId(null);
+  }, [activeRoute.id]);
 
   // Auto-Persist Active Corridor to IndexedDB for 100% Zero-Signal Offline Navigation
   useEffect(() => {
@@ -1693,7 +1703,11 @@ export const App: React.FC = () => {
                 <div className="mobile-peek-info">
                   <div className="mobile-peek-badges">
                     <span className="badge-shield-score">
-                      🛡️ {activeRoute.safetyScore}/100 Safe
+                      {!activeRoute.isOfflineSynthetic && activeRoute.hasSafetyScore !== false
+                        ? `🛡️ ${activeRoute.safetyScore}/100 Safe`
+                        : activeRoute.coordinates.length > 1
+                          ? 'Safety unknown'
+                          : 'No route selected'}
                     </span>
                     <span className="badge-eta">
                       {activeRoute.durationMinutes} min • {(activeRoute.distanceMeters / 1000).toFixed(1)} km
@@ -1899,7 +1913,7 @@ export const App: React.FC = () => {
           routeName={activeRoute.name}
           destinationName={destination ? destination.name.replace(/^📍\s*/, '') : ''}
           travelProfile={travelProfile}
-          predictedScore={routes && !activeRoute.isOfflineSynthetic ? activeRoute.safetyScore : null}
+          predictedScore={routes && !activeRoute.isOfflineSynthetic && activeRoute.hasSafetyScore !== false ? activeRoute.safetyScore : null}
           engine={routes ? activeRoute.engineSource : undefined}
           tripTime={departureTime ?? undefined}
         />
