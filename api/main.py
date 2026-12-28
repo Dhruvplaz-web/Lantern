@@ -502,7 +502,7 @@ async def list_scada_feeders():
     )
 
 @app.post("/api/scada/grievance")
-async def create_scada_grievance(req: GrievanceRequest):
+async def create_scada_grievance():
     """
     There is no live integration with PMC CivicWorks. This endpoint does NOT file anything with
     the municipality; it returns HTTP 501 so no client can show a fake "dispatched" ticket.
