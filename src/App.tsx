@@ -522,6 +522,27 @@ export const App: React.FC = () => {
     };
   }, [gpsRetryTick]);
 
+  // Silently retry GPS when the user returns to the tab or reconnects, if still without a live fix.
+  const lastAutoRetryRef = useRef<number>(0);
+  useEffect(() => {
+    const needsRetry =
+      origin.id === 'gps_unavailable' || origin.id === 'last_known_gps';
+    if (!needsRetry) return;
+    const maybeRetry = () => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastAutoRetryRef.current < 30000) return;
+      lastAutoRetryRef.current = now;
+      setGpsRetryTick(n => n + 1);
+    };
+    document.addEventListener('visibilitychange', maybeRetry);
+    window.addEventListener('online', maybeRetry);
+    return () => {
+      document.removeEventListener('visibilitychange', maybeRetry);
+      window.removeEventListener('online', maybeRetry);
+    };
+  }, [origin.id]);
+
   const handleToggleTheme = () => {
     setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
   };
@@ -1392,6 +1413,10 @@ export const App: React.FC = () => {
                     destination={destination}
                     onSelectOrigin={(loc) => {
                       setGpsUnavailableMessage(null);
+                      if (!isGpsDerivedOriginId(loc.id)) {
+                        setGpsBanner(null);
+                        setIpCenterHint(null);
+                      }
                       setOrigin(loc);
                     }}
                     onSelectDestination={setDestination}
@@ -1404,7 +1429,7 @@ export const App: React.FC = () => {
                   />
                   <DepartureTimePicker value={departureTime} onChange={setDepartureTime} currentLanguage={currentLanguage} now={liveNow} />
                 </ErrorBoundary>
-                {gpsUnavailableMessage && (
+                {gpsUnavailableMessage && !gpsBanner && (
                   <div
                     role="status"
                     style={{
@@ -1679,27 +1704,50 @@ export const App: React.FC = () => {
                     </p>
                   </div>
                 </section>
+              ) : origin.id === 'last_known_gps' ? (
+                <section className="sidebar-section">
+                  <div style={{
+                    padding: '14px',
+                    backgroundColor: 'var(--surface-elevated)',
+                    borderRadius: '12px',
+                    border: '1px solid rgba(245, 158, 11, 0.35)'
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '6px' }}>
+                      <span style={{ fontSize: '13px', fontWeight: 800, color: '#fde68a' }}>
+                        Last Known Location (Not Live)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setGpsRetryTick(n => n + 1)}
+                        className="btn-civic"
+                        style={{ padding: '4px 8px', fontSize: '10px', fontWeight: 700 }}
+                      >
+                        Retry GPS
+                      </button>
+                    </div>
+                    <p style={{ fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.5, margin: 0 }}>
+                      Showing your previous saved spot so you can keep planning right away. Search a destination above or tap Retry GPS anytime.
+                    </p>
+                  </div>
+                </section>
               ) : (
                 <section className="sidebar-section">
                   <div style={{
-                    padding: '16px',
+                    padding: '14px',
                     backgroundColor: 'var(--surface-elevated)',
                     borderRadius: '12px',
-                    border: '1px solid var(--border-subtle)',
-                    boxShadow: '0 4px 16px rgba(0,0,0,0.2)'
+                    border: '1px solid var(--border-subtle)'
                   }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-                      <span style={{ fontSize: '18px' }}>🛡️</span>
                       <span style={{ fontSize: '13px', fontWeight: 800, color: 'var(--safe-emerald)' }}>
-                        Live GPS Safety Radar Active
+                        {origin.id.startsWith('gps_')
+                          ? `Live Location Active${typeof userAccuracyMeters === 'number' ? ` · ±${Math.round(userAccuracyMeters)} m` : ''}`
+                          : `Start: ${origin.name}`}
                       </span>
                     </div>
                     <p style={{ fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.5, margin: 0 }}>
-                      Map is focused on your live device location with a 500m safe aura. Nearby 24/7 police chowkis, women crisis shelters, and emergency hospitals are monitored on your map.
+                      Search or pick a destination above to compare available roads and nearby mapped help points.
                     </p>
-                    <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--accent-amber)', marginTop: '8px' }}>
-                      👆 Search or tap a destination above to calculate safe illuminated routes.
-                    </div>
                   </div>
                 </section>
               )}

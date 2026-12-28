@@ -1241,13 +1241,27 @@ export function getUserCurrentLocation(
       return;
     }
 
-    // Stage 1: High-Accuracy GPS (GNSS Satellites + Real Wi-Fi Precision Triangulation)
+    // Stage 1: Fast initial network/Wi-Fi fix for immediate usability, then refine with high-accuracy GPS in background.
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         commitAndResolve(pos.coords.latitude, pos.coords.longitude, true, pos.coords.accuracy);
+        // Background refinement so users get street-level accuracy once satellites lock in
+        if (onRefresh) {
+          navigator.geolocation.getCurrentPosition(
+            (finePos) => {
+              const fineCoords: [number, number] = [Number(finePos.coords.latitude.toFixed(5)), Number(finePos.coords.longitude.toFixed(5))];
+              writeCachedGps(fineCoords, finePos.coords.accuracy);
+              onRefresh(fineCoords, finePos.coords.accuracy);
+            },
+            () => {
+              // Keep the valid initial network fix
+            },
+            { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
+          );
+        }
       },
       (err1) => {
-        warnGeoOnce(`high:${err1.message}`, `[Geolocation] High-accuracy fix unavailable or timed out: ${err1.message}`);
+        warnGeoOnce(`fast:${err1.message}`, `[Geolocation] Fast network fix unavailable or timed out: ${err1.message}`);
 
         // Permission denied: respect it. No IP-based fallback (it would send the user's IP to third
         // parties after they declined location, and city-level guesses are unsafe as a route origin).
@@ -1256,26 +1270,26 @@ export function getUserCurrentLocation(
           return;
         }
 
-        // Stage 2: Coarse Network Triangulation Fallback
+        // Stage 2: High-accuracy GPS fallback (e.g., outdoors with GNSS but no Wi-Fi positioning)
         navigator.geolocation.getCurrentPosition(
           (pos) => {
             commitAndResolve(pos.coords.latitude, pos.coords.longitude, true, pos.coords.accuracy);
           },
           (err2) => {
-            warnGeoOnce(`coarse:${err2.message}`, `[Geolocation] Coarse geolocation failed: ${err2.message}`);
+            warnGeoOnce(`high:${err2.message}`, `[Geolocation] High-accuracy geolocation failed: ${err2.message}`);
             reject(err2);
           },
           {
-            enableHighAccuracy: false,
-            maximumAge: forceFresh ? 0 : 60000,
-            timeout: 8000
+            enableHighAccuracy: true,
+            maximumAge: 0,
+            timeout: 20000
           }
         );
       },
       {
-        enableHighAccuracy: true,
-        maximumAge: forceFresh ? 0 : 15000,
-        timeout: 12000
+        enableHighAccuracy: false,
+        maximumAge: forceFresh ? 0 : 60000,
+        timeout: 5000
       }
     );
   });
@@ -1439,18 +1453,37 @@ export function startProgressiveUserLocation(options: ProgressiveLocationOptions
       });
   };
 
+  let lastEmitTs = 0;
+  let lastCacheTs = 0;
+  let bestAccuracy = Infinity;
+
   const emitPosition = (pos: GeolocationPosition, source: 'network' | 'gps') => {
     if (stopped) return;
+    const now = Date.now();
+    const accuracy = Number.isFinite(pos.coords.accuracy) && pos.coords.accuracy > 0
+      ? pos.coords.accuracy
+      : source === 'gps' ? 15 : 100;
+    const materiallyTighter = hasRealFix && accuracy < bestAccuracy * 0.8;
+
+    // Throttle steady watchPosition updates to protect low-end phone frame rates unless accuracy tightened >20%
+    if (hasRealFix && source === 'gps' && !materiallyTighter && now - lastEmitTs < 1000) {
+      return;
+    }
+
     hasRealFix = true;
+    lastEmitTs = now;
+    if (accuracy < bestAccuracy) bestAccuracy = accuracy;
     abortIp();
+
     const coords: [number, number] = [
       Number(pos.coords.latitude.toFixed(5)),
       Number(pos.coords.longitude.toFixed(5)),
     ];
-    const accuracy = Number.isFinite(pos.coords.accuracy) && pos.coords.accuracy > 0
-      ? pos.coords.accuracy
-      : source === 'gps' ? 15 : 100;
-    writeCachedGps(coords, accuracy);
+    // Avoid synchronous localStorage writes on every GPS tick (max once per 10s unless accuracy improved >20%)
+    if (now - lastCacheTs >= 10000 || materiallyTighter || lastCacheTs === 0) {
+      lastCacheTs = now;
+      writeCachedGps(coords, accuracy);
+    }
     onPosition(coords, accuracy, source);
   };
 

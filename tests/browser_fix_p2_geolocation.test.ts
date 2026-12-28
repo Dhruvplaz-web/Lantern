@@ -19,7 +19,7 @@ describe('Phase 2: Browser geolocation timeouts, high-accuracy retry, and accura
     vi.useRealTimers();
   });
 
-  it('uses >=10 s high-accuracy timeout and >=6 s coarse fallback timeout', async () => {
+  it('uses fast network fix first (>=5 s) and falls back to high-accuracy GPS (>=20 s)', async () => {
     const seenOpts: PositionOptions[] = [];
     vi.stubGlobal('navigator', {
       geolocation: {
@@ -32,10 +32,10 @@ describe('Phase 2: Browser geolocation timeouts, high-accuracy retry, and accura
 
     await expect(getUserCurrentLocation(true)).rejects.toBeTruthy();
     expect(seenOpts.length).toBe(2);
-    expect(seenOpts[0].enableHighAccuracy).toBe(true);
-    expect((seenOpts[0].timeout ?? 0)).toBeGreaterThanOrEqual(10_000);
-    expect(seenOpts[1].enableHighAccuracy).toBe(false);
-    expect((seenOpts[1].timeout ?? 0)).toBeGreaterThanOrEqual(6_000);
+    expect(seenOpts[0].enableHighAccuracy).toBe(false);
+    expect((seenOpts[0].timeout ?? 0)).toBeGreaterThanOrEqual(5_000);
+    expect(seenOpts[1].enableHighAccuracy).toBe(true);
+    expect((seenOpts[1].timeout ?? 0)).toBeGreaterThanOrEqual(20_000);
   });
 
   it('flags coarse (>150 m) accuracy in subtitle and invokes onRefresh callback on fresh background fix', async () => {
