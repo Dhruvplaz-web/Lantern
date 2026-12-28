@@ -37,6 +37,26 @@ export function sanitizePhoneNumber(raw: string): string {
   return firstPart.replace(/[^\d+]/g, '') || digitsOnly || '112';
 }
 
+const GENERIC_HELPLINE_NUMBERS = new Set(['112', '100', '101', '102', '108', '181', '1091', '1098']);
+
+/**
+ * Extracts a real facility-specific phone number when present.
+ * Returns null when the record has no direct phone number (or only generic national helplines like 112/108/181),
+ * so UI components can honestly label 112 as the National Emergency Line rather than the station's number.
+ */
+export function extractDirectPhoneNumber(raw?: string | null): string | null {
+  if (!raw || !raw.trim()) return null;
+  const parts = raw.split(/[\/;|]|\bor\b/i).map((p) => p.trim()).filter(Boolean);
+  for (const part of parts) {
+    const digits = part.replace(/\D/g, '');
+    if (digits.length < 6 || GENERIC_HELPLINE_NUMBERS.has(digits)) {
+      continue;
+    }
+    return sanitizePhoneNumber(part);
+  }
+  return null;
+}
+
 /**
  * Triggers an immediate direct phone call
  * 1. Executes native tel: protocol via window.location.href (supported across Android & iOS)

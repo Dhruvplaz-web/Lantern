@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useLiveShelters } from '../../services/liveShelterService';
 import { SafeHaven, SafeHavenType, RouteOption } from '../../types/routing';
 import { getMinDistanceToRoute } from '../../services/corridorShelterEngine';
+import { extractDirectPhoneNumber } from '../../services/directActionService';
 import {
   ShieldCheck,
   LifeBuoy,
@@ -36,6 +37,7 @@ interface Props {
   onLockSafeHaven: (haven: SafeHaven) => void;
   onViewOnMap?: (coordinates: [number, number]) => void;
   initialCategory?: FilterCategory;
+  isGpsDenied?: boolean;
 }
 
 export const SafeSheltersModal: React.FC<Props> = ({
@@ -45,20 +47,16 @@ export const SafeSheltersModal: React.FC<Props> = ({
   activeRoute,
   onLockSafeHaven,
   onViewOnMap,
-  initialCategory = 'all'
+  initialCategory = 'all',
+  isGpsDenied = false
 }) => {
-  const defaultCategory = activeRoute ? 'on_route' : initialCategory;
-  const [activeFilter, setActiveFilter] = useState<FilterCategory>(defaultCategory);
+  const [activeFilter, setActiveFilter] = useState<FilterCategory>(initialCategory);
   const [searchQuery, setSearchQuery] = useState('');
 
   // Sync activeFilter when initialCategory changes or modal opens
   useEffect(() => {
-    if (initialCategory && initialCategory !== 'all') {
-      setActiveFilter(initialCategory);
-    } else if (activeRoute) {
-      setActiveFilter('on_route');
-    }
-  }, [initialCategory, isOpen, activeRoute]);
+    setActiveFilter(initialCategory || 'all');
+  }, [initialCategory, isOpen]);
 
   // Handle ESC key to dismiss modal
   useEffect(() => {
@@ -77,7 +75,7 @@ export const SafeSheltersModal: React.FC<Props> = ({
     };
   }, [isOpen, onClose]);
 
-  const { havens: liveHavens, isLoading, isLiveOverpass } = useLiveShelters(currentCoordinates);
+  const { havens: liveHavens, isLoading, isLiveOverpass, overpassLimited } = useLiveShelters(currentCoordinates);
 
   // Compute live distance for every safe haven from user position AND from route corridor
   const havensWithDistance = useMemo(() => {
@@ -315,6 +313,32 @@ export const SafeSheltersModal: React.FC<Props> = ({
 
         {/* Content Body */}
         <div style={{ padding: '16px 24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          {(isGpsDenied || overpassLimited || (filteredHavens.length > 0 && filteredHavens.length < 5)) && (
+            <div
+              style={{
+                backgroundColor: 'rgba(59, 130, 246, 0.12)',
+                border: '1px solid rgba(59, 130, 246, 0.3)',
+                borderRadius: '8px',
+                padding: '8px 12px',
+                fontSize: '11px',
+                color: '#cbd5e1',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '3px'
+              }}
+            >
+              {isGpsDenied && (
+                <div>GPS permission denied — distances are measured from your selected starting point.</div>
+              )}
+              {overpassLimited && (
+                <div>Live OpenStreetMap lookup is temporarily rate-limited — displaying verified local &amp; backend records.</div>
+              )}
+              {filteredHavens.length > 0 && filteredHavens.length < 5 && (
+                <div>Showing {filteredHavens.length} verified facility result{filteredHavens.length === 1 ? '' : 's'} (fewer than 5 indexed for this filter in the widened search area).</div>
+              )}
+            </div>
+          )}
+
           {/* Quick 1-Click Nearest Hero Lock */}
           {closestHaven && (
             <div
@@ -495,7 +519,7 @@ export const SafeSheltersModal: React.FC<Props> = ({
               </div>
             ) : (
               filteredHavens.map(haven => {
-                const rawPhone = (haven.contact || '112').split('/')[0].replace(/[^0-9]/g, '');
+                const directPhone = extractDirectPhoneNumber(haven.contact);
 
                 return (
                   <div
@@ -636,9 +660,9 @@ export const SafeSheltersModal: React.FC<Props> = ({
                       </div>
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        {haven.contact && (
+                        {directPhone ? (
                           <a
-                            href={`tel:${rawPhone}`}
+                            href={`tel:${directPhone}`}
                             className="btn-civic"
                             style={{
                               padding: '4px 8px',
@@ -653,7 +677,26 @@ export const SafeSheltersModal: React.FC<Props> = ({
                             }}
                             title={`Call ${haven.name} at ${haven.contact}`}
                           >
-                            <Phone size={11} /> Call
+                            <Phone size={11} /> Call {directPhone}
+                          </a>
+                        ) : (
+                          <a
+                            href="tel:112"
+                            className="btn-civic"
+                            style={{
+                              padding: '4px 8px',
+                              fontSize: '11px',
+                              textDecoration: 'none',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              backgroundColor: 'rgba(239, 68, 68, 0.15)',
+                              color: '#fca5a5',
+                              borderColor: 'rgba(239, 68, 68, 0.4)'
+                            }}
+                            title="No direct facility phone number on file — dials National Emergency Line 112"
+                          >
+                            <Phone size={11} /> Emergency Line (112)
                           </a>
                         )}
 

@@ -1,14 +1,18 @@
 import React, { useMemo, useState } from 'react';
-import { useLiveShelters } from '../../services/liveShelterService';
+import {
+  useLiveShelters,
+  getNearestHavensByFilter
+} from '../../services/liveShelterService';
 import { SafeHaven, AppLanguage } from '../../types/routing';
 import { getTranslation } from '../../services/localizationService';
-import { initiateDirectCall, sanitizePhoneNumber } from '../../services/directActionService';
-import { Shield, Phone, Navigation, AlertOctagon, Radio, Check } from 'lucide-react';
+import { initiateDirectCall, extractDirectPhoneNumber } from '../../services/directActionService';
+import { Shield, Phone, Navigation, AlertOctagon, Radio, Check, HeartPulse } from 'lucide-react';
 
 interface Props {
   currentCoordinates: [number, number];
   onRerouteToPolice: (station: SafeHaven) => void;
   currentLanguage?: AppLanguage;
+  isGpsDenied?: boolean;
 }
 
 // Comprehensive Verified Pune Police Stations & Pink Chowkis Directory
@@ -126,10 +130,11 @@ const VERIFIED_PUNE_POLICE_STATIONS: SafeHaven[] = [
 export const NearestPoliceCard: React.FC<Props> = ({
   currentCoordinates,
   onRerouteToPolice,
-  currentLanguage = 'en'
+  currentLanguage = 'en',
+  isGpsDenied = false
 }) => {
   const t = getTranslation(currentLanguage);
-  const { havens: liveHavens } = useLiveShelters(currentCoordinates);
+  const { havens: liveHavens, overpassLimited } = useLiveShelters(currentCoordinates);
 
   const isNearPune = useMemo(() => {
     return (
@@ -138,54 +143,41 @@ export const NearestPoliceCard: React.FC<Props> = ({
     );
   }, [currentCoordinates[0], currentCoordinates[1]]);
 
-  // Dynamically compute closest police station in REAL TIME using currentCoordinates
-  const { station, distanceMeters } = useMemo(() => {
-    // 1. Merge live Overpass police stations with verified directory
-    const livePolice = liveHavens.filter(h => h.type === 'police');
-    const existingIds = new Set(livePolice.map(p => p.id));
-    
-    // Only use Pune seed directory if commuter is within Pune metropolitan bounds
+  // Compute top 5 nearest police stations and top 5 nearest hospitals sorted by distance
+  const { nearestPolice, nearestHospitals } = useMemo(() => {
+    const livePolice = liveHavens.filter((h) => h.type === 'police');
+    const seenIds = new Set(livePolice.map((p) => p.id));
+    const seenNames = new Set(livePolice.map((p) => p.name.trim().toLowerCase()));
+
     const candidateDirectory = isNearPune ? VERIFIED_PUNE_POLICE_STATIONS : [];
-    const allPolice = [...livePolice, ...candidateDirectory.filter(p => !existingIds.has(p.id))];
+    const uniqueDir = candidateDirectory.filter((p) => {
+      const normName = p.name.trim().toLowerCase();
+      if (seenIds.has(p.id) || seenNames.has(normName)) return false;
+      seenIds.add(p.id);
+      seenNames.add(normName);
+      return true;
+    });
 
-    if (allPolice.length === 0) {
-      return {
-        station: null as SafeHaven | null,
-        distanceMeters: 0
-      };
-    }
-
-    let closest = allPolice[0];
-    let minDistMeters = Infinity;
-
-    for (const p of allPolice) {
-      let distMeters: number;
-      if (p.coordinates) {
-        const dLat = (p.coordinates[0] - currentCoordinates[0]) * 111000;
-        const dLng = (p.coordinates[1] - currentCoordinates[1]) * 105000;
-        distMeters = Math.sqrt(dLat * dLat + dLng * dLng);
-      } else if (typeof p.distanceMeters === 'number') {
-        distMeters = p.distanceMeters;
-      } else {
-        continue;
-      }
-
-      if (distMeters < minDistMeters) {
-        minDistMeters = distMeters;
-        closest = p;
-      }
-    }
-
-    const minDistSq = minDistMeters === Infinity ? Infinity : minDistMeters * minDistMeters;
+    const allPolice = [...livePolice, ...uniqueDir];
+    const policeTop5 = getNearestHavensByFilter(
+      allPolice,
+      currentCoordinates,
+      (h) => h.type === 'police',
+      5
+    );
+    const hospitalsTop5 = getNearestHavensByFilter(
+      liveHavens,
+      currentCoordinates,
+      (h) => h.type === 'hospital',
+      5
+    );
 
     return {
-      station: closest as SafeHaven | null,
-      distanceMeters: minDistSq === Infinity ? 0 : Math.round(Math.sqrt(minDistSq))
+      nearestPolice: policeTop5,
+      nearestHospitals: hospitalsTop5
     };
-  }, [currentCoordinates[0], currentCoordinates[1], liveHavens]);
+  }, [currentCoordinates[0], currentCoordinates[1], isNearPune, liveHavens]);
 
-  // Extract robust sanitized phone number for direct dialer and clipboard
-  const cleanStationPhone = sanitizePhoneNumber(station?.contact || '112');
   const [callFeedback, setCallFeedback] = useState<string | null>(null);
 
   const handleCall = async (e: React.MouseEvent, phone: string, name: string) => {
@@ -204,61 +196,141 @@ export const NearestPoliceCard: React.FC<Props> = ({
     setTimeout(() => setCallFeedback(null), 3000);
   };
 
-  if (!station) {
-    return (
-      <div
-        style={{
-          backgroundColor: 'rgba(239, 68, 68, 0.10)',
-          border: '1px solid rgba(239, 68, 68, 0.35)',
-          borderRadius: 'var(--radius-lg)',
-          padding: '12px 14px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '10px'
-        }}
-      >
-        <div style={{ fontSize: '12px', fontWeight: 700, color: '#fecaca' }}>
-          No verified havens nearby. Call 112
-        </div>
-        <button
-          type="button"
-          onClick={(e) => handleCall(e, '112', 'Emergency 112')}
-          className="btn-civic"
-          style={{
-            padding: '6px 12px',
-            borderRadius: '8px',
-            backgroundColor: 'rgba(239, 68, 68, 0.25)',
-            border: '1px solid rgba(239, 68, 68, 0.5)',
-            color: '#fff',
-            fontSize: '11px',
-            fontWeight: 800,
-            cursor: 'pointer'
-          }}
-        >
-          Call 112
-        </button>
-      </div>
-    );
-  }
-  const walkingEtaMinutes = Math.max(1, Math.ceil(distanceMeters / 75));
-  const drivingEtaMinutes = Math.max(1, Math.ceil(distanceMeters / 450));
+  const formatDist = (meters: number) =>
+    meters < 1000 ? `${meters}m` : `${(meters / 1000).toFixed(1)}km`;
 
   const policeSubtitle = isNearPune
     ? (currentLanguage === 'mr' ? 'पुणे शहर पोलीस बीट गस्त' : currentLanguage === 'hi' ? 'पुणे नगर पुलिस गश्ती दल' : 'Pune City Police Beat Patrol')
     : (currentLanguage === 'mr' ? 'स्थानिक पोलीस गस्त आणि 112 नियंत्रण कक्ष' : currentLanguage === 'hi' ? 'स्थानीय पुलिस गश्ती दल व 112 कंट्रोल' : 'Local Police Beat Patrol & ERSS 112');
 
-  const callStationLabel = currentLanguage === 'mr'
-    ? 'ठाण्यात कॉल करा'
-    : currentLanguage === 'hi'
-      ? 'थाने में कॉल करें'
-      : 'Call Station';
-
   const rerouteLabel = currentLanguage === 'mr'
     ? 'मार्ग वळवा'
     : currentLanguage === 'hi'
       ? 'मार्ग बदलें'
-      : 'Reroute Here';
+      : 'Reroute';
+
+  const renderFacilityRow = (item: SafeHaven & { computedDistanceMeters: number }, idx: number, kind: 'police' | 'hospital') => {
+    const directPhone = extractDirectPhoneNumber(item.contact);
+    const dist = Math.round(item.computedDistanceMeters);
+    const walkMin = Math.max(1, Math.ceil(dist / 75));
+    const accent = kind === 'police' ? '#60a5fa' : '#f87171';
+
+    return (
+      <div
+        key={item.id}
+        style={{
+          backgroundColor: 'rgba(15, 23, 42, 0.45)',
+          border: '1px solid rgba(255, 255, 255, 0.08)',
+          borderRadius: '8px',
+          padding: '8px 10px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '6px'
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px' }}>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#f8fafc', lineHeight: 1.3 }}>
+              <span style={{ color: accent, marginRight: '5px' }}>#{idx + 1}</span>
+              {item.name}
+            </div>
+            <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '1px' }}>
+              {item.address} · ~{walkMin} min walk
+            </div>
+          </div>
+          <span
+            className="mono-num"
+            style={{
+              fontSize: '10px',
+              fontWeight: 800,
+              color: accent,
+              backgroundColor: kind === 'police' ? 'rgba(59, 130, 246, 0.14)' : 'rgba(239, 68, 68, 0.14)',
+              padding: '2px 6px',
+              borderRadius: '4px',
+              border: kind === 'police' ? '1px solid rgba(59, 130, 246, 0.3)' : '1px solid rgba(239, 68, 68, 0.3)',
+              whiteSpace: 'nowrap'
+            }}
+          >
+            {formatDist(dist)}
+          </span>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          {directPhone ? (
+            <a
+              href={`tel:${directPhone}`}
+              onClick={(e) => handleCall(e, directPhone, item.name)}
+              className="btn-civic"
+              style={{
+                flex: 1,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '5px',
+                padding: '4px 8px',
+                fontSize: '10px',
+                fontWeight: 700,
+                textDecoration: 'none',
+                backgroundColor: 'rgba(59, 130, 246, 0.16)',
+                borderColor: 'rgba(59, 130, 246, 0.4)',
+                color: '#93c5fd'
+              }}
+              title={`Direct Call: ${item.name} (${item.contact})`}
+            >
+              <Phone size={11} />
+              <span>Call {directPhone}</span>
+            </a>
+          ) : (
+            <a
+              href="tel:112"
+              onClick={(e) => handleCall(e, '112', 'Emergency Line 112')}
+              className="btn-civic"
+              style={{
+                flex: 1,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '5px',
+                padding: '4px 8px',
+                fontSize: '10px',
+                fontWeight: 700,
+                textDecoration: 'none',
+                backgroundColor: 'rgba(239, 68, 68, 0.16)',
+                borderColor: 'rgba(239, 68, 68, 0.45)',
+                color: '#fca5a5'
+              }}
+              title="No direct facility phone number on file — dials National Emergency Line 112"
+            >
+              <AlertOctagon size={11} />
+              <span>Emergency Line (112)</span>
+            </a>
+          )}
+
+          <button
+            type="button"
+            onClick={() => onRerouteToPolice(item)}
+            className="btn-civic"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '4px',
+              padding: '4px 10px',
+              fontSize: '10px',
+              fontWeight: 700,
+              backgroundColor: 'rgba(245, 158, 11, 0.18)',
+              borderColor: 'rgba(245, 158, 11, 0.4)',
+              color: 'var(--accent-amber)'
+            }}
+            title={`Reroute safely to ${item.name}`}
+          >
+            <Navigation size={11} />
+            <span>{rerouteLabel}</span>
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div
@@ -274,7 +346,8 @@ export const NearestPoliceCard: React.FC<Props> = ({
         transition: 'border-color 0.2s ease'
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+      {/* Header */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <div
             style={{
@@ -291,53 +364,55 @@ export const NearestPoliceCard: React.FC<Props> = ({
             <Shield size={16} />
           </div>
           <div>
-            <div style={{ fontSize: '12px', fontWeight: 800, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span>{t.nearestPolice}</span>
+            <div style={{ fontSize: '12px', fontWeight: 800, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+              <span>{t.nearestPolice} &amp; Hospitals</span>
               <span style={{ fontSize: '9px', fontWeight: 800, color: 'var(--safe-emerald)', backgroundColor: 'rgba(16, 185, 129, 0.15)', padding: '1px 6px', borderRadius: '4px', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
                 <Radio size={9} />
-                DIRECTORY
+                SORTED BY DISTANCE
               </span>
             </div>
             <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
-              {policeSubtitle} · ~{walkingEtaMinutes} min walk ({drivingEtaMinutes} min PCR drive)
+              {policeSubtitle}
             </div>
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <span
-            className="mono-num"
-            style={{
-              fontSize: '11px',
-              fontWeight: 800,
-              color: 'var(--haven-blue)',
-              backgroundColor: 'rgba(59, 130, 246, 0.12)',
-              padding: '2px 6px',
-              borderRadius: '4px',
-              border: '1px solid rgba(59, 130, 246, 0.3)'
-            }}
-          >
-            {distanceMeters < 1000 ? `${distanceMeters}m` : `${(distanceMeters / 1000).toFixed(1)}km`}
-          </span>
-          <span
-            style={{
-              fontSize: '9px',
-              fontWeight: 700,
-              backgroundColor: 'rgba(16, 185, 129, 0.2)',
-              color: 'var(--safe-emerald)',
-              padding: '2px 6px',
-              borderRadius: '4px',
-              textTransform: 'uppercase'
-            }}
-          >
-            {t.open24x7 || '24/7 OPEN'}
-          </span>
-        </div>
+        <a
+          href="tel:112"
+          onClick={(e) => handleCall(e, '112', 'Emergency Line 112')}
+          className="btn-civic"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '4px',
+            padding: '4px 8px',
+            fontSize: '10px',
+            fontWeight: 800,
+            textDecoration: 'none',
+            backgroundColor: 'rgba(239, 68, 68, 0.2)',
+            borderColor: 'rgba(239, 68, 68, 0.5)',
+            color: '#f87171',
+            whiteSpace: 'nowrap'
+          }}
+          title="Call National Emergency Line 112"
+        >
+          <AlertOctagon size={11} />
+          <span>Emergency 112</span>
+        </a>
       </div>
 
-      <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
-        <strong style={{ color: '#fff' }}>{station.name}</strong> · {station.address}
-      </div>
+      {/* Status notices */}
+      {isGpsDenied && (
+        <div style={{ fontSize: '10px', color: '#fde68a', backgroundColor: 'rgba(245, 158, 11, 0.14)', border: '1px solid rgba(245, 158, 11, 0.35)', padding: '5px 8px', borderRadius: '6px' }}>
+          GPS denied — showing nearest services for your selected starting area.
+        </div>
+      )}
+
+      {overpassLimited && (
+        <div style={{ fontSize: '10px', color: '#bfdbfe', backgroundColor: 'rgba(59, 130, 246, 0.14)', border: '1px solid rgba(59, 130, 246, 0.35)', padding: '5px 8px', borderRadius: '6px' }}>
+          Live OSM lookup rate-limited — showing verified local &amp; backend records.
+        </div>
+      )}
 
       {callFeedback && (
         <div style={{ fontSize: '10px', color: 'var(--safe-emerald)', backgroundColor: 'rgba(16,185,129,0.15)', padding: '3px 8px', borderRadius: '4px', display: 'flex', alignItems: 'center', gap: '4px', fontWeight: 700 }}>
@@ -345,79 +420,50 @@ export const NearestPoliceCard: React.FC<Props> = ({
         </div>
       )}
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '2px' }}>
-        {/* Direct Call to Station */}
-        <a
-          href={`tel:${cleanStationPhone}`}
-          onClick={(e) => handleCall(e, cleanStationPhone, station.name)}
-          className="btn-civic"
-          style={{
-            flex: 1,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '6px',
-            padding: '6px 10px',
-            fontSize: '11px',
-            fontWeight: 700,
-            textDecoration: 'none',
-            backgroundColor: 'rgba(59, 130, 246, 0.18)',
-            borderColor: 'rgba(59, 130, 246, 0.4)',
-            color: '#60a5fa'
-          }}
-          title={`Direct Call: ${station.name} (${cleanStationPhone})`}
-        >
-          <Phone size={12} />
-          <span>{callStationLabel}</span>
-        </a>
+      {/* 5 Nearest Police Stations */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '10px', fontWeight: 800, color: '#93c5fd', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+            <Shield size={11} /> Nearest Police Stations ({nearestPolice.length}/5)
+          </span>
+        </div>
 
-        {/* 1-Tap Emergency Reroute */}
-        <button
-          type="button"
-          onClick={() => onRerouteToPolice(station)}
-          className="btn-civic"
-          style={{
-            flex: 1,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '6px',
-            padding: '6px 10px',
-            fontSize: '11px',
-            fontWeight: 700,
-            backgroundColor: 'rgba(245, 158, 11, 0.18)',
-            borderColor: 'rgba(245, 158, 11, 0.4)',
-            color: 'var(--accent-amber)'
-          }}
-          title="Directly reroute active journey to this police outpost via safest illuminated path"
-        >
-          <Navigation size={12} />
-          <span>{rerouteLabel}</span>
-        </button>
+        {nearestPolice.length === 0 ? (
+          <div style={{ fontSize: '11px', color: '#fecaca', backgroundColor: 'rgba(239, 68, 68, 0.12)', border: '1px solid rgba(239, 68, 68, 0.3)', borderRadius: '6px', padding: '8px 10px' }}>
+            No police stations indexed nearby. Dial Emergency Line 112.
+          </div>
+        ) : (
+          nearestPolice.map((p, idx) => renderFacilityRow(p, idx, 'police'))
+        )}
 
-        {/* 112 National Emergency Helpline */}
-        <a
-          href="tel:112"
-          onClick={(e) => handleCall(e, '112', 'National Emergency Police')}
-          className="btn-civic"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '4px',
-            padding: '6px 10px',
-            fontSize: '11px',
-            fontWeight: 800,
-            textDecoration: 'none',
-            backgroundColor: 'rgba(239, 68, 68, 0.2)',
-            borderColor: 'rgba(239, 68, 68, 0.5)',
-            color: '#f87171'
-          }}
-          title="Direct Call 112 All-India National Emergency Helpline"
-        >
-          <AlertOctagon size={12} />
-          <span>112</span>
-        </a>
+        {nearestPolice.length > 0 && nearestPolice.length < 5 && (
+          <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+            Showing {nearestPolice.length} verified police station{nearestPolice.length === 1 ? '' : 's'} available within search range (fewer than 5 indexed).
+          </div>
+        )}
+      </div>
+
+      {/* 5 Nearest Hospitals */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', paddingTop: '6px', borderTop: '1px solid rgba(255, 255, 255, 0.08)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '10px', fontWeight: 800, color: '#fca5a5', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+            <HeartPulse size={11} /> Nearest Hospitals ({nearestHospitals.length}/5)
+          </span>
+        </div>
+
+        {nearestHospitals.length === 0 ? (
+          <div style={{ fontSize: '11px', color: '#fecaca', backgroundColor: 'rgba(239, 68, 68, 0.12)', border: '1px solid rgba(239, 68, 68, 0.3)', borderRadius: '6px', padding: '8px 10px' }}>
+            No hospitals indexed nearby. Dial Emergency Line 112 (or 108 Ambulance).
+          </div>
+        ) : (
+          nearestHospitals.map((h, idx) => renderFacilityRow(h, idx, 'hospital'))
+        )}
+
+        {nearestHospitals.length > 0 && nearestHospitals.length < 5 && (
+          <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+            Showing {nearestHospitals.length} verified hospital{nearestHospitals.length === 1 ? '' : 's'} available within search range (fewer than 5 indexed).
+          </div>
+        )}
       </div>
     </div>
   );

@@ -1,0 +1,287 @@
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { extractDirectPhoneNumber } from '../src/services/directActionService';
+import { fetchLiveSafeHavens, getNearestHavensByFilter } from '../src/services/liveShelterService';
+import { NearestPoliceCard } from '../src/components/Sidebar/NearestPoliceCard';
+import { QuickSafeHavenButton } from '../src/components/Sidebar/QuickSafeHavenButton';
+import { SafeSheltersModal } from '../src/components/Sidebar/SafeSheltersModal';
+import { SafeHaven } from '../src/types/routing';
+
+function makeHaven(overrides: Partial<SafeHaven>): SafeHaven {
+  return {
+    id: 'test-id',
+    name: 'Test Haven',
+    type: 'police',
+    coordinates: [18.532, 73.852],
+    distanceMeters: 0,
+    address: 'Pune',
+    timing: '24/7 Open',
+    trustScore: 95,
+    verifiedBy: 'Test Source',
+    ...overrides
+  };
+}
+
+describe('Batch 3 — Shelters, 5 nearest police & hospitals, radius widening, honest phones', () => {
+  beforeEach(() => {
+    const store = new Map<string, string>();
+    (globalThis as any).localStorage = {
+      getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+      setItem: (k: string, v: string) => store.set(k, String(v)),
+      removeItem: (k: string) => store.delete(k),
+      clear: () => store.clear()
+    };
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('extractDirectPhoneNumber never treats emergency shortcodes (112/108/181) as station numbers', () => {
+    expect(extractDirectPhoneNumber(undefined)).toBeNull();
+    expect(extractDirectPhoneNumber('')).toBeNull();
+    expect(extractDirectPhoneNumber('112')).toBeNull();
+    expect(extractDirectPhoneNumber('108')).toBeNull();
+    expect(extractDirectPhoneNumber('181 / 112')).toBeNull();
+    expect(extractDirectPhoneNumber('020-25651345 / 112')).toBe('02025651345');
+    expect(extractDirectPhoneNumber('+91 20 2612 8000')).toBe('+912026128000');
+  });
+
+  it('getNearestHavensByFilter sorts by distance ascending and limits to 5', () => {
+    const origin: [number, number] = [18.532, 73.852];
+    const items: SafeHaven[] = [1, 2, 3, 4, 5, 6, 7].map((i) =>
+      makeHaven({
+        id: `pol-${i}`,
+        name: `Station ${8 - i}`,
+        type: 'police',
+        coordinates: [origin[0] + (8 - i) * 0.01, origin[1]]
+      })
+    );
+
+    const top5 = getNearestHavensByFilter(items, origin, (h) => h.type === 'police', 5);
+    expect(top5).toHaveLength(5);
+    expect(top5.map((h) => h.name)).toEqual([
+      'Station 1',
+      'Station 2',
+      'Station 3',
+      'Station 4',
+      'Station 5'
+    ]);
+    for (let i = 1; i < top5.length; i++) {
+      expect(top5[i].computedDistanceMeters).toBeGreaterThanOrEqual(top5[i - 1].computedDistanceMeters);
+    }
+  });
+
+  it('fetchLiveSafeHavens widens search radius in steps when backend results are sparse', async () => {
+    const requestedRadii: number[] = [];
+    const origin: [number, number] = [28.6139, 77.209];
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/api/safe-havens')) {
+          const match = url.match(/radius_meters=(\d+)/);
+          const radius = match ? Number(match[1]) : 0;
+          requestedRadii.push(radius);
+
+          if (radius <= 6500) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                havens: [
+                  {
+                    id: 'p1',
+                    name: 'Delhi PS 1',
+                    type: 'police',
+                    latitude: 28.614,
+                    longitude: 77.21,
+                    address: 'CP'
+                  }
+                ]
+              })
+            } as any;
+          }
+
+          if (radius <= 12000) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                havens: [
+                  ...[1, 2, 3].map((n) => ({
+                    id: `p${n}`,
+                    name: `Delhi PS ${n}`,
+                    type: 'police',
+                    latitude: 28.614 + n * 0.01,
+                    longitude: 77.21,
+                    address: 'New Delhi'
+                  })),
+                  {
+                    id: 'h1',
+                    name: 'Delhi Hosp 1',
+                    type: 'hospital',
+                    latitude: 28.62,
+                    longitude: 77.215,
+                    address: 'New Delhi'
+                  }
+                ]
+              })
+            } as any;
+          }
+
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              havens: [
+                ...[1, 2, 3, 4, 5].map((n) => ({
+                  id: `p${n}`,
+                  name: `Delhi PS ${n}`,
+                  type: 'police',
+                  latitude: 28.614 + n * 0.01,
+                  longitude: 77.21,
+                  address: 'New Delhi'
+                })),
+                ...[1, 2, 3, 4, 5].map((n) => ({
+                  id: `h${n}`,
+                  name: `Delhi Hosp ${n}`,
+                  type: 'hospital',
+                  latitude: 28.62 + n * 0.01,
+                  longitude: 77.215,
+                  address: 'New Delhi'
+                }))
+              ]
+            })
+          } as any;
+        }
+
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ elements: [] })
+        } as any;
+      })
+    );
+
+    const havens = await fetchLiveSafeHavens(origin, 6500);
+    expect(requestedRadii).toEqual([6500, 12000, 25000]);
+    expect(havens.filter((h) => h.type === 'police').length).toBe(5);
+    expect(havens.filter((h) => h.type === 'hospital').length).toBe(5);
+  });
+
+  it('NearestPoliceCard renders up to 5 police stations, available hospitals with sparse notice, denied GPS banner, and honest Emergency Line (112) when phone is missing', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(NearestPoliceCard, {
+        currentCoordinates: [18.5158, 73.9272],
+        onRerouteToPolice: () => {},
+        isGpsDenied: true
+      })
+    );
+
+    expect(html).toContain('Nearest Police Stations (5/5)');
+    expect(html).toContain('Nearest Hospitals (3/5)');
+    expect(html).toContain('fewer than 5 indexed');
+    expect(html).toContain('GPS denied');
+    expect(html).toContain('Emergency 112');
+    expect(html).toContain('tel:020');
+    // Chatushrungi Police Station must not appear twice in top 5 (1 Direct Call title = 1 row)
+    expect(html.match(/Direct Call: Chatushrungi Police Station/g)?.length).toBe(1);
+  });
+
+  it('NearestPoliceCard renders Emergency Line (112) when a cached/OSM station lacks a direct phone number', () => {
+    const coords: [number, number] = [19.076, 72.8777];
+    const cacheKey = `${coords[0].toFixed(2)}_${coords[1].toFixed(2)}_6500`;
+    globalThis.localStorage.setItem(
+      `surakshit_shelters_${cacheKey}`,
+      JSON.stringify({
+        timestamp: Date.now(),
+        havens: [
+          makeHaven({
+            id: 'osm_no_phone',
+            name: 'Kurla Beat Chowki',
+            type: 'police',
+            coordinates: [19.0762, 72.8779],
+            contact: undefined,
+            source: 'overpass'
+          }),
+          makeHaven({
+            id: 'hosp_no_phone',
+            name: 'Sion General Trauma',
+            type: 'hospital',
+            coordinates: [19.077, 72.878],
+            contact: '108',
+            source: 'overpass'
+          })
+        ]
+      })
+    );
+
+    const html = renderToStaticMarkup(
+      React.createElement(NearestPoliceCard, {
+        currentCoordinates: coords,
+        onRerouteToPolice: () => {},
+        isGpsDenied: false
+      })
+    );
+
+    expect(html).toContain('Kurla Beat Chowki');
+    expect(html).toContain('Sion General Trauma');
+    expect(html).toContain('Emergency Line (112)');
+    expect(html).not.toContain('Call 108');
+    expect(html).not.toContain('Call 112');
+  });
+
+  it('QuickSafeHavenButton shows multiple nearby shelters sorted by distance plus denied GPS notice without blank list', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(QuickSafeHavenButton, {
+        currentCoordinates: [18.5158, 73.9272],
+        onLockSafeHaven: () => {},
+        isGpsDenied: true
+      })
+    );
+
+    expect(html).toContain('More Nearby Shelters');
+    expect(html).toContain('GPS denied');
+  });
+
+  it('SafeSheltersModal defaults to all shelters even with activeRoute and labels missing numbers as Emergency Line (112)', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(SafeSheltersModal, {
+        isOpen: true,
+        onClose: () => {},
+        currentCoordinates: [18.532, 73.852],
+        activeRoute: {
+          id: 'safe-1',
+          type: 'safest',
+          label: 'Safe Corridor',
+          coordinates: [
+            [18.532, 73.852],
+            [18.52, 73.856]
+          ],
+          distanceKm: 2,
+          durationMinutes: 10,
+          safetyScore: 80,
+          safetyGrade: 'B',
+          factors: {
+            lighting: 80,
+            crowdDensity: 75,
+            policeProximity: 80,
+            incidentHistory: 85
+          },
+          summary: 'test',
+          color: '#10b981'
+        },
+        onLockSafeHaven: () => {},
+        isGpsDenied: true
+      })
+    );
+
+    expect(html).toContain('GPS permission denied');
+    expect(html).toContain('Emergency Line (112)');
+    expect(html).toContain('Shivajinagar');
+  });
+});

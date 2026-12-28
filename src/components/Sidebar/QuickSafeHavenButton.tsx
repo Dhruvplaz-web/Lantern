@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
-import { useLiveShelters } from '../../services/liveShelterService';
+import React, { useState, useMemo } from 'react';
+import { useLiveShelters, computeHavenDistanceMeters } from '../../services/liveShelterService';
 import { SafeHaven, SafeHavenType, AppLanguage, RouteOption } from '../../types/routing';
 import { analyzeRouteShelters } from '../../services/corridorShelterEngine';
-import { LifeBuoy, Navigation, ShieldCheck, Home, Pill, HeartPulse, Shield, ChevronRight, CheckCircle2 } from 'lucide-react';
+import { extractDirectPhoneNumber } from '../../services/directActionService';
+import { LifeBuoy, Navigation, ShieldCheck, Home, Pill, HeartPulse, Shield, ChevronRight, CheckCircle2, Phone } from 'lucide-react';
 
 interface Props {
   currentCoordinates: [number, number];
@@ -10,6 +11,7 @@ interface Props {
   onLockSafeHaven: (haven: SafeHaven) => void;
   onOpenSheltersModal?: () => void;
   currentLanguage?: AppLanguage;
+  isGpsDenied?: boolean;
 }
 
 export const QuickSafeHavenButton: React.FC<Props> = ({
@@ -17,14 +19,27 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
   activeRoute,
   onLockSafeHaven,
   onOpenSheltersModal,
-  currentLanguage = 'en'
+  currentLanguage = 'en',
+  isGpsDenied = false
 }) => {
-  const { havens: liveHavens, isLiveOverpass } = useLiveShelters(currentCoordinates);
+  const { havens: liveHavens, isLiveOverpass, overpassLimited } = useLiveShelters(currentCoordinates);
   const [divertSuccess, setDivertSuccess] = useState(false);
 
-  // If activeRoute is available, find closest verified haven along active route corridor; else null (never fabricate pins)
+  const sortedHavens = useMemo(() => {
+    return (liveHavens || [])
+      .map((h) => {
+        const d = computeHavenDistanceMeters(h, currentCoordinates);
+        return {
+          haven: h,
+          distanceMeters: d !== null ? Math.round(d) : (typeof h.distanceMeters === 'number' ? Math.round(h.distanceMeters) : Number.MAX_SAFE_INTEGER)
+        };
+      })
+      .sort((a, b) => a.distanceMeters - b.distanceMeters);
+  }, [liveHavens, currentCoordinates[0], currentCoordinates[1]]);
+
+  // If activeRoute is available, find closest verified haven along active route corridor; else closest overall
   const getTargetHaven = (): { haven: SafeHaven | null; distanceMeters: number; isOnCorridor: boolean } => {
-    if (!liveHavens || liveHavens.length === 0) {
+    if (!sortedHavens || sortedHavens.length === 0) {
       return {
         haven: null,
         distanceMeters: 0,
@@ -43,37 +58,18 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
       }
     }
 
-    let closest = liveHavens[0];
-    let minDistMeters = Infinity;
-
-    for (const h of liveHavens) {
-      let distMeters: number;
-      if (h.coordinates) {
-        const dLat = (h.coordinates[0] - currentCoordinates[0]) * 111000;
-        const dLng = (h.coordinates[1] - currentCoordinates[1]) * 105000;
-        distMeters = Math.sqrt(dLat * dLat + dLng * dLng);
-      } else if (typeof h.distanceMeters === 'number') {
-        distMeters = h.distanceMeters;
-      } else {
-        continue;
-      }
-
-      if (distMeters < minDistMeters) {
-        minDistMeters = distMeters;
-        closest = h;
-      }
-    }
-
-    const minDistSq = minDistMeters === Infinity ? Infinity : minDistMeters * minDistMeters;
-
     return {
-      haven: closest,
-      distanceMeters: minDistSq === Infinity ? 0 : Math.round(Math.sqrt(minDistSq)),
+      haven: sortedHavens[0].haven,
+      distanceMeters: sortedHavens[0].distanceMeters,
       isOnCorridor: false
     };
   };
 
   const { haven: closestHaven, distanceMeters, isOnCorridor } = getTargetHaven();
+  const additionalNearby = useMemo(() => {
+    if (!closestHaven) return [];
+    return sortedHavens.filter((item) => item.haven.id !== closestHaven.id).slice(0, 4);
+  }, [sortedHavens, closestHaven?.id]);
 
   if (!closestHaven) {
     return (
@@ -304,6 +300,77 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
           </div>
         </div>
       </div>
+
+      {/* Status notices (GPS / Overpass) */}
+      {(isGpsDenied || overpassLimited) && (
+        <div style={{ fontSize: '10px', color: '#cbd5e1', backgroundColor: 'rgba(15, 23, 42, 0.55)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '6px', padding: '4px 8px' }}>
+          {isGpsDenied ? 'GPS denied — sorted near selected start location. ' : ''}
+          {overpassLimited ? 'Live OSM lookup rate-limited — showing verified cached & backend shelters.' : ''}
+        </div>
+      )}
+
+      {/* Additional Nearby Shelters (sorted by distance) */}
+      {additionalNearby.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+          <div style={{ fontSize: '10px', fontWeight: 700, color: '#93c5fd', display: 'flex', justifyContent: 'space-between' }}>
+            <span>More Nearby Shelters ({sortedHavens.length} indexed)</span>
+          </div>
+          {additionalNearby.map(({ haven, distanceMeters: d }) => {
+            const b = getTypeBadge(haven.type);
+            const directPhone = extractDirectPhoneNumber(haven.contact);
+            return (
+              <div
+                key={haven.id}
+                style={{
+                  backgroundColor: 'rgba(15, 23, 42, 0.42)',
+                  border: '1px solid rgba(255, 255, 255, 0.06)',
+                  borderRadius: '6px',
+                  padding: '6px 8px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '6px'
+                }}
+              >
+                <div
+                  onClick={() => onLockSafeHaven(haven)}
+                  style={{ minWidth: 0, flex: 1, cursor: 'pointer' }}
+                  title={`Click to reroute to ${haven.name}`}
+                >
+                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#f1f5f9', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {haven.name}
+                  </div>
+                  <div style={{ fontSize: '9px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <span style={{ color: b.color }}>{b.label}</span>
+                    <span>· {d < 1000 ? `${d}m` : `${(d / 1000).toFixed(1)}km`}</span>
+                  </div>
+                </div>
+                <a
+                  href={directPhone ? `tel:${directPhone}` : 'tel:112'}
+                  style={{
+                    fontSize: '9px',
+                    fontWeight: 700,
+                    padding: '3px 6px',
+                    borderRadius: '4px',
+                    textDecoration: 'none',
+                    whiteSpace: 'nowrap',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '3px',
+                    backgroundColor: directPhone ? 'rgba(59, 130, 246, 0.16)' : 'rgba(239, 68, 68, 0.16)',
+                    color: directPhone ? '#93c5fd' : '#fca5a5',
+                    border: directPhone ? '1px solid rgba(59, 130, 246, 0.35)' : '1px solid rgba(239, 68, 68, 0.4)'
+                  }}
+                  title={directPhone ? `Call ${haven.name}: ${directPhone}` : 'No direct number on file — Emergency Line 112'}
+                >
+                  <Phone size={9} />
+                  <span>{directPhone ? `Call` : 'Emergency 112'}</span>
+                </a>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* IDEA 4: 1-Tap Emergency Shelter Divert Confirmation Toast */}
       {divertSuccess && (

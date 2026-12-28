@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { SafeHaven, SafeHavenType } from '../types/routing';
 import { PUNE_SAFE_HAVENS } from '../data/safeHavens';
+import { PUNE_CATEGORIZED_POIS } from '../data/punePois';
 import PAN_INDIA_OPEN_DATA from '../data/panIndiaOpenData.json';
 import { fetchMapplsNearbySafeHavens } from './mapplsRoutingService';
 import { apiUrl } from '../config/apiBase';
@@ -151,9 +152,8 @@ function normalizeOsmNodeToSafeHaven(node: OsmElement): SafeHaven | null {
     timing = 'Hours unverified (likely open)';
   }
 
-  const contact = node.tags?.phone || node.tags?.['contact:phone'] || (
-    type === 'police' ? '112' : type === 'hospital' ? '108' : type === 'women_shelter' ? '181' : undefined
-  );
+// Never fabricate 112/108/181 as a station's or hospital's direct phone number
+  const contact = node.tags?.phone || node.tags?.['contact:phone'] || undefined;
 
   const facilities: string[] = ['OpenStreetMap Node'];
   if (node.tags?.wheelchair === 'yes') facilities.push('Wheelchair Accessible');
@@ -197,6 +197,7 @@ function isDuplicateHaven(a: SafeHaven, b: SafeHaven): boolean {
       (normA.length >= 10 && normB.includes(normA.slice(0, 12))) ||
       (normB.length >= 10 && normA.includes(normB.slice(0, 12)));
     if (dist < 250 && nameMatch) return true;
+    if (a.type === b.type && dist < 3000 && normA && normA === normB) return true;
   } else {
     // When one entry has no lat/lng (e.g. Mappls static-key Nearby eLoc-only), deduplicate strictly by name + type
     const normA = normalizeHavenName(a.name);
@@ -278,16 +279,51 @@ function dedupeHavens(primary: SafeHaven[], secondary: SafeHaven[]): SafeHaven[]
   return merged;
 }
 
-/**
- * Merges live OSM havens with verified curated seed havens (deduplicating by coordinate proximity <= 50m / name).
- * Never synthesizes fake havens or emits unverified placeholders.
- */
-function mergeWithCuratedHavens(liveHavens: SafeHaven[], center?: [number, number]): SafeHaven[] {
-  const isNearPune = Boolean(
+function isNearPuneRegion(center?: [number, number]): boolean {
+  return Boolean(
     center &&
     center[0] >= 18.2 && center[0] <= 18.9 &&
     center[1] >= 73.5 && center[1] <= 74.2
   );
+}
+
+function getCuratedPunePoisAsHavens(): SafeHaven[] {
+  const fromSafeHavens = PUNE_SAFE_HAVENS
+    .filter((h) => !h.coordinates || isNearPuneRegion(h.coordinates))
+    .map(h => ({ ...h, source: 'curated' as const }));
+  const fromCategorized: SafeHaven[] = PUNE_CATEGORIZED_POIS
+    .filter((p) => isNearPuneRegion(p.coordinates))
+    .map((p) => {
+    const mappedType: SafeHavenType =
+      p.category === 'transit'
+        ? 'transit_hub'
+        : p.category === 'cafe' || p.category === 'fuel'
+          ? 'commercial_refuge'
+          : p.category;
+    return {
+      id: p.id,
+      name: p.name,
+      type: mappedType,
+      coordinates: p.coordinates,
+      address: p.address,
+      timing: p.openHours || 'Operating hours unknown',
+      hoursConfidence: /24\s*hours|24\/7/i.test(p.openHours || '') ? 'verified_24_7' : 'likely',
+      is24x7: /24\s*hours|24\/7/i.test(p.openHours || ''),
+      contact: p.phone,
+      trustScore: p.safetyScore,
+      source: 'curated' as const,
+      verifiedBy: 'Pune Verified Directory'
+    };
+  });
+  return dedupeHavens(fromSafeHavens, fromCategorized);
+}
+
+/**
+ * Merges live havens with verified curated seed havens (deduplicating by coordinate proximity <= 50m / name).
+ * Never synthesizes fake havens or emits unverified placeholders.
+ */
+function mergeWithCuratedHavens(liveHavens: SafeHaven[], center?: [number, number]): SafeHaven[] {
+  const isNearPune = isNearPuneRegion(center);
 
   const verifiedPmbjpHavens: SafeHaven[] = (PAN_INDIA_OPEN_DATA.pmbjp_247_pharmacies || [])
     .filter((p: any) => p.verified === true && (!center || getDistanceMeters(center, p.coordinates) <= 8000))
@@ -305,9 +341,7 @@ function mergeWithCuratedHavens(liveHavens: SafeHaven[], center?: [number, numbe
       verifiedBy: 'PMBJP Registry'
     }));
 
-  const curatedPune: SafeHaven[] = isNearPune
-    ? PUNE_SAFE_HAVENS.map(h => ({ ...h, source: 'curated' as const }))
-    : [];
+  const curatedPune: SafeHaven[] = isNearPune ? getCuratedPunePoisAsHavens() : [];
 
   const basePool: SafeHaven[] = [
     ...curatedPune,
@@ -317,9 +351,74 @@ function mergeWithCuratedHavens(liveHavens: SafeHaven[], center?: [number, numbe
   return dedupeHavens(liveHavens, basePool);
 }
 
+export function isOverpassRateLimited(): boolean {
+  return Date.now() < overpassBackoffUntil;
+}
+
+export function computeHavenDistanceMeters(haven: SafeHaven, origin: [number, number]): number | null {
+  if (haven.coordinates) {
+    return getDistanceMeters(origin, haven.coordinates);
+  }
+  if (typeof haven.distanceMeters === 'number' && Number.isFinite(haven.distanceMeters)) {
+    return Math.round(haven.distanceMeters);
+  }
+  return null;
+}
+
 /**
- * Fetches live safe havens in real-time around the specified coordinates
- * Queries Overpass API with multi-mirror failover and local caching.
+ * Returns up to `limit` nearest havens matching `filterFn`, sorted by distance from `origin`.
+ * Excludes items with neither coordinates nor distanceMeters.
+ */
+export function getNearestHavensByFilter(
+  havens: SafeHaven[],
+  origin: [number, number],
+  filterFn: (h: SafeHaven) => boolean,
+  limit: number = 5
+): Array<SafeHaven & { computedDistanceMeters: number }> {
+  return havens
+    .filter(filterFn)
+    .map((h) => ({
+      haven: h,
+      dist: computeHavenDistanceMeters(h, origin)
+    }))
+    .filter((entry): entry is { haven: SafeHaven; dist: number } => entry.dist !== null)
+    .sort((a, b) => a.dist - b.dist)
+    .slice(0, limit)
+    .map(({ haven, dist }) => ({ ...haven, computedDistanceMeters: dist }));
+}
+
+async function queryBackendSpatialHavens(center: [number, number], radiusMeters: number): Promise<SafeHaven[]> {
+  const spatialUrl = apiUrl(
+    `/api/safe-havens?lat=${center[0].toFixed(5)}&lon=${center[1].toFixed(5)}&radius_meters=${radiusMeters}`
+  );
+  if (!spatialUrl) return [];
+  try {
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), 3000);
+    const backendRes = await fetch(spatialUrl, {
+      signal: ctrl.signal,
+      headers: { Accept: 'application/json' }
+    });
+    clearTimeout(tid);
+    if (backendRes.ok) {
+      const bData = await backendRes.json();
+      if (Array.isArray(bData?.havens) && bData.havens.length > 0) {
+        return bData.havens.map((h: SafeHaven) => ({
+          ...h,
+          source: h.source || 'spatial_store'
+        }));
+      }
+    }
+  } catch {
+    // Backend spatial store unreachable
+  }
+  return [];
+}
+
+/**
+ * Fetches live safe havens in real-time around the specified coordinates.
+ * Widens search radius in steps (initial -> 12km -> 25km) when police or hospital results are sparse (< 5),
+ * merges backend spatial store + Mappls + Overpass + Pune curated POIs, and gracefully handles 429/406 errors.
  */
 export async function fetchLiveSafeHavens(
   center: [number, number] = [18.5204, 73.8567],
@@ -338,48 +437,16 @@ export async function fetchLiveSafeHavens(
     return inflight;
   }
 
-  if (now < overpassBackoffUntil) {
-    return mergeWithCuratedHavens([], center);
-  }
-
   const requestPromise = (async (): Promise<SafeHaven[]> => {
-    // 1. Primary: Query Backend Spatial Store (/api/safe-havens) AND Mappls Nearby (police/hospital/pharmacy) concurrently
     const mapplsRadius = Math.min(Math.max(100, radiusMeters), 10000);
-
-    const spatialStorePromise = (async (): Promise<SafeHaven[]> => {
-      const spatialUrl = apiUrl(
-        `/api/safe-havens?lat=${center[0].toFixed(5)}&lon=${center[1].toFixed(5)}&radius_meters=${radiusMeters}`
-      );
-      if (!spatialUrl) return [];
-      try {
-        const ctrl = new AbortController();
-        const tid = setTimeout(() => ctrl.abort(), 3000);
-        const backendRes = await fetch(
-          spatialUrl,
-          { signal: ctrl.signal, headers: { Accept: 'application/json' } }
-        );
-        clearTimeout(tid);
-        if (backendRes.ok) {
-          const bData = await backendRes.json();
-          if (Array.isArray(bData?.havens) && bData.havens.length > 0) {
-            return bData.havens.map((h: SafeHaven) => ({
-              ...h,
-              source: h.source || 'spatial_store',
-            }));
-          }
-        }
-      } catch {
-        // Backend spatial store unreachable
-      }
-      return [];
-    })();
+    const radiusSteps = Array.from(new Set([radiusMeters, Math.max(radiusMeters, 12000), Math.max(radiusMeters, 25000)])).sort((a, b) => a - b);
 
     const mapplsNearbyPromise = (async (): Promise<SafeHaven[]> => {
       try {
         const [policeRaw, hospitalRaw, pharmacyRaw] = await Promise.all([
           fetchMapplsNearbySafeHavens(center[0], center[1], 'police', mapplsRadius),
           fetchMapplsNearbySafeHavens(center[0], center[1], 'hospital', mapplsRadius),
-          fetchMapplsNearbySafeHavens(center[0], center[1], 'pharmacy', mapplsRadius),
+          fetchMapplsNearbySafeHavens(center[0], center[1], 'pharmacy', mapplsRadius)
         ]);
         const normalized: SafeHaven[] = [];
         for (const item of [...policeRaw, ...hospitalRaw, ...pharmacyRaw]) {
@@ -392,80 +459,132 @@ export async function fetchLiveSafeHavens(
       }
     })();
 
-    const [spatialHavens, mapplsHavens] = await Promise.all([spatialStorePromise, mapplsNearbyPromise]);
+    let spatialHavens: SafeHaven[] = [];
+    const [initialSpatial, mapplsHavens] = await Promise.all([
+      queryBackendSpatialHavens(center, radiusSteps[0]),
+      mapplsNearbyPromise
+    ]);
+    spatialHavens = initialSpatial;
+
+    const countEmergencyCoverage = (list: SafeHaven[]) => ({
+      police: list.filter((h) => h.type === 'police').length,
+      hospital: list.filter((h) => h.type === 'hospital').length
+    });
+
+    // Stepwise radius widening on backend spatial store if police or hospital results are sparse (< 5)
+    let combined = dedupeHavens(spatialHavens, mapplsHavens);
+    let coverage = countEmergencyCoverage(mergeWithCuratedHavens(combined, center));
+
+    if (spatialHavens.length > 0 || isNearPuneRegion(center)) {
+      for (const widerRadius of radiusSteps.slice(1)) {
+        if (coverage.police >= 5 && coverage.hospital >= 5) break;
+        const widerSpatial = await queryBackendSpatialHavens(center, widerRadius);
+        if (widerSpatial.length > spatialHavens.length) {
+          spatialHavens = dedupeHavens(spatialHavens, widerSpatial);
+          combined = dedupeHavens(spatialHavens, mapplsHavens);
+          coverage = countEmergencyCoverage(mergeWithCuratedHavens(combined, center));
+        }
+      }
+    }
 
     if (spatialHavens.length > 0 || mapplsHavens.length > 0) {
-      // Spatial store first (exact OSM coords + verified opening_hours), then deduplicated Mappls POIs
-      const mergedBackend = dedupeHavens(spatialHavens, mapplsHavens);
+      const mergedBackend = mergeWithCuratedHavens(combined, center);
       shelterMemoryCache.set(cacheKey, { timestamp: Date.now(), havens: mergedBackend });
       notifySubscribers(mergedBackend);
       return mergedBackend;
     }
 
-    // 2. Fallback: Overpass QL query around center coordinate (deduplicated + 429 backoff)
-    const query = `
-      [out:json][timeout:15];
-      (
-        node["amenity"="police"](around:${radiusMeters},${center[0]},${center[1]});
-        way["amenity"="police"](around:${radiusMeters},${center[0]},${center[1]});
-        node["amenity"="hospital"](around:${radiusMeters},${center[0]},${center[1]});
-        way["amenity"="hospital"](around:${radiusMeters},${center[0]},${center[1]});
-        node["amenity"="pharmacy"](around:${radiusMeters},${center[0]},${center[1]});
-        node["social_facility"="shelter"](around:${radiusMeters},${center[0]},${center[1]});
-        node["social_facility"="women_shelter"](around:${radiusMeters},${center[0]},${center[1]});
-        node["amenity"="bus_station"](around:${radiusMeters},${center[0]},${center[1]});
-        node["amenity"="place_of_worship"](around:${radiusMeters},${center[0]},${center[1]});
-      );
-      out center 120;
-    `.trim();
-
-    for (const endpoint of OVERPASS_ENDPOINTS) {
-      try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 10000);
-
-        const response = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: `data=${encodeURIComponent(query)}`,
-          signal: controller.signal
-        });
-
-        clearTimeout(timeoutId);
-
-        if (response.status === 429) {
-          // Respect rate limit immediately: engage exponential backoff and stop hammering mirrors
-          overpassBackoffUntil = Date.now() + overpassBackoffMs;
-          overpassBackoffMs = Math.min(5 * 60 * 1000, overpassBackoffMs * 2);
-          break;
-        }
-
-        if (response.ok) {
-          overpassBackoffMs = 30000;
-          const data = await response.json();
-          const elements: OsmElement[] = data.elements || [];
-
-          const normalizedLive: SafeHaven[] = [];
-          for (const el of elements) {
-            const norm = normalizeOsmNodeToSafeHaven(el);
-            if (norm) normalizedLive.push(norm);
-          }
-
-          const consolidated = mergeWithCuratedHavens(normalizedLive, center);
-          shelterMemoryCache.set(cacheKey, { timestamp: Date.now(), havens: consolidated });
-
-          try {
-            localStorage.setItem(`surakshit_shelters_${cacheKey}`, JSON.stringify({ timestamp: Date.now(), havens: consolidated }));
-          } catch {
-            // ignore storage quota exhaustion
-          }
-
-          notifySubscribers(consolidated);
-          return consolidated;
-        }
-      } catch {
-        continue;
+    if (Date.now() < overpassBackoffUntil) {
+      const fallbackCurated = mergeWithCuratedHavens([], center);
+      if (fallbackCurated.length > 0) {
+        shelterMemoryCache.set(cacheKey, { timestamp: Date.now(), havens: fallbackCurated });
       }
+      return fallbackCurated;
+    }
+
+    // 2. Fallback: Overpass QL query around center coordinate (single step or wider retry only if 200 OK & sparse)
+    const runOverpassStep = async (queryRadius: number): Promise<{ elements: OsmElement[]; rateLimited: boolean }> => {
+      const query = `
+        [out:json][timeout:15];
+        (
+          node["amenity"="police"](around:${queryRadius},${center[0]},${center[1]});
+          way["amenity"="police"](around:${queryRadius},${center[0]},${center[1]});
+          node["amenity"="hospital"](around:${queryRadius},${center[0]},${center[1]});
+          way["amenity"="hospital"](around:${queryRadius},${center[0]},${center[1]});
+          node["amenity"="pharmacy"](around:${queryRadius},${center[0]},${center[1]});
+          node["social_facility"="shelter"](around:${queryRadius},${center[0]},${center[1]});
+          node["social_facility"="women_shelter"](around:${queryRadius},${center[0]},${center[1]});
+          node["amenity"="bus_station"](around:${queryRadius},${center[0]},${center[1]});
+          node["amenity"="place_of_worship"](around:${queryRadius},${center[0]},${center[1]});
+        );
+        out center 120;
+      `.trim();
+
+      for (const endpoint of OVERPASS_ENDPOINTS) {
+        try {
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 10000);
+
+          const response = await fetch(endpoint, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded',
+              Accept: 'application/json'
+            },
+            body: `data=${encodeURIComponent(query)}`,
+            signal: controller.signal
+          });
+
+          clearTimeout(timeoutId);
+
+          if (response.status === 429) {
+            overpassBackoffUntil = Date.now() + overpassBackoffMs;
+            overpassBackoffMs = Math.min(5 * 60 * 1000, overpassBackoffMs * 2);
+            return { elements: [], rateLimited: true };
+          }
+
+          if (response.ok) {
+            overpassBackoffMs = 30000;
+            const data = await response.json();
+            return { elements: data.elements || [], rateLimited: false };
+          }
+        } catch {
+          continue;
+        }
+      }
+      return { elements: [], rateLimited: false };
+    };
+
+    const firstOverpass = await runOverpassStep(radiusSteps[0]);
+    let normalizedLive: SafeHaven[] = [];
+    for (const el of firstOverpass.elements) {
+      const norm = normalizeOsmNodeToSafeHaven(el);
+      if (norm) normalizedLive.push(norm);
+    }
+
+    // If Overpass succeeded cleanly (not rate-limited) and results are sparse (<5 police or <5 hospitals), widen once to 25km
+    if (!firstOverpass.rateLimited && firstOverpass.elements.length > 0) {
+      const osmCov = countEmergencyCoverage(normalizedLive);
+      if ((osmCov.police < 5 || osmCov.hospital < 5) && radiusSteps[radiusSteps.length - 1] > radiusSteps[0]) {
+        const widerOverpass = await runOverpassStep(radiusSteps[radiusSteps.length - 1]);
+        for (const el of widerOverpass.elements) {
+          const norm = normalizeOsmNodeToSafeHaven(el);
+          if (norm) normalizedLive.push(norm);
+        }
+        normalizedLive = dedupeHavens(normalizedLive, []);
+      }
+    }
+
+    if (normalizedLive.length > 0) {
+      const consolidated = mergeWithCuratedHavens(normalizedLive, center);
+      shelterMemoryCache.set(cacheKey, { timestamp: Date.now(), havens: consolidated });
+      try {
+        localStorage.setItem(`surakshit_shelters_${cacheKey}`, JSON.stringify({ timestamp: Date.now(), havens: consolidated }));
+      } catch {
+        // ignore storage quota exhaustion
+      }
+      notifySubscribers(consolidated);
+      return consolidated;
     }
 
     try {
@@ -473,7 +592,7 @@ export async function fetchLiveSafeHavens(
       if (rawLocal) {
         const parsed = JSON.parse(rawLocal);
         if (parsed?.havens?.length > 0) {
-          return parsed.havens;
+          return mergeWithCuratedHavens(parsed.havens, center);
         }
       }
     } catch {
@@ -504,19 +623,14 @@ export function getKnownSafeHavensSync(center?: [number, number]): SafeHaven[] {
       const rawLocal = localStorage.getItem(`surakshit_shelters_${key}`);
       if (rawLocal) {
         const parsed = JSON.parse(rawLocal);
-        if (parsed?.havens) return parsed.havens;
+        if (parsed?.havens) return mergeWithCuratedHavens(parsed.havens, center);
       }
     } catch {
       // ignore
     }
   }
 
-  const isNearPune = Boolean(
-    center &&
-    center[0] >= 18.2 && center[0] <= 18.9 &&
-    center[1] >= 73.5 && center[1] <= 74.2
-  );
-  return isNearPune ? PUNE_SAFE_HAVENS : [];
+  return isNearPuneRegion(center) ? getCuratedPunePoisAsHavens() : [];
 }
 
 /**
@@ -536,6 +650,7 @@ export function useLiveShelters(centerCoords?: [number, number], radiusMeters: n
   const [havens, setHavens] = useState<SafeHaven[]>(() => getKnownSafeHavensSync(centerCoords));
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isLiveOverpass, setIsLiveOverpass] = useState<boolean>(false);
+  const [overpassLimited, setOverpassLimited] = useState<boolean>(() => isOverpassRateLimited());
 
   useEffect(() => {
     let isMounted = true;
@@ -545,7 +660,7 @@ export function useLiveShelters(centerCoords?: [number, number], radiusMeters: n
     const current = getKnownSafeHavensSync(center);
     setHavens(current);
 
-    // Fetch live from Overpass
+    // Fetch live with stepwise widening
     setIsLoading(true);
     fetchLiveSafeHavens(center, radiusMeters)
       .then(liveList => {
@@ -553,10 +668,14 @@ export function useLiveShelters(centerCoords?: [number, number], radiusMeters: n
           setHavens(liveList);
           setIsLoading(false);
           setIsLiveOverpass(liveList.some(h => h.id.startsWith('osm_')));
+          setOverpassLimited(isOverpassRateLimited());
         }
       })
       .catch(() => {
-        if (isMounted) setIsLoading(false);
+        if (isMounted) {
+          setIsLoading(false);
+          setOverpassLimited(isOverpassRateLimited());
+        }
       });
 
     // Subscribe to external updates
@@ -564,6 +683,7 @@ export function useLiveShelters(centerCoords?: [number, number], radiusMeters: n
       if (isMounted) {
         setHavens(updatedHavens);
         setIsLiveOverpass(updatedHavens.some(h => h.id.startsWith('osm_')));
+        setOverpassLimited(isOverpassRateLimited());
       }
     });
 
@@ -573,5 +693,5 @@ export function useLiveShelters(centerCoords?: [number, number], radiusMeters: n
     };
   }, [centerCoords?.[0], centerCoords?.[1], radiusMeters]);
 
-  return { havens, isLoading, isLiveOverpass };
+  return { havens, isLoading, isLiveOverpass, overpassLimited };
 }

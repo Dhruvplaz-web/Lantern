@@ -1358,6 +1358,7 @@ export const App: React.FC = () => {
                     currentCoordinates={activeUserCoordinates}
                     onRerouteToPolice={handleRerouteToPolice}
                     currentLanguage={currentLanguage}
+                    isGpsDenied={Boolean(gpsUnavailableMessage)}
                   />
                 </ErrorBoundary>
 
@@ -1368,6 +1369,7 @@ export const App: React.FC = () => {
                     onLockSafeHaven={handleLockSafeHaven}
                     onOpenSheltersModal={() => setIsSheltersModalOpen(true)}
                     currentLanguage={currentLanguage}
+                    isGpsDenied={Boolean(gpsUnavailableMessage)}
                   />
                 </ErrorBoundary>
               </section>
@@ -1630,6 +1632,7 @@ export const App: React.FC = () => {
         activeRoute={activeRoute}
         onLockSafeHaven={handleLockSafeHaven}
         initialCategory={sheltersInitialCategory}
+        isGpsDenied={Boolean(gpsUnavailableMessage)}
       />
 
       {/* Emergency 112 SOS Cockpit Modal */}
