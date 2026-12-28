@@ -6,16 +6,18 @@
  * OpenStreetMap standard tile server with the attribution ODbL requires.
  *
  * OSM's public tile server is meant for light use (https://operations.osmfoundation.org/policies/tiles/).
- * For production traffic set a licensed provider (e.g. MapTiler, Stadia, Thunderforest, or your own
+ * For production traffic set a licensed provider (e.g. MapTiler, Stadia, CARTO with key, or your own
  * Protomaps/PMTiles host) via:
- *   VITE_TILE_URL          e.g. https://api.maptiler.com/maps/streets-v2/256/{z}/{x}/{y}.png?key=YOUR_KEY
- *   VITE_TILE_ATTRIBUTION  the provider's required attribution HTML
- *   VITE_TILE_MAX_ZOOM     optional, defaults to 19
+ *   VITE_TILE_URL               e.g. https://api.maptiler.com/maps/streets-v2/256/{z}/{x}/{y}.png?key=YOUR_KEY
+ *   VITE_TILE_ATTRIBUTION       the provider's required attribution HTML
+ *   VITE_DARK_TILE_URL          optional keyed dark basemap (e.g. CARTO Dark Matter ?key=YOUR_KEY)
+ *   VITE_DARK_TILE_ATTRIBUTION  attribution HTML for the dark basemap
+ *   VITE_TILE_MAX_ZOOM          optional, defaults to 19
  * Browser tile keys are public by design; restrict them to your domains in the provider console.
  *
- * Free fallbacks (no key): if the primary street tiles keep failing, the map switches to CARTO's
- * free raster basemaps (attribution required; free usage limits apply, see carto.com/basemaps).
- * The night layer uses CARTO Dark Matter, a real dark basemap, instead of CSS-inverting OSM.
+ * Unkeyed CARTO basemaps were removed because CARTO now requires an API key and returns HTTP 200
+ * "API KEY REQUIRED" watermark images without one. When VITE_DARK_TILE_URL is unset, night mode
+ * CSS-darkens the primary street tiles while keeping attribution visible.
  */
 
 export interface BaseTileConfig {
@@ -37,9 +39,13 @@ function readEnv(name: string): string {
   return typeof raw === 'string' ? raw.trim() : '';
 }
 
+function isValidTileTemplate(url: string): boolean {
+  return Boolean(url && /^https:\/\//i.test(url) && url.includes('{z}') && url.includes('{x}') && url.includes('{y}'));
+}
+
 export function getBaseTileConfig(): BaseTileConfig {
   const url = readEnv('VITE_TILE_URL');
-  if (url && /^https:\/\//i.test(url) && url.includes('{z}') && url.includes('{x}') && url.includes('{y}')) {
+  if (isValidTileTemplate(url)) {
     const maxZoomRaw = Number(readEnv('VITE_TILE_MAX_ZOOM'));
     const attribution = readEnv('VITE_TILE_ATTRIBUTION');
     return {
@@ -64,34 +70,33 @@ export interface TileSource {
   subdomains?: string;
 }
 
-/** Ordered street-map sources: primary first, then free no-key fallbacks. */
+/** Ordered street-map sources (no unkeyed CARTO fallback, which returns watermark tiles). */
 export function getStreetTileSources(): TileSource[] {
   const primary = getBaseTileConfig();
   return [
-    { id: primary.isCustom ? 'custom' : 'osm', url: primary.url, attribution: primary.attribution, maxZoom: primary.maxZoom },
-    {
-      id: 'carto_voyager',
-      url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-      attribution: CARTO_ATTRIBUTION,
-      maxZoom: 19,
-      subdomains: 'abcd'
-    }
+    { id: primary.isCustom ? 'custom' : 'osm', url: primary.url, attribution: primary.attribution, maxZoom: primary.maxZoom }
   ];
 }
 
-/** Ordered night-map sources: CARTO Dark Matter, then the CSS-darkened primary street tiles. */
+/** Ordered night-map sources: keyed VITE_DARK_TILE_URL if configured, else CSS-darkened street tiles. */
 export function getNightTileSources(): TileSource[] {
   const street = getStreetTileSources();
-  return [
-    {
-      id: 'carto_dark',
-      url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-      attribution: CARTO_ATTRIBUTION,
-      maxZoom: 19,
-      subdomains: 'abcd'
-    },
-    { ...street[0], id: `${street[0].id}_darkened` }
-  ];
+  const darkUrl = readEnv('VITE_DARK_TILE_URL');
+  const darkAttrRaw = readEnv('VITE_DARK_TILE_ATTRIBUTION');
+  const maxZoomRaw = Number(readEnv('VITE_TILE_MAX_ZOOM'));
+  const maxZoom = Number.isFinite(maxZoomRaw) && maxZoomRaw >= 10 && maxZoomRaw <= 22 ? maxZoomRaw : 19;
+
+  const darkened: TileSource = { ...street[0], id: `${street[0].id}_darkened` };
+  if (isValidTileTemplate(darkUrl)) {
+    const attribution = darkAttrRaw
+      ? (darkAttrRaw.includes('OpenStreetMap') ? darkAttrRaw : `${OSM_ATTRIBUTION} ${darkAttrRaw}`)
+      : OSM_ATTRIBUTION;
+    return [
+      { id: 'custom_dark', url: darkUrl, attribution, maxZoom },
+      darkened
+    ];
+  }
+  return [darkened];
 }
 
 /**

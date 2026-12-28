@@ -52,16 +52,16 @@ describe('Batch 5D: licensed / open base-map tiles only', () => {
 
 import { getStreetTileSources, getNightTileSources, shouldFailOver, CARTO_ATTRIBUTION } from '../src/config/mapTiles';
 
-describe('Batch 7B: free tile fallbacks', () => {
-  it('street: primary first, then CARTO Voyager with CARTO + OSM attribution', () => {
+describe('Batch 7B: tile source selection without broken unkeyed CARTO watermarks', () => {
+  it('street: uses primary source only (no unkeyed CARTO Voyager)', () => {
     const s = getStreetTileSources();
-    expect(s.map(x => x.id)).toEqual(['osm', 'carto_voyager']);
-    expect(s[1].attribution).toBe(CARTO_ATTRIBUTION);
-    expect(s[1].attribution).toContain('OpenStreetMap');
+    expect(s.map(x => x.id)).toEqual(['osm']);
+    expect(s[0].attribution).toContain('OpenStreetMap');
   });
 
-  it('night: CARTO Dark Matter first, darkened street tiles as fallback', () => {
-    expect(getNightTileSources().map(x => x.id)).toEqual(['carto_dark', 'osm_darkened']);
+  it('night: defaults to CSS-darkened primary street tiles (no unkeyed CARTO Dark Matter)', () => {
+    expect(getNightTileSources().map(x => x.id)).toEqual(['osm_darkened']);
+    expect(getNightTileSources()[0].attribution).toContain('OpenStreetMap');
   });
 
   it('fails over only after repeated errors that outnumber loads 3:1', () => {
