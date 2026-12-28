@@ -122,6 +122,10 @@ export const DepartureTimePicker: React.FC<Props> = ({ value, onChange, currentL
   const shown = value ?? currentNow;
   const isTomorrow = value !== null && !isSameLocalDay(value, currentNow);
   const chip = (active: boolean): React.CSSProperties => ({
+    minHeight: '28px',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
     padding: '4px 10px',
     borderRadius: '999px',
     border: `1px solid ${active ? 'var(--accent-amber, #f59e0b)' : 'rgba(255,255,255,0.15)'}`,

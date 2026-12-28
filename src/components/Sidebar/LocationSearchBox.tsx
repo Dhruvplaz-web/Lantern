@@ -434,6 +434,11 @@ export const LocationSearchBox: React.FC<Props> = ({
                 disabled={isLocatingGps}
                 className="btn-civic"
                 style={{
+                  minWidth: '28px',
+                  minHeight: '28px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
                   padding: '4px 6px',
                   backgroundColor: origin.id.startsWith('gps') ? 'rgba(16, 185, 129, 0.2)' : 'transparent',
                   color: origin.id.startsWith('gps') ? 'var(--safe-emerald)' : 'var(--text-muted)',
@@ -452,6 +457,11 @@ export const LocationSearchBox: React.FC<Props> = ({
                 }}
                 className="btn-civic"
                 style={{
+                  minWidth: '28px',
+                  minHeight: '28px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
                   padding: '4px 6px',
                   backgroundColor: isPickingOnMap === 'origin' ? 'var(--safe-emerald)' : 'transparent',
                   color: isPickingOnMap === 'origin' ? '#fff' : 'var(--text-muted)',
@@ -506,6 +516,11 @@ export const LocationSearchBox: React.FC<Props> = ({
                   }}
                   className="btn-civic"
                   style={{
+                    minWidth: '28px',
+                    minHeight: '28px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
                     padding: '4px 6px',
                     backgroundColor: 'transparent',
                     color: 'var(--text-muted)',
@@ -526,6 +541,11 @@ export const LocationSearchBox: React.FC<Props> = ({
                 }}
                 className="btn-civic"
                 style={{
+                  minWidth: '28px',
+                  minHeight: '28px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
                   padding: '4px 6px',
                   backgroundColor: isPickingOnMap === 'destination' ? 'var(--accent-amber)' : 'transparent',
                   color: isPickingOnMap === 'destination' ? '#000' : 'var(--text-muted)',

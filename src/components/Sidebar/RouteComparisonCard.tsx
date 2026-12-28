@@ -607,6 +607,38 @@ export const RouteComparisonCard: React.FC<Props> = ({
               </span>
             </div>
 
+            {route.travelProfile === 'pedestrian' &&
+              route.pedestrianAudit?.status !== 'verified' &&
+              /flyover|expressway|highway\s*ramp/i.test(
+                [
+                  route.name,
+                  route.tagline,
+                  ...(route.maneuvers || []).map(m => `${m.roadName || ''} ${m.instruction || ''}`),
+                ].join(' ')
+              ) && (
+                <div
+                  data-testid={`flyover-caution-pill-${route.id}`}
+                  role="note"
+                  style={{
+                    marginBottom: '6px',
+                    padding: '6px 8px',
+                    borderRadius: '6px',
+                    backgroundColor: 'rgba(245, 158, 11, 0.14)',
+                    border: '1px solid rgba(245, 158, 11, 0.45)',
+                    color: '#fde68a',
+                    fontSize: '10px',
+                    fontWeight: 700,
+                    lineHeight: 1.35,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  <AlertTriangle size={12} aria-hidden="true" />
+                  <span>Includes flyover/bridge — verify footpath before walking</span>
+                </div>
+              )}
+
             {route.travelProfile === 'pedestrian' && route.pedestrianAudit && route.pedestrianAudit.warnings.length > 0 && (
               <div
                 data-testid={`pedestrian-warning-${route.id}`}

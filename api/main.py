@@ -127,6 +127,12 @@ async def structured_request_logging(request: Request, call_next):
         response = await call_next(request)
         status_code = response.status_code
         response.headers["X-Request-ID"] = req_id
+        # OWASP hardening headers (do NOT block geolocation — Lantern requires it).
+        if request.method != "OPTIONS":
+            response.headers.setdefault("X-Content-Type-Options", "nosniff")
+            response.headers.setdefault("X-Frame-Options", "DENY")
+            response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+            response.headers.setdefault("Permissions-Policy", "camera=(), microphone=()")
         return response
     except Exception as exc:
         err_type = type(exc).__name__

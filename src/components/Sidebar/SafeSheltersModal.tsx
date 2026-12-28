@@ -47,18 +47,17 @@ export const SafeSheltersModal: React.FC<Props> = ({
   onViewOnMap,
   initialCategory = 'all'
 }) => {
-  const defaultCategory = activeRoute ? 'on_route' : initialCategory;
+  const hasRouteCoords = Boolean(activeRoute && activeRoute.coordinates.length > 1);
+  const defaultCategory = hasRouteCoords && initialCategory === 'on_route' ? 'on_route' : initialCategory;
   const [activeFilter, setActiveFilter] = useState<FilterCategory>(defaultCategory);
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Sync activeFilter when initialCategory changes or modal opens
+  // Sync activeFilter when initialCategory changes or modal opens.
+  // Never force 'on_route' when the caller explicitly requested 'all' (e.g. "Explore All Shelters").
   useEffect(() => {
-    if (initialCategory && initialCategory !== 'all') {
-      setActiveFilter(initialCategory);
-    } else if (activeRoute) {
-      setActiveFilter('on_route');
-    }
-  }, [initialCategory, isOpen, activeRoute]);
+    if (!isOpen) return;
+    setActiveFilter(initialCategory);
+  }, [initialCategory, isOpen]);
 
   // Handle ESC key to dismiss modal
   useEffect(() => {
@@ -179,27 +178,27 @@ export const SafeSheltersModal: React.FC<Props> = ({
   const getTypeName = (type: SafeHavenType) => {
     switch (type) {
       case 'women_shelter':
-        return "Women's Safe Shelter";
+        return "Women's Shelter";
       case 'crisis_shelter':
-        return 'Crisis Transit Refuge';
+        return 'Crisis Refuge';
       case 'helpline_centre':
-        return '24/7 Helpline Centre';
+        return 'Helpline Centre';
       case 'police':
-        return '24/7 Police Chowki';
+        return 'Police Station';
       case 'pharmacy_247':
-        return '24/7 Guarded Pharmacy';
+        return 'Pharmacy';
       case 'hospital':
-        return 'Emergency Hospital';
+        return 'Hospital';
       case 'temple_sanctuary':
-        return '24/7 Temple / Sanctuary';
+        return 'Temple / Sanctuary';
       case 'community_sanctuary':
         return 'Community Sanctuary';
       case 'supermart_247':
-        return '24/7 Staffed Supermart';
+        return 'Staffed Supermart';
       case 'transit_hub':
-        return 'Guarded Transit Hub';
+        return 'Transit Hub';
       default:
-        return 'Safe Haven';
+        return 'Help Point';
     }
   };
 
@@ -219,7 +218,7 @@ export const SafeSheltersModal: React.FC<Props> = ({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="Verified Safe Shelters and Emergency Havens in Pune"
+      aria-label="Nearby Safe Shelters and Help Points"
     >
       <div
         style={{
@@ -266,7 +265,7 @@ export const SafeSheltersModal: React.FC<Props> = ({
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 800, color: '#ffffff' }}>
-                  Safest &amp; Trusted Nearby Shelters
+                  Nearby Safe Shelters &amp; Help Points
                 </h2>
                 <span
                   style={{
@@ -284,12 +283,12 @@ export const SafeSheltersModal: React.FC<Props> = ({
                   }}
                 >
                   <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: isLiveOverpass ? '#10b981' : '#3b82f6', display: 'inline-block' }} />
-                  {isLiveOverpass ? 'LIVE OVERPASS & VERIFIED' : '24/7 VERIFIED'}
+                  {isLiveOverpass ? 'LIVE OVERPASS & DIRECTORY' : 'MAPPED DIRECTORY'}
                   {isLoading && ' (SYNCING...)'}
                 </span>
               </div>
               <p style={{ margin: '2px 0 0', fontSize: '11px', color: 'var(--text-muted, #94a3b8)' }}>
-                {liveHavens.length} real-time verified facilities &amp; crisis shelters monitored near your corridor &amp; region
+                {liveHavens.length} mapped facilities near your area (opening hours shown only when recorded)
               </p>
             </div>
           </div>
@@ -420,19 +419,19 @@ export const SafeSheltersModal: React.FC<Props> = ({
           </div>
 
           {/* Category Filter Chips */}
-          <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', paddingBottom: '2px' }}>
+          <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', paddingBottom: '4px', flexShrink: 0 }}>
             {[
-              ...(activeRoute ? [{
+              ...(hasRouteCoords ? [{
                 id: 'on_route',
                 label: `⭐ Along Active Route (${havensWithDistance.filter(h => h.isNearbyRoute).length})`
               }] : []),
               { id: 'all', label: `All Shelters (${havensWithDistance.length})` },
               { id: 'hospital', label: '🏥 Hospitals & ER' },
-              { id: 'temple', label: '🛕 24/7 Temples & Gurudwaras' },
+              { id: 'temple', label: '🛕 Temples & Gurudwaras' },
               { id: 'police', label: '🛡️ Police Stations' },
               { id: 'helpline', label: '📞 Helpline & Crisis Refuges' },
-              { id: 'supermart', label: '🛒 24/7 Supermarts' },
-              { id: 'pharmacy', label: '💊 24/7 Pharmacies' }
+              { id: 'supermart', label: '🛒 Supermarts' },
+              { id: 'pharmacy', label: '💊 Pharmacies' }
             ].map(cat => (
               <button
                 key={cat.id}
@@ -472,7 +471,7 @@ export const SafeSheltersModal: React.FC<Props> = ({
                 }}
               >
                 <div style={{ fontWeight: 700, color: '#f8fafc', fontSize: '13px' }}>
-                  No verified havens nearby. Call 112
+                  No mapped havens found nearby. Call 112
                 </div>
                 <a
                   href="tel:112"
@@ -546,9 +545,11 @@ export const SafeSheltersModal: React.FC<Props> = ({
                                 ? 'Source: OpenStreetMap'
                                 : haven.source === 'mappls'
                                   ? 'Source: Mappls'
-                                  : haven.source === 'spatial_store'
-                                    ? 'Source: Indexed OSM Store'
-                                    : 'Indexed directory'}
+                                  : haven.source === 'places_db'
+                                    ? 'Source: Lantern Places DB'
+                                    : haven.source === 'spatial_store'
+                                      ? 'Source: Indexed OSM Store'
+                                      : 'Indexed directory'}
                             </span>
                           </div>
                           <div style={{ fontSize: '10px', color: 'var(--text-muted, #94a3b8)', marginTop: '2px' }}>
@@ -636,7 +637,7 @@ export const SafeSheltersModal: React.FC<Props> = ({
                         marginTop: '2px'
                       }}
                     >
-                      <div style={{ fontSize: '10px', color: 'var(--safe-emerald, #34d399)', fontWeight: 600 }}>
+                      <div style={{ fontSize: '10px', color: haven.hoursConfidence === 'unknown' ? 'var(--text-muted, #94a3b8)' : 'var(--safe-emerald, #34d399)', fontWeight: 600 }}>
                         ● {haven.timing}
                       </div>
 
@@ -699,7 +700,7 @@ export const SafeSheltersModal: React.FC<Props> = ({
                             alignItems: 'center',
                             gap: '4px'
                           }}
-                          title={`Calculate safest illuminated route to ${haven.name}`}
+                          title={`Calculate route to ${haven.name}`}
                         >
                           <Navigation size={11} /> Reroute Here
                         </button>

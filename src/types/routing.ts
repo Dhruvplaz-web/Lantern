@@ -197,7 +197,7 @@ export interface SafeHaven {
   address: string;
   timing: string;
   hoursConfidence?: 'verified_24_7' | 'likely' | 'unknown';
-  source?: 'mappls' | 'spatial_store' | 'overpass' | 'curated';
+  source?: 'mappls' | 'spatial_store' | 'overpass' | 'places_db' | 'curated';
   eLoc?: string;
   distanceMeters?: number;
   contact?: string;

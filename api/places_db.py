@@ -15,6 +15,7 @@ from __future__ import annotations
 from contextlib import closing
 import math
 import os
+import re
 import sqlite3
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -141,6 +142,9 @@ def query_places_db_havens(
         return []
 
     buckets: Dict[str, List[Tuple[float, Dict[str, Any]]]] = {}
+    # Dedup key: (mapped_type, normalized_name) -> list of (lat, lon, score_tuple, index_in_bucket)
+    # Prevents duplicate OSM node+way entries (e.g., Kamla Nehru Hospital x2 within ~10 m).
+    seen_by_name: Dict[Tuple[str, str], List[Tuple[float, float, Tuple[int, int, int, float], int]]] = {}
     for row in rows:
         rlat = float(row["lat"])
         rlon = float(row["lon"])
@@ -151,7 +155,8 @@ def query_places_db_havens(
         name = (row["name"] or "").strip() or f"{default_label} ({row['district'] or row['state'] or 'Nearby'})"
         hours = (row["opening_hours"] or "").strip()
         is_247 = hours == "24/7"
-        phone = (row["phone"] or "").strip() or ("112" if mapped_type == "police" else "")
+        raw_phone = (row["phone"] or "").strip()
+        phone = raw_phone or ("112" if mapped_type == "police" else "")
         area = ", ".join(x for x in (row["district"], row["state"]) if x) or "India"
         src_label = _SOURCE_LABELS.get(row["source"], row["source"])
         if row["source_date"]:
@@ -170,7 +175,29 @@ def query_places_db_havens(
             "source": "places_db",
             "distanceMeters": round(dist),
         }
-        buckets.setdefault(mapped_type, []).append((dist, haven))
+        richness = (
+            1 if raw_phone else 0,
+            1 if hours else 0,
+            1 if row["source"] == "osm" else 0,
+            -dist,
+        )
+        norm_name = re.sub(r"[^a-z0-9]+", "", name.lower())
+        bucket = buckets.setdefault(mapped_type, [])
+        if norm_name:
+            dedup_key = (mapped_type, norm_name)
+            candidates = seen_by_name.setdefault(dedup_key, [])
+            dup_pos = -1
+            for ci, (slat, slon, srich, bidx) in enumerate(candidates):
+                if _haversine_m(slat, slon, rlat, rlon) <= 150.0:
+                    dup_pos = ci
+                    if richness > srich:
+                        bucket[bidx] = (dist, haven)
+                        candidates[ci] = (rlat, rlon, richness, bidx)
+                    break
+            if dup_pos >= 0:
+                continue
+            candidates.append((rlat, rlon, richness, len(bucket)))
+        bucket.append((dist, haven))
 
     results: List[Dict[str, Any]] = []
     for htype, items in buckets.items():

@@ -57,6 +57,27 @@ class TestPlacesDbAdapter(unittest.TestCase):
             ps = next(h for h in res if h["name"] == "Shivajinagar PS")
             self.assertEqual(ps["hoursConfidence"], "verified_24_7")
 
+    def test_deduplicates_nearby_same_name_keeping_richer_row(self):
+        conn = sqlite3.connect(self.tmp.name)
+        conn.executescript(
+            """
+            INSERT INTO places VALUES (10, 'osm', 'hospital', 'KAMLA NEHRU HOSPITAL', 18.52294, 73.86203, 'Pune', 'MH', '', '', '2026-01', 1);
+            INSERT INTO places VALUES (11, 'osm', 'hospital', 'Kamla Nehru Hospital', 18.52289, 73.86199, 'Pune', 'MH', '24/7', '020-26050600', '2026-01', 1);
+            INSERT INTO places VALUES (12, 'osm', 'hospital', 'Kamla Nehru Hospital', 18.53200, 73.87500, 'Pune', 'MH', '', '', '2026-01', 1);
+            """
+        )
+        conn.commit()
+        conn.close()
+
+        with patch.dict(os.environ, {"LANTERN_PLACES_DB": self.tmp.name}):
+            res = query_places_db_havens(18.523, 73.862, radius_meters=5000, haven_type="hospital")
+            kamla = [h for h in res if "kamla nehru" in h["name"].lower()]
+            # Nearby duplicate (~7 m) collapses to 1; distinct branch (~1.7 km away) stays.
+            self.assertEqual(len(kamla), 2)
+            kept_nearby = min(kamla, key=lambda h: h["distanceMeters"])
+            self.assertEqual(kept_nearby["contact"], "020-26050600")
+            self.assertEqual(kept_nearby["hoursConfidence"], "verified_24_7")
+
     def test_returns_empty_when_db_missing(self):
         with patch.dict(os.environ, {"LANTERN_PLACES_DB": str(Path(self.tmp.name).parent / "does_not_exist.sqlite")}):
             self.assertEqual(query_places_db_havens(18.53, 73.85), [])
