@@ -6,6 +6,11 @@ build/
 __pycache__/
 *.pyc
 *.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-*
+*.bak
 .env*
 !.env.example
 .venv/
@@ -15,5 +20,6 @@ android/local.properties
 *.pdf
 scratch/
 
-# Local raw/downloaded datasets at repo root (never commit raw data or build SQLite DBs)
+# Local raw/downloaded datasets & audit output (never commit raw data, DBs, or local reports)
 /data/
+/audit/
