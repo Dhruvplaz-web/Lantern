@@ -877,37 +877,62 @@ async def check_telemetry(req: TelemetryCheckRequest):
         "emergency_escalation_available": True
     }
 
+_WEATHER_CACHE: Dict[str, tuple[float, Dict[str, Any]]] = {}
+_WEATHER_CACHE_TTL_SEC = 600.0
+
+
 @app.get("/api/weather/pune")
-async def get_pune_weather():
+async def get_pune_weather(
+    lat: float = Query(18.5204, ge=6.0, le=38.0, allow_inf_nan=False),
+    lon: float = Query(73.8567, ge=68.0, le=98.0, allow_inf_nan=False),
+):
     """
-    Live night weather and visibility for Pune from Open-Meteo (no API key).
+    Live night weather and visibility from Open-Meteo (no API key).
+    Caches per ~11 km cell for 10 min, retries once on transient network errors.
     On upstream failure returns HTTP 503 instead of invented "Clear & Optimal" values.
     """
-    try:
-        async with httpx.AsyncClient(timeout=4.0) as client:
-            res = await client.get(
-                "https://api.open-meteo.com/v1/forecast?latitude=18.5204&longitude=73.8567&current=temperature_2m,relative_humidity_2m,precipitation,visibility,cloud_cover"
-            )
-            if res.status_code == 200:
-                current = res.json().get("current", {}) or {}
-                visibility = current.get("visibility")
-                if visibility is None:
-                    status = "Unknown"
-                elif visibility > 5000:
-                    status = "Clear"
-                else:
-                    status = "Reduced Visibility / Caution"
-                return {
-                    "city": "Pune",
-                    "data_available": True,
-                    "source": "Open-Meteo",
-                    "temperature_c": current.get("temperature_2m"),
-                    "visibility_meters": visibility,
-                    "precipitation_mm": current.get("precipitation"),
-                    "night_visibility_status": status
-                }
-    except Exception:
-        pass
+    cache_key = f"{round(lat, 1)},{round(lon, 1)}"
+    now = time.time()
+    cached = _WEATHER_CACHE.get(cache_key)
+    if cached and (now - cached[0]) < _WEATHER_CACHE_TTL_SEC:
+        return cached[1]
+
+    url = (
+        f"https://api.open-meteo.com/v1/forecast"
+        f"?latitude={lat:.4f}&longitude={lon:.4f}"
+        f"&current=temperature_2m,relative_humidity_2m,precipitation,visibility,cloud_cover"
+    )
+    headers = {"User-Agent": "SurakshitPath/1.3 (https://surakshit-path.onrender.com)"}
+    for attempt in range(2):
+        try:
+            async with httpx.AsyncClient(timeout=8.0, headers=headers) as client:
+                res = await client.get(url)
+                if res.status_code == 200:
+                    current = res.json().get("current", {}) or {}
+                    visibility = current.get("visibility")
+                    if visibility is None:
+                        status = "Unknown"
+                    elif visibility > 5000:
+                        status = "Clear"
+                    else:
+                        status = "Reduced Visibility / Caution"
+                    payload = {
+                        "city": "Pune" if abs(lat - 18.5204) < 0.2 and abs(lon - 73.8567) < 0.2 else f"{lat:.2f}, {lon:.2f}",
+                        "data_available": True,
+                        "source": "Open-Meteo",
+                        "temperature_c": current.get("temperature_2m"),
+                        "visibility_meters": visibility,
+                        "precipitation_mm": current.get("precipitation"),
+                        "night_visibility_status": status,
+                    }
+                    _WEATHER_CACHE[cache_key] = (now, payload)
+                    if len(_WEATHER_CACHE) > 256:
+                        oldest_key = min(_WEATHER_CACHE, key=lambda k: _WEATHER_CACHE[k][0])
+                        _WEATHER_CACHE.pop(oldest_key, None)
+                    return payload
+        except Exception:
+            if attempt == 0:
+                await asyncio.sleep(0.3)
 
     return JSONResponse(status_code=503, content={
         "city": "Pune",

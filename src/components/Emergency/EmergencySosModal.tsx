@@ -38,6 +38,8 @@ import {
   Radio,
   Send,
   CheckCircle2,
+  AlertTriangle,
+  Copy,
   MapPin,
   Flashlight,
   Zap,
@@ -69,7 +71,6 @@ export const EmergencySosModal: React.FC<Props> = ({
   const [isTorchSupported, setIsTorchSupported] = useState(false);
   const [strobePulseState, setStrobePulseState] = useState(false);
   const [isFullscreenStrobe, setIsFullscreenStrobe] = useState(false);
-  const [sosDispatched, setSosDispatched] = useState(false);
   const [duressPin, setDuressPin] = useState('');
   const [duressState, setDuressState] = useState<'idle' | 'triggered'>('idle');
   const [freshGps, setFreshGps] = useState<{ coords: [number, number]; accuracyMeters: number; timestamp: number } | null>(null);
@@ -78,13 +79,17 @@ export const EmergencySosModal: React.FC<Props> = ({
   // All hooks must run before the early return below (a hook after it crashed SOS: React #310).
   const [sosCallBanner, setSosCallBanner] = useState<string | null>(null);
   const [dispatchResult, setDispatchResult] = useState<'delivered' | 'not_delivered' | null>(null);
+  const [startingShareSos, setStartingShareSos] = useState(false);
+  const [shareSosError, setShareSosError] = useState<string | null>(null);
+  const [copiedSosText, setCopiedSosText] = useState(false);
   const online = useOnline();
   const tx = useSafetyText();
 
   useEffect(() => {
     if (!isOpen) return;
     setDispatchResult(null);
-    setSosDispatched(false);
+    setShareSosError(null);
+    setCopiedSosText(false);
     (navigator as any).getBattery?.().then((b: any) => setBattery(Math.round(b.level * 100))).catch(() => setBattery(null));
   }, [isOpen]);
 
@@ -224,9 +229,41 @@ export const EmergencySosModal: React.FC<Props> = ({
       emergencyReason: isDuress ? 'Coercion PIN entered' : 'Emergency 112 SOS button pressed in Cockpit',
       timestamp: Date.now()
     });
-    setSosDispatched(true);
     setDispatchResult(pub.delivered ? 'delivered' : 'not_delivered');
     return pub;
+  };
+
+  const handleStartLiveShareAndSos = async () => {
+    setStartingShareSos(true);
+    setShareSosError(null);
+    try {
+      if (!locationShareService.getSession().isActive) {
+        await locationShareService.startSharing(
+          primaryGuardian?.name || 'Guardian',
+          primaryGuardian?.phone || '',
+          { durationMinutes: 120, displayName: user?.displayName?.split(' ')[0] || 'Surakshit Path user' }
+        );
+      }
+      const ok = await locationShareService.setSos(true);
+      setDispatchResult(ok ? 'delivered' : 'not_delivered');
+      if (!ok) {
+        setShareSosError('Live share started, but flagging SOS failed. Try again or use Call 112 / SMS.');
+      }
+    } catch (err: any) {
+      setShareSosError(err?.message || 'Could not start live share. Use Call 112 or SMS above.');
+    } finally {
+      setStartingShareSos(false);
+    }
+  };
+
+  const handleCopySosText = () => {
+    navigator.clipboard?.writeText(smsText).then(() => {
+      setCopiedSosText(true);
+      setTimeout(() => setCopiedSosText(false), 2500);
+    }).catch(() => {
+      setSosCallBanner('Could not copy automatically. Long-press your coordinates below.');
+      setTimeout(() => setSosCallBanner(null), 3500);
+    });
   };
 
   const handleDuressSubmit = async (e: React.FormEvent) => {
@@ -507,6 +544,15 @@ export const EmergencySosModal: React.FC<Props> = ({
                 </a>
               )}
             </div>
+            <button
+              type="button"
+              onClick={handleCopySosText}
+              className="btn-civic"
+              style={{ width: '100%', padding: '10px 12px', justifyContent: 'center', fontSize: '12px', fontWeight: 700 }}
+            >
+              {copiedSosText ? <CheckCircle2 size={14} color="#6ee7b7" /> : <Copy size={14} />}
+              <span>{copiedSosText ? 'SOS message & GPS copied' : 'Copy SOS message & GPS'}</span>
+            </button>
             <div data-testid="sos-connection" style={{ fontSize: '11px', color: online ? 'var(--text-muted)' : '#fde68a', lineHeight: 1.45 }}>
               {online ? tx.smsOnlineHelp : guardianNumbers.length > 0 ? tx.smsOfflineHelp : tx.callOfflineHelp}
               {!smsPosition && tx.noLocationYet}
@@ -981,17 +1027,22 @@ export const EmergencySosModal: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => handleDispatchSos(false)}
-                disabled={sosDispatched}
+                disabled={dispatchResult === 'delivered'}
                 style={{
                   width: '100%',
                   padding: '10px 14px',
-                  backgroundColor: sosDispatched ? 'rgba(16, 185, 129, 0.2)' : 'var(--safe-emerald, #10b981)',
-                  border: 'none',
+                  backgroundColor:
+                    dispatchResult === 'delivered'
+                      ? 'rgba(16, 185, 129, 0.2)'
+                      : dispatchResult === 'not_delivered'
+                      ? 'rgba(245, 158, 11, 0.2)'
+                      : 'var(--safe-emerald, #10b981)',
+                  border: dispatchResult === 'not_delivered' ? '1px solid rgba(245, 158, 11, 0.45)' : 'none',
                   borderRadius: '8px',
-                  color: '#fff',
+                  color: dispatchResult === 'not_delivered' ? '#fde68a' : '#fff',
                   fontSize: '12px',
                   fontWeight: 800,
-                  cursor: sosDispatched ? 'default' : 'pointer',
+                  cursor: dispatchResult === 'delivered' ? 'default' : 'pointer',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -1005,8 +1056,8 @@ export const EmergencySosModal: React.FC<Props> = ({
                   </>
                 ) : dispatchResult === 'not_delivered' ? (
                   <>
-                    <CheckCircle2 size={14} />
-                    <span data-testid="sos-live-not-delivered">Not delivered (no live share or no internet). Use the text or call above.</span>
+                    <AlertTriangle size={14} />
+                    <span data-testid="sos-live-not-delivered">Not delivered (no live share or no internet). Tap to retry or start live share below.</span>
                   </>
                 ) : (
                   <>
@@ -1015,6 +1066,38 @@ export const EmergencySosModal: React.FC<Props> = ({
                   </>
                 )}
               </button>
+
+              {dispatchResult !== 'delivered' && !shareSession.isActive && online && (
+                <button
+                  type="button"
+                  onClick={handleStartLiveShareAndSos}
+                  disabled={startingShareSos}
+                  style={{
+                    width: '100%',
+                    padding: '10px 14px',
+                    backgroundColor: 'rgba(59, 130, 246, 0.18)',
+                    border: '1px solid rgba(59, 130, 246, 0.45)',
+                    borderRadius: '8px',
+                    color: '#bfdbfe',
+                    fontSize: '12px',
+                    fontWeight: 800,
+                    cursor: startingShareSos ? 'wait' : 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '8px'
+                  }}
+                >
+                  <Radio size={14} />
+                  <span>{startingShareSos ? 'Starting live share & SOS…' : 'Start Live Share & Flag SOS'}</span>
+                </button>
+              )}
+
+              {shareSosError && (
+                <div role="alert" style={{ fontSize: '11px', color: '#fecaca', lineHeight: 1.4 }}>
+                  {shareSosError}
+                </div>
+              )}
             </div>
 
             {/* Nearest Police Stations Directory */}

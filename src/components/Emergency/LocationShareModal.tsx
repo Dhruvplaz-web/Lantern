@@ -8,6 +8,7 @@
 import React, { Suspense, useState } from 'react';
 import { MapPin, ShieldCheck, X, AlertCircle, Loader2, CheckCircle, Copy, Check, MessageCircle, Send, StopCircle } from 'lucide-react';
 import { locationShareService, LocationShareSession } from '../../services/locationShareService';
+import { buildSmsHref } from '../../utils/sms';
 import { useAuth } from '../../context/AuthContext';
 import { useSafetyText } from '../../i18n/safetyText';
 import { FEATURES } from '../../config/features';
@@ -53,6 +54,7 @@ export const LocationShareModal: React.FC<Props> = ({ isOpen, onClose, onSharing
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [session, setSession] = useState<LocationShareSession>(locationShareService.getSession());
   const [copied, setCopied] = useState(false);
+  const [copiedMsg, setCopiedMsg] = useState(false);
 
   React.useEffect(() => locationShareService.subscribe(setSession), []);
 
@@ -80,14 +82,24 @@ export const LocationShareModal: React.FC<Props> = ({ isOpen, onClose, onSharing
     ? t.msgWithTimer(at(session.expectedBy), session.shareUrl)
     : t.msgNoTimer(session.expiresAt ? at(session.expiresAt) : '…', session.shareUrl);
   const phone = digitsOnly(selected.phone);
-  const whatsappHref = `https://wa.me/${phone.replace(/^\+/, '')}?text=${encodeURIComponent(message)}`;
-  const smsHref = `sms:${phone}?body=${encodeURIComponent(message)}`;
+  const waNumber = phone.replace(/^\+/, '');
+  const whatsappHref = waNumber
+    ? `https://wa.me/${waNumber}?text=${encodeURIComponent(message)}`
+    : `https://wa.me/?text=${encodeURIComponent(message)}`;
+  const smsHref = buildSmsHref(phone ? [phone] : [], message);
 
   const copyLink = () => {
     navigator.clipboard?.writeText(session.shareUrl).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 2500);
     }).catch(() => setErrorMessage('Could not copy automatically. Long-press the link to copy it.'));
+  };
+
+  const copyMessage = () => {
+    navigator.clipboard?.writeText(message).then(() => {
+      setCopiedMsg(true);
+      setTimeout(() => setCopiedMsg(false), 2500);
+    }).catch(() => setErrorMessage('Could not copy message automatically. Use Copy link above.'));
   };
 
   const pill = (active: boolean): React.CSSProperties => ({
@@ -217,19 +229,18 @@ export const LocationShareModal: React.FC<Props> = ({ isOpen, onClose, onSharing
                 </Suspense>
               </ErrorBoundary>
             )}
-            <div style={{ display: 'grid', gridTemplateColumns: phone ? '1fr 1fr 1fr' : '1fr', gap: '8px', marginBottom: '12px' }}>
-              {phone && (
-                <a href={whatsappHref} target="_blank" rel="noopener noreferrer" className="btn-civic" style={{ padding: '10px', justifyContent: 'center', textDecoration: 'none' }}>
-                  <MessageCircle size={14} /> WhatsApp (tap Send)
-                </a>
-              )}
-              {phone && (
-                <a href={smsHref} className="btn-civic" style={{ padding: '10px', justifyContent: 'center', textDecoration: 'none' }}>
-                  <Send size={14} /> SMS (tap Send)
-                </a>
-              )}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '12px' }}>
+              <a href={whatsappHref} target="_blank" rel="noopener noreferrer" className="btn-civic" style={{ padding: '10px', justifyContent: 'center', textDecoration: 'none' }}>
+                <MessageCircle size={14} /> WhatsApp (tap Send)
+              </a>
+              <a href={smsHref} data-testid="live-share-sms-link" className="btn-civic" style={{ padding: '10px', justifyContent: 'center', textDecoration: 'none' }}>
+                <Send size={14} /> SMS (tap Send)
+              </a>
               <button type="button" onClick={copyLink} className="btn-civic" style={{ padding: '10px', justifyContent: 'center' }}>
-                {copied ? <Check size={14} /> : <Copy size={14} />} {copied ? 'Copied' : 'Copy link'}
+                {copied ? <Check size={14} /> : <Copy size={14} />} {copied ? 'Link copied' : 'Copy link'}
+              </button>
+              <button type="button" onClick={copyMessage} className="btn-civic" style={{ padding: '10px', justifyContent: 'center' }}>
+                {copiedMsg ? <Check size={14} /> : <Copy size={14} />} {copiedMsg ? 'Text copied' : 'Copy message'}
               </button>
             </div>
             <div style={{ fontSize: '11px', color: session.sendStatus === 'retrying' ? '#fde68a' : 'var(--text-muted)', marginBottom: '12px' }}>

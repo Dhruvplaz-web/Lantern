@@ -99,9 +99,15 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({ onExitTracking, hash 
     }
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let controller: AbortController | null = null;
     const poll = async () => {
+      controller = new AbortController();
       try {
-        const res = await fetch(url, { headers: { 'X-View-Key': link.viewKey, Accept: 'application/json' }, cache: 'no-store' });
+        const res = await fetch(url, {
+          headers: { 'X-View-Key': link.viewKey, Accept: 'application/json' },
+          cache: 'no-store',
+          signal: controller.signal,
+        });
         if (res.status === 404) {
           setLoadError('This tracking link is not valid, or the share was deleted.');
           return; // stop polling
@@ -122,6 +128,7 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({ onExitTracking, hash 
     poll();
     return () => {
       stopped = true;
+      controller?.abort();
       if (timer) clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

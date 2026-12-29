@@ -358,7 +358,7 @@ export const SafeSheltersModal: React.FC<Props> = ({
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <span style={{ fontSize: '11px', fontWeight: 800, color: 'var(--safe-emerald, #34d399)', textTransform: 'uppercase' }}>
-                      ⚡ Nearest Absolute Refuge ({closestHaven.distanceMeters}m)
+                      Nearest Mapped {getTypeName(closestHaven.type)} ({closestHaven.distanceMeters}m)
                     </span>
                     <span style={{ fontSize: '10px', color: 'rgba(255, 255, 255, 0.6)' }}>· ~{Math.ceil(closestHaven.distanceMeters / 80)} min walk</span>
                   </div>
