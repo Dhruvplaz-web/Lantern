@@ -5,6 +5,8 @@ import { createRoot, Root } from 'react-dom/client';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { Footer } from '../src/components/Common/Footer';
 import { Header } from '../src/components/Common/Header';
+import { PrivacyPolicyModal } from '../src/components/Legal/PrivacyPolicyModal';
+import { ComplianceCertificateModal } from '../src/components/Enterprise/ComplianceCertificateModal';
 import { AuthProvider } from '../src/context/AuthContext';
 import { getTranslation } from '../src/services/localizationService';
 
@@ -350,5 +352,50 @@ describe('Batch 5 — SurakshitPath branding, Civic Admin label, and DPDPA/SDG p
       closeBtn.dispatchEvent({ type: 'click' });
     });
     expect(findNodes(container, (n) => n.attributes?.role === 'dialog').length).toBe(0);
+  });
+
+  it('Batch 5b: PrivacyPolicyModal, ComplianceCertificateModal, EnterpriseCockpit, and README omit forbidden compliance/ntfy/Angela claims', () => {
+    const repo = process.cwd();
+    const readme = fs.readFileSync(path.join(repo, 'README.md'), 'utf8');
+    expect(readme).toContain('# SurakshitPath');
+    expect(readme).toContain('surakshit_local.db');
+    expect(readme).toContain('in.lantern.app');
+    expect(readme).not.toMatch(/ntfy|Ask for Angela/i);
+
+    const enterpriseSrc = fs.readFileSync(
+      path.join(repo, 'src/components/Enterprise/EnterpriseCockpit.tsx'),
+      'utf8'
+    );
+    expect(enterpriseSrc).not.toMatch(/\b(Statutory|COMPLIANT|VERIFIED|LEGAL CERTIFICATE)\b/);
+    expect(enterpriseSrc).toContain('Trip Summary');
+    expect(enterpriseSrc).toContain('DEMO DATA');
+  });
+
+  it('Batch 5b: renders factual PrivacyPolicyModal and Trip Summary modal without Compliant/Verified/Statutory labels', async () => {
+    await act(async () => {
+      root!.render(React.createElement(PrivacyPolicyModal, { isOpen: true, onClose: () => {} }));
+    });
+    expect(container.textContent).not.toContain('Compliant');
+    expect(container.textContent).not.toContain('Zero Track Retention');
+    expect(container.textContent).toContain('navigator.geolocation');
+    expect(container.textContent).toContain('privacy-officer@surakshitpath.org');
+
+    await act(async () => {
+      root!.render(
+        React.createElement(ComplianceCertificateModal, {
+          isOpen: true,
+          onClose: () => {},
+          totalEmployees: 4,
+          complianceRate: 75,
+          inTransitCount: 2,
+          alertCount: 1,
+          isDemoData: true
+        })
+      );
+    });
+    expect(container.textContent).toContain('NIGHT SHIFT FLEET TRIP SUMMARY');
+    expect(container.textContent).toContain('not a legal or official compliance certificate');
+    expect(container.textContent).toContain('DEMO DATA');
+    expect(container.textContent).not.toMatch(/\b(Statutory|STATUTORY|COMPLIANT|VERIFIED)\b/);
   });
 });

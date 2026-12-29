@@ -1,5 +1,5 @@
 import React from 'react';
-import { ShieldCheck, Printer, Download, X, Award, CheckCircle, FileText, Building2, Calendar } from 'lucide-react';
+import { Printer, Download, X, FileText, Building2, Calendar, AlertTriangle } from 'lucide-react';
 
 interface Props {
   isOpen: boolean;
@@ -9,20 +9,22 @@ interface Props {
   complianceRate: number;
   inTransitCount: number;
   alertCount: number;
+  isDemoData?: boolean;
 }
 
 export const ComplianceCertificateModal: React.FC<Props> = ({
   isOpen,
   onClose,
-  tenantName = 'TECH MAHINDRA SEZ CORP',
+  tenantName = 'DEMO FLEET TENANT (Sample Data)',
   totalEmployees,
   complianceRate,
   inTransitCount,
-  alertCount
+  alertCount,
+  isDemoData = true
 }) => {
   if (!isOpen) return null;
 
-  const certNumber = `SURAKSHIT-STATUTORY-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`;
+  const summaryId = `SURAKSHIT-TRIP-SUMMARY-${new Date().getFullYear()}-${String(totalEmployees).padStart(3, '0')}`;
   const issueDate = new Date().toLocaleDateString('en-IN', {
     day: '2-digit',
     month: 'long',
@@ -39,31 +41,26 @@ export const ComplianceCertificateModal: React.FC<Props> = ({
   };
 
   const handleExportJson = () => {
-    const certData = {
-      certificateNumber: certNumber,
-      statutoryFramework: 'Shops & Establishments Act / National Model Shops Regulation',
-      section: 'Section 13(2) & Section 14 (Mandatory Night Shift Safe Commute Protocol)',
+    const summaryData = {
+      summaryId,
+      documentType: 'Trip Summary (Not a legal or compliance certificate)',
+      isDemoData,
       tenant: tenantName,
-      issuedAt: new Date().toISOString(),
-      auditSummary: {
+      generatedAt: new Date().toISOString(),
+      tripSummary: {
         totalShiftCommuters: totalEmployees,
         monitoredInTransit: inTransitCount,
-        unresolvedDeviations: alertCount,
-        complianceScorePercent: complianceRate,
-        geoFenceIntegrity: 'VERIFIED',
-        escortCoverage: '100% Verified for Single Nocturnal Commuters'
+        flaggedDeviations: alertCount,
+        onRoutePercentage: complianceRate
       },
-      digitalSignature: {
-        issuer: 'SurakshitPath National Enterprise Transport Safety SCADA',
-        sha256Seal: `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855-${Date.now().toString(16)}`
-      }
+      notice: 'For operational review/demo display only. Not a legal compliance certificate.'
     };
 
-    const blob = new Blob([JSON.stringify(certData, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(summaryData, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${certNumber}.json`;
+    a.download = `${summaryId.toLowerCase()}_trip_summary.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -72,7 +69,7 @@ export const ComplianceCertificateModal: React.FC<Props> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-labelledby="cert-title"
+      aria-labelledby="trip-summary-title"
       style={{
         position: 'fixed',
         inset: 0,
@@ -115,10 +112,15 @@ export const ComplianceCertificateModal: React.FC<Props> = ({
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Award size={18} color="var(--accent-amber, #f59e0b)" />
+            <FileText size={18} color="var(--accent-amber, #f59e0b)" />
             <span style={{ fontSize: '13px', fontWeight: 800, color: '#f8fafc' }}>
-              Statutory Night Shift Transport Compliance Certificate
+              Night Shift Fleet Trip Summary
             </span>
+            {isDemoData && (
+              <span style={{ fontSize: '10px', fontWeight: 800, padding: '2px 6px', borderRadius: '4px', backgroundColor: 'rgba(245, 158, 11, 0.2)', color: '#fbbf24' }}>
+                DEMO DATA
+              </span>
+            )}
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -161,7 +163,7 @@ export const ComplianceCertificateModal: React.FC<Props> = ({
               }}
             >
               <Download size={13} />
-              <span>JSON Proof</span>
+              <span>Export Trip Summary JSON</span>
             </button>
 
             <button
@@ -181,71 +183,49 @@ export const ComplianceCertificateModal: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Printable Certificate Body */}
+        {/* Printable Trip Summary Body */}
         <div
-          id="compliance-printable-certificate"
+          id="trip-summary-printable"
           style={{
-            padding: '28px 32px',
+            padding: '24px 28px',
             overflowY: 'auto',
             display: 'flex',
             flexDirection: 'column',
-            gap: '20px',
+            gap: '18px',
             backgroundColor: '#0d1322'
           }}
         >
-          {/* Official Seal / Title Header */}
+          {/* Explicit Disclaimer Header */}
           <div
             style={{
-              border: '2px solid rgba(245, 158, 11, 0.4)',
+              border: '1px solid rgba(245, 158, 11, 0.45)',
               borderRadius: '12px',
-              padding: '20px',
-              backgroundColor: 'rgba(245, 158, 11, 0.03)',
-              textAlign: 'center',
-              position: 'relative'
+              padding: '18px',
+              backgroundColor: 'rgba(245, 158, 11, 0.05)',
+              textAlign: 'center'
             }}
           >
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-              <ShieldCheck size={28} color="var(--safe-emerald, #10b981)" />
-              <span style={{ fontSize: '11px', fontWeight: 800, letterSpacing: '0.12em', color: '#93c5fd', textTransform: 'uppercase' }}>
-                GOVERNMENT OF INDIA & STATE STATUTORY FRAMEWORK
-              </span>
-            </div>
-
             <h1
-              id="cert-title"
+              id="trip-summary-title"
               style={{
                 fontSize: '18px',
                 fontWeight: 900,
                 color: '#ffffff',
-                margin: '4px 0 8px 0',
-                letterSpacing: '-0.01em'
+                margin: '0 0 8px 0'
               }}
             >
-              NIGHT SHIFT COMMUTER SAFETY AUDIT CERTIFICATE
+              NIGHT SHIFT FLEET TRIP SUMMARY
             </h1>
 
-            <p style={{ fontSize: '11px', color: '#94a3b8', margin: 0, lineHeight: 1.5 }}>
-              Issued pursuant to the <strong>Shops and Commercial Establishments Act</strong> (Conditions for Employment of Women & Shift Commuters during Night Hours 20:00 – 06:00 IST).
+            <p style={{ fontSize: '12px', color: '#fde68a', margin: 0, lineHeight: 1.5, display: 'inline-flex', alignItems: 'center', gap: '6px', justifyContent: 'center', flexWrap: 'wrap' }}>
+              <AlertTriangle size={14} color="#fbbf24" />
+              <span>
+                Operational summary only — <strong>this is not a legal or official compliance certificate.</strong>
+              </span>
             </p>
-
-            <div
-              style={{
-                marginTop: '12px',
-                display: 'inline-block',
-                padding: '4px 12px',
-                backgroundColor: 'rgba(16, 185, 129, 0.15)',
-                border: '1px solid rgba(16, 185, 129, 0.4)',
-                borderRadius: '9999px',
-                color: '#34d399',
-                fontSize: '11px',
-                fontWeight: 800
-              }}
-            >
-              STATUS: COMPLIANT &amp; SECURE ({complianceRate}% INTEGRITY)
-            </div>
           </div>
 
-          {/* Certificate Metadata Grid */}
+          {/* Summary Metadata Grid */}
           <div
             style={{
               display: 'grid',
@@ -259,7 +239,7 @@ export const ComplianceCertificateModal: React.FC<Props> = ({
           >
             <div>
               <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 700, textTransform: 'uppercase' }}>
-                ORGANIZATION / TENANT
+                ORGANIZATION / DEMO TENANT
               </div>
               <div style={{ fontSize: '13px', fontWeight: 800, color: '#f8fafc', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                 <Building2 size={14} color="#60a5fa" />
@@ -269,16 +249,16 @@ export const ComplianceCertificateModal: React.FC<Props> = ({
 
             <div>
               <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 700, textTransform: 'uppercase' }}>
-                CERTIFICATE SERIAL NO.
+                TRIP SUMMARY REFERENCE ID
               </div>
               <div style={{ fontSize: '12px', fontWeight: 800, color: '#fbbf24', marginTop: '2px', fontFamily: 'monospace' }}>
-                {certNumber}
+                {summaryId}
               </div>
             </div>
 
             <div>
               <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 700, textTransform: 'uppercase' }}>
-                AUDIT WINDOW &amp; TIMESTAMP
+                GENERATED AT
               </div>
               <div style={{ fontSize: '12px', fontWeight: 600, color: '#e2e8f0', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                 <Calendar size={13} color="#94a3b8" />
@@ -288,15 +268,15 @@ export const ComplianceCertificateModal: React.FC<Props> = ({
 
             <div>
               <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 700, textTransform: 'uppercase' }}>
-                TELEMETRY JURISDICTION
+                DATA SOURCE
               </div>
-              <div style={{ fontSize: '12px', fontWeight: 600, color: '#e2e8f0', marginTop: '2px' }}>
-                Pan-India Urban SEZs / IT Corridors
+              <div style={{ fontSize: '12px', fontWeight: 600, color: isDemoData ? '#fbbf24' : '#e2e8f0', marginTop: '2px' }}>
+                {isDemoData ? 'Demo roster & uploaded CSV session rows' : 'Uploaded CSV session rows'}
               </div>
             </div>
           </div>
 
-          {/* Audit Verification Table */}
+          {/* Summary Table */}
           <div
             style={{
               backgroundColor: 'rgba(255, 255, 255, 0.02)',
@@ -307,37 +287,31 @@ export const ComplianceCertificateModal: React.FC<Props> = ({
           >
             <div style={{ fontSize: '11px', fontWeight: 800, color: '#93c5fd', textTransform: 'uppercase', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <FileText size={14} />
-              <span>Mandatory Compliance Verification Parameters</span>
+              <span>Roster Trip Metrics</span>
             </div>
 
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
               <tbody>
                 <tr style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.06)' }}>
-                  <td style={{ padding: '8px 0', color: '#94a3b8' }}>Real-Time Fleet Geofence Tracking</td>
-                  <td style={{ padding: '8px 0', textAlign: 'right', fontWeight: 700, color: '#34d399' }}>
-                    ACTIVE ({totalEmployees} Cabs Logged)
+                  <td style={{ padding: '8px 0', color: '#94a3b8' }}>Cabs / Trips in Roster</td>
+                  <td style={{ padding: '8px 0', textAlign: 'right', fontWeight: 700, color: '#e2e8f0' }}>
+                    {totalEmployees}
                   </td>
                 </tr>
                 <tr style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.06)' }}>
-                  <td style={{ padding: '8px 0', color: '#94a3b8' }}>Security Escort for Night Commutes</td>
-                  <td style={{ padding: '8px 0', textAlign: 'right', fontWeight: 700, color: '#34d399' }}>
-                    100% ASSIGNED &amp; VERIFIED
+                  <td style={{ padding: '8px 0', color: '#94a3b8' }}>Currently In Transit</td>
+                  <td style={{ padding: '8px 0', textAlign: 'right', fontWeight: 700, color: '#60a5fa' }}>
+                    {inTransitCount}
                   </td>
                 </tr>
                 <tr style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.06)' }}>
-                  <td style={{ padding: '8px 0', color: '#94a3b8' }}>Automated Route Cross-Track Deviation Alerts</td>
+                  <td style={{ padding: '8px 0', color: '#94a3b8' }}>Deviation Alerts Flagged (&gt;85m)</td>
                   <td style={{ padding: '8px 0', textAlign: 'right', fontWeight: 700, color: alertCount === 0 ? '#34d399' : '#f87171' }}>
-                    {alertCount === 0 ? '0 ACTIVE DEVIATIONS' : `${alertCount} RESOLVED INCIDENTS`}
-                  </td>
-                </tr>
-                <tr style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.06)' }}>
-                  <td style={{ padding: '8px 0', color: '#94a3b8' }}>Emergency SOS &amp; PCR 112 Dispatch Link</td>
-                  <td style={{ padding: '8px 0', textAlign: 'right', fontWeight: 700, color: '#34d399' }}>
-                    ONLINE &amp; SYNCHRONIZED
+                    {alertCount}
                   </td>
                 </tr>
                 <tr>
-                  <td style={{ padding: '8px 0', color: '#94a3b8' }}>Overall Statutory Compliance Index</td>
+                  <td style={{ padding: '8px 0', color: '#94a3b8' }}>On-Route Roster Share</td>
                   <td style={{ padding: '8px 0', textAlign: 'right', fontWeight: 800, color: '#60a5fa', fontSize: '12px' }}>
                     {complianceRate}%
                   </td>
@@ -346,33 +320,18 @@ export const ComplianceCertificateModal: React.FC<Props> = ({
             </table>
           </div>
 
-          {/* Cryptographic Proof & QR Footer */}
           <div
             style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              paddingTop: '12px',
+              paddingTop: '10px',
               borderTop: '1px solid rgba(255, 255, 255, 0.08)',
               fontSize: '10px',
-              color: '#64748b'
+              color: '#94a3b8'
             }}
           >
-            <div>
-              <div>DIGITALLY SIGNED &amp; SEALED VIA SURAKSHITPATH SECURE TELEMETRY</div>
-              <div style={{ fontFamily: 'monospace', color: '#94a3b8', marginTop: '2px' }}>
-                SHA-256: 7d4a0b2c89f1...489d201e8c9b (Immutable Audit Log)
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#34d399', fontWeight: 700 }}>
-              <CheckCircle size={14} />
-              <span>STATUTORY COMPLIANCE SEAL VERIFIED</span>
-            </div>
+            SurakshitPath Trip Summary Export · Not a statutory audit, regulatory filing, or legal certificate.
           </div>
         </div>
       </div>
     </div>
   );
 };
-

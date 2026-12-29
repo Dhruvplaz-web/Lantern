@@ -75,10 +75,10 @@ export const PrivacyPolicyModal: React.FC<Props> = ({ isOpen, onClose }) => {
             </div>
             <div>
               <h2 id="privacy-title" style={{ fontSize: '15px', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
-                Privacy Policy &amp; Data Protection Charter
+                Privacy Policy &amp; Data Handling Summary
               </h2>
               <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                Compliant with India's DPDPA 2023 &amp; Global Privacy Standards (Zero Track Retention)
+                How SurakshitPath handles location, local browser storage, and external API requests
               </div>
             </div>
           </div>
@@ -105,76 +105,82 @@ export const PrivacyPolicyModal: React.FC<Props> = ({ isOpen, onClose }) => {
             gap: '16px'
           }}
         >
-          {/* Key Principle Banner */}
+          {/* Factual Architecture Banner */}
           <div
             style={{
               padding: '12px 14px',
-              backgroundColor: 'rgba(16, 185, 129, 0.08)',
-              border: '1px solid rgba(16, 185, 129, 0.25)',
+              backgroundColor: 'rgba(59, 130, 246, 0.08)',
+              border: '1px solid rgba(59, 130, 246, 0.25)',
               borderRadius: '8px',
               display: 'flex',
               gap: '12px',
               alignItems: 'flex-start'
             }}
           >
-            <Lock size={18} color="var(--safe-emerald)" style={{ flexShrink: 0, marginTop: '2px' }} />
+            <Lock size={18} color="var(--haven-blue)" style={{ flexShrink: 0, marginTop: '2px' }} />
             <div style={{ fontSize: '12px' }}>
-              <strong style={{ color: 'var(--text-primary)' }}>Our Core Privacy Guarantee:</strong> SurakshitPath operates on a client-first, edge-computing model. Your live GPS coordinates, routes, and audio cues are computed locally in your browser session. We do not sell, broker, or build advertising profiles from your location.
+              <strong style={{ color: 'var(--text-primary)' }}>Audit Status &amp; Architecture:</strong> SurakshitPath has not undergone a formal DPDPA 2023 audit or third-party privacy certification. Routing scores and Kalman smoothing run in your browser, while coordinates and search terms are sent to external map, routing, shelter, and weather APIs as described below.
             </div>
           </div>
 
           <section>
             <h3 style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Database size={14} color="var(--accent-amber)" /> 1. Data Collection &amp; Scope
+              <Database size={14} color="var(--accent-amber)" /> 1. What Data Is Collected &amp; Stored
             </h3>
-            <p style={{ margin: 0 }}>
-              Under India's Digital Personal Data Protection Act (DPDPA), 2023, we collect only the minimal technical data strictly necessary to plan safe corridors:
-            </p>
-            <ul style={{ margin: '8px 0 0 18px', padding: 0 }}>
-              <li><strong>Origin and Destination:</strong> Used ephemerally in client memory to calculate graph routes; cleared immediately upon session termination.</li>
-              <li><strong>Live GPS Telematics:</strong> Processed locally using an on-device Extended Kalman Filter (EKF). Shared with trusted guardians only when you explicitly generate an authenticated telemetry session token.</li>
-              <li><strong>Citizen Infrastructure Reports:</strong> Categorized hazard tags (unlit streetlamps, deserted alleys) are anonymized and aggregated into public civic heatmaps without retaining IP addresses.</li>
+            <ul style={{ margin: '6px 0 0 18px', padding: 0 }}>
+              <li>
+                <strong>Device Location:</strong> Browser GPS (`navigator.geolocation`) and, if GPS is unavailable, IP geolocation fallbacks (`freeipapi.com`, `ipwho.is`, `ipapi.co`) are used to center the map, compute distances to nearby facilities, and monitor route deviation.
+              </li>
+              <li>
+                <strong>Local Browser Storage (`localStorage` &amp; IndexedDB):</strong> Stores your latest cached GPS fix (`surakshit_last_gps` with a 2-minute freshness window), signed-in user session and guardian contacts (`firebaseAuthService.ts`), consent preference (`surakshit_storage_consent`), theme/settings, Ride Shield session state, and cached routes/POIs (`surakshit_shelters_*`, `overpass_*`).
+              </li>
+              <li>
+                <strong>Citizen Reports &amp; Ride/Location Endpoints:</strong> Submitting a hazard report or calling backend endpoints sends report details or coordinates to the configured FastAPI backend (`api/surakshit_local.db` or PostgreSQL).
+              </li>
             </ul>
           </section>
 
           <section>
             <h3 style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <EyeOff size={14} color="var(--safe-emerald)" /> 2. Anti-Redlining &amp; Algorithmic Fairness
+              <EyeOff size={14} color="var(--safe-emerald)" /> 2. Third-Party Services Receiving Coordinates or Queries
             </h3>
-            <p style={{ margin: 0 }}>
-              Unlike commercial ride-hailing apps that stigmatize neighborhoods by training models on historical FIR arrest figures (which reflect police patrolling bias), SurakshitPath scores roads purely using verifiable physical infrastructure: photometric lux, active storefront density, safe haven proximity, and road hierarchy.
-            </p>
-          </section>
-
-          <section>
-            <h3 style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <FileText size={14} color="var(--haven-blue)" /> 3. Guardian &amp; Emergency Telemetry Sharing
-            </h3>
-            <p style={{ margin: 0 }}>
-              When activating Guardian Mode or triggering the National 112 emergency escalation:
-            </p>
-            <ul style={{ margin: '8px 0 0 18px', padding: 0 }}>
-              <li>Telemetry links expire automatically within 4 hours or upon commuter arrival.</li>
-              <li>Commuters retain 100% manual control to terminate or pause location broadcasts instantly.</li>
-              <li>Corridor breach alerts (cross-track deviation &gt;50m) execute an on-device watchdog check prior to dispatching notifications.</li>
+            <ul style={{ margin: '6px 0 0 18px', padding: 0 }}>
+              <li>
+                <strong>Routing &amp; Geocoding:</strong> OSRM servers (`routing.openstreetmap.de`, `router.project-osrm.org`), Photon (`photon.komoot.io`), Nominatim (`nominatim.openstreetmap.org`), and Mappls (`/api/mappls/*`, only when backend keys are configured).
+              </li>
+              <li>
+                <strong>Maps, Weather &amp; Facilities:</strong> OpenStreetMap Overpass mirrors, Open-Meteo (`api.open-meteo.com`), OpenStreetMap tiles, Google Map tiles, NASA GIBS (`gibs.earthdata.nasa.gov`), and your configured backend (`/api/safe-havens`).
+              </li>
+              <li>
+                <strong>User-Triggered Actions:</strong> Firebase Authentication (when configured), optional user-configured AI endpoints (Gemini/Groq/xAI), phone dialer (`tel:112`), and WhatsApp (`api.whatsapp.com` / `whatsapp://`) are invoked only when you trigger sign-in, AI analysis, SOS, or Share. Live cloud telemetry pub/sub is currently disabled.
+              </li>
             </ul>
           </section>
 
           <section>
-            <h3 style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '6px' }}>
-              4. Data Retention &amp; Erasure (Right to be Forgotten)
+            <h3 style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <FileText size={14} color="var(--haven-blue)" /> 3. Route Scoring Factors
             </h3>
             <p style={{ margin: 0 }}>
-              Local cache entries in IndexedDB or LocalStorage can be purged at any moment via your browser settings or our one-click offline cache wipe in the application footer.
+              Road segments are scored using open infrastructure signals (OSM street-lighting tags, road class baselines, nearby POIs, transit stops, police/hospital proximity, and submitted hazard reports) rather than neighbourhood crime records.
             </p>
           </section>
 
           <section>
             <h3 style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '6px' }}>
-              5. Grievance Redressal &amp; Data Protection Officer (DPO)
+              4. Clearing Local Data
             </h3>
             <p style={{ margin: 0 }}>
-              In accordance with DPDPA Rule 4, for data inquiries or privacy grievances, contact our designated Grievance Officer:
+              You can clear cached coordinates, saved guardians, shelter caches, and preferences at any time by clearing site storage (`localStorage` / IndexedDB) in your browser settings.
+            </p>
+          </section>
+
+          <section>
+            <h3 style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '6px' }}>
+              5. Grievance Contact / Data Protection Officer (DPO)
+            </h3>
+            <p style={{ margin: 0 }}>
+              For privacy inquiries or data removal requests, contact the Grievance / Data Protection Officer contact listed below (pending operator confirmation):
               <br />
               <span style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', color: 'var(--accent-amber)' }}>
                 privacy-officer@surakshitpath.org · Pune Civic Innovation Cell, Shivaji Nagar, Pune 411005
@@ -195,7 +201,7 @@ export const PrivacyPolicyModal: React.FC<Props> = ({ isOpen, onClose }) => {
           }}
         >
           <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-            Effective Date: September 2026 · Version 1.2
+            Version 1.2 · Reflects current client &amp; API behaviour
           </div>
           <button
             onClick={onClose}

@@ -267,12 +267,12 @@ export const EnterpriseCockpit: React.FC = () => {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.setAttribute('href', url);
-      link.setAttribute('download', `SurakshitPath_Shops_Act_Audit_${Date.now()}.csv`);
+      link.setAttribute('download', `SurakshitPath_Fleet_Trip_Summary_${Date.now()}.csv`);
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
 
-      setAuditBanner(`Shops & Establishments Act Tamper-Proof Audit Certificate (SEC-2026-MH-${Math.floor(1000 + Math.random() * 9000)}) generated & downloaded. Fleet Compliance: ${complianceRate}% verified.`);
+      setAuditBanner(`Fleet Trip Summary CSV downloaded (${totalEmployees} rows, ${complianceRate}% on-route). This is an operational demo export, not a legal certificate.`);
       setTimeout(() => setAuditBanner(null), 8000);
     }, 900);
   };
@@ -383,16 +383,16 @@ export const EnterpriseCockpit: React.FC = () => {
                   fontWeight: 800, 
                   padding: '2px 8px', 
                   borderRadius: '10px', 
-                  backgroundColor: 'rgba(16, 185, 129, 0.15)', 
-                  color: 'var(--safe-emerald)',
-                  border: '1px solid rgba(16, 185, 129, 0.3)'
+                  backgroundColor: 'rgba(245, 158, 11, 0.15)', 
+                  color: '#fbbf24',
+                  border: '1px solid rgba(245, 158, 11, 0.35)'
                 }}
               >
-                TENANT: TECH_MAHINDRA_HQ
+                DEMO DATA · SAMPLE TENANT
               </span>
             </div>
             <p style={{ margin: '2px 0 0', fontSize: '11px', color: 'var(--text-muted)' }}>
-              Mandatory Night Shift Transit Audit (8:00 PM – 6:00 AM) under Maharashtra Shops & Establishments Act
+              Night shift fleet roster demo &amp; CSV trip summary (not a legal or regulatory audit tool)
             </p>
           </div>
         </div>
@@ -468,10 +468,10 @@ export const EnterpriseCockpit: React.FC = () => {
               borderRadius: '8px',
               cursor: 'pointer'
             }}
-            title="View & Print Official Statutory Night Shift Compliance Certificate"
+            title="View & Print Fleet Trip Summary (not a legal certificate)"
           >
             <Award size={13} />
-            <span>Legal Certificate</span>
+            <span>Trip Summary</span>
           </button>
 
           <button
@@ -492,10 +492,10 @@ export const EnterpriseCockpit: React.FC = () => {
               borderRadius: '8px',
               cursor: 'pointer'
             }}
-            title="Download full CSV roster audit log with geofence timestamps"
+            title="Download fleet roster trip summary CSV (demo/session data)"
           >
             <Download size={13} />
-            <span>{isExporting ? 'Generating Audit...' : 'Export CSV Audit'}</span>
+            <span>{isExporting ? 'Exporting Summary...' : 'Export Trip Summary'}</span>
           </button>
         </div>
       </div>
@@ -565,13 +565,13 @@ export const EnterpriseCockpit: React.FC = () => {
         <div style={{ backgroundColor: 'var(--surface-elevated, #16181f)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
           <div style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
             <ShieldCheck size={13} color="var(--safe-emerald)" />
-            <span>LABOR LAW COMPLIANCE</span>
+            <span>ON-ROUTE SHARE (DEMO)</span>
           </div>
           <div style={{ fontSize: '22px', fontWeight: 800, marginTop: '6px', fontFamily: 'monospace', color: 'var(--safe-emerald)' }}>
             {complianceRate}%
           </div>
           <div style={{ fontSize: '10px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-            Verified security guard escort present
+            Escort flag present in roster rows
           </div>
         </div>
       </div>
@@ -902,12 +902,12 @@ export const EnterpriseCockpit: React.FC = () => {
               </div>
 
               <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.03)', padding: '10px', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
-                <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>SECURITY ESCORT</div>
+                <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>ESCORT FLAG (ROSTER)</div>
                 <div style={{ fontSize: '16px', fontWeight: 800, marginTop: '2px', color: selectedEmp.escortVerified ? 'var(--safe-emerald)' : '#f59e0b' }}>
-                  {selectedEmp.escortVerified ? 'VERIFIED' : 'PENDING'}
+                  {selectedEmp.escortVerified ? 'RECORDED' : 'UNCONFIRMED'}
                 </div>
                 <div style={{ fontSize: '9px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                  Mandatory for female night shifts
+                  Self-reported in sample/CSV roster
                 </div>
               </div>
             </div>
@@ -931,24 +931,24 @@ export const EnterpriseCockpit: React.FC = () => {
               </div>
             </div>
 
-            {/* Legal Compliance Box */}
+            {/* Trip Summary Note */}
             <div 
               style={{
-                backgroundColor: 'rgba(59, 130, 246, 0.08)',
+                backgroundColor: 'rgba(245, 158, 11, 0.08)',
                 padding: '12px',
                 borderRadius: '8px',
-                border: '1px solid rgba(59, 130, 246, 0.25)',
+                border: '1px solid rgba(245, 158, 11, 0.3)',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '6px'
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', fontWeight: 800, color: '#93c5fd' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', fontWeight: 800, color: '#fbbf24' }}>
                 <Lock size={13} />
-                <span>Legal Compliance Record</span>
+                <span>Trip Summary Record (Demo / Operational)</span>
               </div>
               <div style={{ fontSize: '10px', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                This nocturnal transit session is cryptographically recorded for legal compliance under Section 13 of the Maharashtra Shops and Establishments Act (Safe Night Transport of Women Workers).
+                This row comes from sample demo data or uploaded browser CSV files. Exports are operational trip summaries and are not a legal certificate.
               </div>
             </div>
 
@@ -1013,15 +1013,16 @@ export const EnterpriseCockpit: React.FC = () => {
         )}
       </div>
 
-      {/* Statutory Shops & Establishments Compliance Certificate Modal */}
+      {/* Fleet Trip Summary Modal (Not a Legal Certificate) */}
       <ComplianceCertificateModal
         isOpen={showCertModal}
         onClose={() => setShowCertModal(false)}
-        tenantName="TECH MAHINDRA SEZ CORP"
+        tenantName="DEMO FLEET TENANT (Sample Data)"
         totalEmployees={totalEmployees}
         complianceRate={complianceRate}
         inTransitCount={inTransitCount}
         alertCount={alertCount}
+        isDemoData
       />
     </div>
   );
