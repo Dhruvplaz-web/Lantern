@@ -506,14 +506,22 @@ async def create_report(
     created = _with_quorum(created, now)
     created["expires_at"] = now + _REPORT_EXPIRY_SEC
     affects = created["affects_routing"]
-    resp = {
-        "success": True,
-        "message": (
-            "Quorum reached; spatial penalty active until expiry."
-            if affects else
+    require_admin = _require_admin_approval()
+    if affects:
+        msg = "Report active on routing until expiry." if require_admin else "Quorum reached; spatial penalty active until expiry."
+    elif require_admin:
+        msg = (
+            f"Report stored as pending review ({created['quorum_count']}/{_REPORT_QUORUM_REQUIRED} nearby reports). "
+            "It will not affect routes until approved by municipality staff."
+        )
+    else:
+        msg = (
             f"Report stored. It affects routes once {_REPORT_QUORUM_REQUIRED} different verified accounts report within 200 m "
             f"({created['quorum_count']}/{_REPORT_QUORUM_REQUIRED} so far)."
-        ),
+        )
+    resp = {
+        "success": True,
+        "message": msg,
         "report": created,
     }
     state_store.save_idempotent_response("POST:/api/reports", scoped_idem, resp)

@@ -46,4 +46,20 @@ describe('Accuracy-first integrations: /api/walk/check UI & C1 lighting observat
     expect(html).toContain('Broken lamp');
     expect(html).toContain('Never changes route ratings until approved.');
   });
+
+  it('TripFeedbackModal mounts LightingObservationCard opt-in and AuthModal/reports copy stays honest', () => {
+    const fbSrc = fs.readFileSync('src/components/Commuter/TripFeedbackModal.tsx', 'utf8');
+    expect(fbSrc).toContain('toggle-lighting-logger-btn');
+    expect(fbSrc).toContain('<LightingObservationCard');
+    expect(fbSrc).toContain('auth?.currentUser');
+
+    const appSrc = fs.readFileSync('src/App.tsx', 'utf8');
+    expect(appSrc).toContain('coordinates={destination?.coordinates ?? (origin?.coordinates ?? null)}');
+
+    const authSrc = fs.readFileSync('src/components/Auth/AuthModal.tsx', 'utf8');
+    expect(authSrc).toContain("isFirebaseConfigured ? 'above.' : 'when Firebase is configured.'");
+
+    const apiSrc = fs.readFileSync('api/main.py', 'utf8');
+    expect(apiSrc).toContain('It will not affect routes until approved by municipality staff.');
+  });
 });

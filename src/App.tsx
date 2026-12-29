@@ -2197,6 +2197,7 @@ export const App: React.FC = () => {
           predictedScore={routes && !activeRoute.isOfflineSynthetic && activeRoute.hasSafetyScore !== false ? activeRoute.safetyScore : null}
           engine={routes ? activeRoute.engineSource : undefined}
           tripTime={departureTime ?? undefined}
+          coordinates={destination?.coordinates ?? (origin?.coordinates ?? null)}
         />
       </Suspense>
 

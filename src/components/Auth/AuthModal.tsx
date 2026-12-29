@@ -918,7 +918,7 @@ export const AuthModal: React.FC = () => {
                 }}
               >
                 <strong style={{ color: 'var(--text-primary, #f8fafc)' }}>Phone OTP Sign-In is not available yet.</strong>{' '}
-                Continue as Guest below (routing and SOS calling work without signing in) or use Google Sign-In when Firebase is configured.
+                Continue as Guest below (routing and SOS calling work without signing in) or use Google Sign-In {isFirebaseConfigured ? 'above.' : 'when Firebase is configured.'}
               </div>
 
               {featuresBox}

@@ -6,10 +6,12 @@
  * against how trips actually felt. No name, account or location is sent.
  */
 import React, { useEffect, useState } from 'react';
-import { X, CheckCircle2, MapPin, Loader2 } from 'lucide-react';
+import { X, CheckCircle2, MapPin, Loader2, Lightbulb } from 'lucide-react';
 import { apiUrl } from '../../config/apiBase';
+import { auth } from '../../config/firebase';
 import { useSafetyText } from '../../i18n/safetyText';
 import type { RouteOption, TravelProfile } from '../../types/routing';
+import { LightingObservationCard } from './LightingObservationCard';
 
 interface Props {
   isOpen: boolean;
@@ -23,6 +25,8 @@ interface Props {
   engine?: RouteOption['engineSource'];
   /** When the trip happened (defaults to now). */
   tripTime?: Date;
+  /** Optional coordinates passed only to the separate opt-in lighting logger. */
+  coordinates?: [number, number] | null;
 }
 
 const TAGS = ['lit', 'shops', 'police', 'dark', 'isolated', 'dogs'] as const;
@@ -33,7 +37,7 @@ const CHOICES = [
 ];
 
 export const TripFeedbackModal: React.FC<Props> = ({
-  isOpen, onClose, onOpenHazardReport, routeType, destinationName = '', travelProfile, predictedScore, engine, tripTime,
+  isOpen, onClose, onOpenHazardReport, routeType, destinationName = '', travelProfile, predictedScore, engine, tripTime, coordinates = null,
 }) => {
   const t = useSafetyText();
   // No preselected answer: a default would bias every answer towards "safe".
@@ -42,6 +46,15 @@ export const TripFeedbackModal: React.FC<Props> = ({
   const [comment, setComment] = useState('');
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent'>('idle');
   const [error, setError] = useState<string | null>(null);
+  const [showLightingLogger, setShowLightingLogger] = useState(false);
+
+  const getFirebaseIdToken = async (): Promise<string | null> => {
+    try {
+      return auth?.currentUser ? await auth.currentUser.getIdToken() : null;
+    } catch {
+      return null;
+    }
+  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -50,6 +63,7 @@ export const TripFeedbackModal: React.FC<Props> = ({
     setComment('');
     setStatus('idle');
     setError(null);
+    setShowLightingLogger(false);
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -155,6 +169,20 @@ export const TripFeedbackModal: React.FC<Props> = ({
                 style={{ width: '100%', marginTop: '8px', padding: '10px', justifyContent: 'center', fontSize: '12px' }}>
                 <MapPin size={14} /> {t.fbReportDark}
               </button>
+            )}
+            <button
+              type="button"
+              data-testid="toggle-lighting-logger-btn"
+              onClick={() => setShowLightingLogger(v => !v)}
+              aria-expanded={showLightingLogger}
+              className="btn-civic"
+              style={{ width: '100%', marginTop: '8px', padding: '10px', justifyContent: 'center', fontSize: '12px' }}
+            >
+              <Lightbulb size={14} aria-hidden="true" />
+              <span>{showLightingLogger ? 'Hide street-lighting logger' : 'Log street lighting here (optional, sign-in)'}</span>
+            </button>
+            {showLightingLogger && (
+              <LightingObservationCard coordinates={coordinates} getIdToken={getFirebaseIdToken} />
             )}
           </>
         )}
