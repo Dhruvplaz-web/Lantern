@@ -10,6 +10,8 @@
 
 import {
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signOut,
   onAuthStateChanged,
   User as FirebaseUser,
@@ -126,7 +128,34 @@ function mapFirebaseUser(user: FirebaseUser): CommuterUser {
 }
 
 /**
- * 1-Click Google Sign-In
+ * Turns Firebase Auth error codes into clear, actionable messages.
+ */
+export function formatFirebaseAuthError(err: any): string {
+  const code = typeof err?.code === 'string' ? err.code : '';
+  const host = typeof window !== 'undefined' && window.location?.hostname ? window.location.hostname : 'this domain';
+  switch (code) {
+    case 'auth/unauthorized-domain':
+      return `Google Sign-In is blocked because "${host}" is not in Firebase Authorized Domains. Add it in Firebase Console → Authentication → Settings → Authorized domains.`;
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return 'Google Sign-In popup was closed before completing.';
+    case 'auth/popup-blocked':
+      return 'Your browser blocked the Google Sign-In popup. Allow popups or try again.';
+    case 'auth/operation-not-allowed':
+      return 'Google Sign-In is not enabled in Firebase Console (Authentication → Sign-in method → Google).';
+    case 'auth/network-request-failed':
+      return 'Network error reaching Firebase. Check your internet connection and try again.';
+    case 'auth/account-exists-with-different-credential':
+      return 'An account already exists with the same email using a different sign-in method.';
+    case 'auth/internal-error':
+      return 'Firebase encountered a temporary error during sign-in. Please try again or continue as Guest.';
+    default:
+      return err?.message || 'Google Sign-In failed. Please try again or continue as Guest.';
+  }
+}
+
+/**
+ * 1-Click Google Sign-In (popup first, redirect fallback for mobile/in-app browsers where popups are blocked)
  */
 export async function signInWithGoogle(): Promise<CommuterUser> {
   if (!isFirebaseConfigured || !auth || !googleProvider) {
@@ -138,10 +167,19 @@ export async function signInWithGoogle(): Promise<CommuterUser> {
     localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(commuter));
     return commuter;
   } catch (err: any) {
-    if (err?.code === 'auth/popup-closed-by-user' || err?.code === 'auth/cancelled-popup-request') {
-      throw new Error('Google Sign-In popup was closed before completing.');
+    if (
+      (err?.code === 'auth/popup-blocked' || err?.code === 'auth/operation-not-supported-in-this-environment') &&
+      typeof signInWithRedirect === 'function'
+    ) {
+      try {
+        await signInWithRedirect(auth, googleProvider);
+      } catch (redirectErr: any) {
+        throw new Error(formatFirebaseAuthError(redirectErr));
+      }
+      // Browser navigates away for OAuth redirect; keep caller from showing a bogus error.
+      return new Promise<CommuterUser>(() => {});
     }
-    throw new Error(err?.message || 'Google Sign-In failed. Please try again or continue as Guest.');
+    throw new Error(formatFirebaseAuthError(err));
   }
 }
 
@@ -303,8 +341,12 @@ export async function signOutCommuter(): Promise<void> {
 
 /**
  * Subscribes to real-time auth changes with local storage offline persistence
+ * and completes any pending mobile signInWithRedirect flow.
  */
-export function onCommuterAuthChange(callback: (user: CommuterUser | null) => void): () => void {
+export function onCommuterAuthChange(
+  callback: (user: CommuterUser | null) => void,
+  onError?: (message: string) => void
+): () => void {
   const cachedSafe = purgeUnsafeStoredSession();
   if (cachedSafe) {
     callback(cachedSafe);
@@ -315,6 +357,20 @@ export function onCommuterAuthChange(callback: (user: CommuterUser | null) => vo
       callback(null);
     }
     return () => {};
+  }
+
+  if (typeof getRedirectResult === 'function') {
+    getRedirectResult(auth)
+      .then((result) => {
+        if (result?.user) {
+          const mapped = mapFirebaseUser(result.user);
+          localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(mapped));
+          callback(mapped);
+        }
+      })
+      .catch((err) => {
+        onError?.(formatFirebaseAuthError(err));
+      });
   }
 
   const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {

@@ -22,6 +22,8 @@ import { UserRole } from '../types/routing';
 export interface AuthContextType {
   user: CommuterUser | null;
   isLoading: boolean;
+  authError: string | null;
+  clearAuthError: () => void;
   isAuthModalOpen: boolean;
   openAuthModal: () => void;
   closeAuthModal: () => void;
@@ -44,19 +46,32 @@ export { useAuth } from './useAuth';
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<CommuterUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isGuardianModalOpen, setIsGuardianModalOpen] = useState(false);
 
   useEffect(() => {
-    const unsubscribe = onCommuterAuthChange((commuterUser) => {
-      setUser(commuterUser);
-      setIsLoading(false);
-    });
+    const unsubscribe = onCommuterAuthChange(
+      (commuterUser) => {
+        setUser(commuterUser);
+        setIsLoading(false);
+      },
+      (message) => {
+        setAuthError(message);
+        setIsLoading(false);
+        setIsAuthModalOpen(true);
+      }
+    );
     return () => unsubscribe();
   }, []);
 
+  const clearAuthError = () => setAuthError(null);
+
   const openAuthModal = () => setIsAuthModalOpen(true);
-  const closeAuthModal = () => setIsAuthModalOpen(false);
+  const closeAuthModal = () => {
+    setAuthError(null);
+    setIsAuthModalOpen(false);
+  };
 
   const openGuardianModal = () => setIsGuardianModalOpen(true);
   const closeGuardianModal = () => setIsGuardianModalOpen(false);
@@ -139,6 +154,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       value={{
         user,
         isLoading,
+        authError,
+        clearAuthError,
         isAuthModalOpen,
         openAuthModal,
         closeAuthModal,

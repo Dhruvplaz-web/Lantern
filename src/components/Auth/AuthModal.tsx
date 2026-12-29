@@ -23,6 +23,7 @@ import {
   isDevDemoMode,
 } from '../../services/firebaseAuthService';
 import { isFirebaseConfigured } from '../../config/firebase';
+import { apiUrl } from '../../config/apiBase';
 import { UserRole } from '../../types/routing';
 
 interface RoleMeta {
@@ -105,6 +106,8 @@ export const AuthModal: React.FC = () => {
     signInGuest,
     signInRole,
     isLoading,
+    authError,
+    clearAuthError,
     openGuardianModal,
     user,
   } = useAuth();
@@ -118,6 +121,7 @@ export const AuthModal: React.FC = () => {
   const [sahayakCustomEmail, setSahayakCustomEmail] = useState('');
   const [enterpriseCustomEmail, setEnterpriseCustomEmail] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [serverAuthConfigured, setServerAuthConfigured] = useState<boolean | null>(null);
 
   useEffect(() => {
     if (isAuthModalOpen) {
@@ -126,9 +130,31 @@ export const AuthModal: React.FC = () => {
       } else {
         setSelectedRole('commuter');
       }
-      setErrorMsg(null);
+      setErrorMsg(authError || null);
     }
-  }, [isAuthModalOpen, user?.role, showDemoRoles]);
+  }, [isAuthModalOpen, user?.role, showDemoRoles, authError]);
+
+  // Check whether the backend has Firebase Admin configured (with cancellation).
+  useEffect(() => {
+    if (!isAuthModalOpen) return;
+    const statusUrl = apiUrl('/api/accounts/status');
+    if (!statusUrl) {
+      setServerAuthConfigured(false);
+      return;
+    }
+    const controller = new AbortController();
+    fetch(statusUrl, { signal: controller.signal, headers: { Accept: 'application/json' } })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && typeof data.configured === 'boolean') {
+          setServerAuthConfigured(data.configured);
+        }
+      })
+      .catch(() => {
+        // Leave null on network/abort so transient outages don't show a false misconfig notice.
+      });
+    return () => controller.abort();
+  }, [isAuthModalOpen]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -149,6 +175,7 @@ export const AuthModal: React.FC = () => {
 
   const handleGoogleLogin = async () => {
     setErrorMsg(null);
+    clearAuthError();
     try {
       await signInGoogle();
     } catch (err: any) {
@@ -842,6 +869,23 @@ export const AuthModal: React.FC = () => {
           {/* VIEW D: COMMUTER & GUARDIAN */}
           {selectedRole === 'commuter' && (
             <>
+              {serverAuthConfigured === false && (
+                <div
+                  role="status"
+                  style={{
+                    padding: '8px 12px',
+                    backgroundColor: 'rgba(245, 158, 11, 0.12)',
+                    border: '1px solid rgba(245, 158, 11, 0.35)',
+                    borderRadius: '8px',
+                    fontSize: '11px',
+                    color: '#fde68a',
+                    lineHeight: 1.45,
+                  }}
+                >
+                  Server account verification is not configured on this deployment yet. Google Sign-In still identifies you in this browser, but submitting hazard reports and Civic Admin require <code>FIREBASE_SERVICE_ACCOUNT_JSON</code> on the backend.
+                </div>
+              )}
+
               <button
                 type="button"
                 onClick={handleGoogleLogin}

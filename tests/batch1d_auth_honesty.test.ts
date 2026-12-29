@@ -4,7 +4,8 @@ import {
   signInWithGoogle,
   verifyPhoneWithMockOtp,
   signInAsGuest,
-  purgeUnsafeStoredSession
+  purgeUnsafeStoredSession,
+  formatFirebaseAuthError
 } from '../src/services/firebaseAuthService';
 
 describe('Batch 1D — Honest Firebase & Auth configuration', () => {
@@ -55,5 +56,12 @@ describe('Batch 1D — Honest Firebase & Auth configuration', () => {
     );
     expect(purgeUnsafeStoredSession()).toBeNull();
     expect(localStorage.getItem('surakshit_commuter_session')).toBeNull();
+  });
+
+  it('formatFirebaseAuthError explains unauthorized-domain and popup-blocked clearly', () => {
+    expect(formatFirebaseAuthError({ code: 'auth/unauthorized-domain' })).toMatch(/Authorized Domains/i);
+    expect(formatFirebaseAuthError({ code: 'auth/popup-blocked' })).toMatch(/blocked/i);
+    expect(formatFirebaseAuthError({ code: 'auth/operation-not-allowed' })).toMatch(/not enabled/i);
+    expect(formatFirebaseAuthError({ code: 'auth/network-request-failed' })).toMatch(/Network error/i);
   });
 });

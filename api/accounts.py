@@ -18,6 +18,7 @@ Model
 """
 import hashlib
 import json
+import logging
 import os
 import secrets
 import sqlite3
@@ -32,6 +33,7 @@ from api import database as _database
 from api.database import init_database
 
 router = APIRouter(prefix="/api", tags=["accounts"])
+_log = logging.getLogger("lantern.accounts")
 
 OrgType = Literal["municipality", "employer", "ngo"]
 Role = Literal["owner", "admin", "member"]
@@ -143,6 +145,8 @@ def _get_firebase_app():
     path = os.getenv("FIREBASE_SERVICE_ACCOUNT_FILE", "").strip() or os.getenv("GOOGLE_APPLICATION_CREDENTIALS", "").strip()
     if not raw and not path:
         return None
+    if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in ("'", '"'):
+        raw = raw[1:-1].strip()
     import firebase_admin
     from firebase_admin import credentials
     cred = credentials.Certificate(json.loads(raw) if raw else path)
@@ -156,7 +160,8 @@ def _get_firebase_app():
 def accounts_configured() -> bool:
     try:
         return _get_firebase_app() is not None
-    except Exception:
+    except Exception as exc:
+        _log.warning("firebase-admin init failed (%s)", type(exc).__name__)
         return False
 
 
