@@ -421,6 +421,8 @@ export const App: React.FC = () => {
   const [isContactOpen, setIsContactOpen] = useState(false);
   const [isNotFound, setIsNotFound] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [mobileSheetFull, setMobileSheetFull] = useState(false);
+  const sheetDragStartY = useRef<number | null>(null);
   const lastAutoCollapsedRouteRef = useRef<string | null>(null);
   const lastWatchdogErrRef = useRef<string>('');
   const [isBetaOpen, setIsBetaOpen] = useState(false);
@@ -1429,21 +1431,60 @@ export const App: React.FC = () => {
         />
       )}
 
-      <main className={`workspace-grid ${isSidebarCollapsed ? 'sidebar-collapsed' : ''} ${userRole === 'enterprise' ? 'enterprise-workspace-active' : ''} ${showCivicDemo ? 'civic-demo-workspace-active' : ''}`}>
+      <main
+        className={`workspace-grid ${isSidebarCollapsed ? 'sidebar-collapsed' : ''} ${mobileSheetFull ? 'mobile-sheet-full' : ''} ${userRole === 'enterprise' ? 'enterprise-workspace-active' : ''} ${showCivicDemo ? 'civic-demo-workspace-active' : ''}`}
+        style={{ ['--mobile-sheet-h' as string]: mobileSheetFull ? '84dvh' : '58dvh' }}
+      >
         {/* Left Sidebar Drawer */}
         <aside className="sidebar-panel">
-          {/* Mobile Bottom Sheet Grabber & Minimize Bar */}
+          {/* Mobile Bottom Sheet Grabber: drag up to expand, drag down to collapse, tap to toggle */}
           <div
             className="mobile-sheet-drag-handle-bar"
-            onClick={() => setIsSidebarCollapsed(true)}
             role="button"
             tabIndex={0}
-            title="Minimize route panel to view full map"
-            aria-label="Minimize route panel to view full map"
+            aria-label={mobileSheetFull ? 'Collapse routes panel' : 'Expand or minimize routes panel'}
+            onTouchStart={(e) => {
+              sheetDragStartY.current = e.touches[0]?.clientY ?? null;
+            }}
+            onTouchEnd={(e) => {
+              const startY = sheetDragStartY.current;
+              sheetDragStartY.current = null;
+              if (startY === null) return;
+              const deltaY = (e.changedTouches[0]?.clientY ?? startY) - startY;
+              if (deltaY > 40) {
+                if (mobileSheetFull) setMobileSheetFull(false);
+                else setIsSidebarCollapsed(true);
+              } else if (deltaY < -40) {
+                setMobileSheetFull(true);
+              }
+            }}
+            onClick={() => {
+              if (mobileSheetFull) setMobileSheetFull(false);
+              else setIsSidebarCollapsed(true);
+            }}
           >
             <div className="mobile-sheet-drag-pill" />
-            <div className="mobile-sheet-drag-label">
-              <span>Tap to minimize to full map</span>
+            <div className="mobile-sheet-drag-label" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <span>{mobileSheetFull ? 'Swipe down or tap for map' : 'Swipe up · Tap for map'}</span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setMobileSheetFull(v => !v);
+                }}
+                style={{
+                  background: 'rgba(245, 158, 11, 0.16)',
+                  border: '1px solid rgba(245, 158, 11, 0.45)',
+                  color: '#fde68a',
+                  borderRadius: '999px',
+                  padding: '2px 10px',
+                  fontSize: '10px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                {mobileSheetFull ? 'Half' : 'Expand'}
+              </button>
             </div>
           </div>
 
