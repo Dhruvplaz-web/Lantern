@@ -69,9 +69,26 @@ export function initiateDirectCall(rawPhone: string, _contactLabel: string = 'Em
 }
 
 /**
+ * Builds a clean, properly encoded WhatsApp URL (single source of truth across the app).
+ * Normalizes 10-digit Indian numbers to `91XXXXXXXXXX`; omits `phone` to let the user pick a contact.
+ */
+export function buildWhatsAppHref(phone: string | undefined, messageText: string): string {
+  const encodedText = encodeURIComponent(messageText);
+  let cleanDigits = phone ? phone.replace(/\D/g, '') : '';
+  if (cleanDigits.length === 10) {
+    cleanDigits = `91${cleanDigits}`;
+  } else if (cleanDigits.length === 11 && cleanDigits.startsWith('0')) {
+    cleanDigits = `91${cleanDigits.slice(1)}`;
+  }
+  return cleanDigits.length >= 10
+    ? `https://wa.me/${cleanDigits}?text=${encodedText}`
+    : `https://wa.me/?text=${encodedText}`;
+}
+
+/**
  * Dispatches an instant WhatsApp SOS message with zero intermediate landing page delay
  * On mobile/touch devices: uses direct native 'whatsapp://send' protocol to open WhatsApp instantly
- * On desktop: falls back to https://api.whatsapp.com/send
+ * On desktop: falls back to https://wa.me (works with WhatsApp Desktop app or Web)
  */
 export function dispatchInstantWhatsApp(phone: string | undefined, messageText: string): void {
   if (typeof window === 'undefined') return;
@@ -80,33 +97,28 @@ export function dispatchInstantWhatsApp(phone: string | undefined, messageText: 
   let cleanDigits = phone ? phone.replace(/\D/g, '') : '';
   if (cleanDigits.length === 10) {
     cleanDigits = `91${cleanDigits}`;
+  } else if (cleanDigits.length === 11 && cleanDigits.startsWith('0')) {
+    cleanDigits = `91${cleanDigits.slice(1)}`;
   }
 
   const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (window.innerWidth <= 768);
 
   if (isMobile) {
-    // Deep-link directly into WhatsApp application (bypasses wa.me browser landing page)
     const deepLink = cleanDigits.length >= 10
       ? `whatsapp://send?phone=${cleanDigits}&text=${encodedText}`
       : `whatsapp://send?text=${encodedText}`;
-    
-    // Attempt instant deep link
+
     window.location.href = deepLink;
 
-    // Safety fallback: only open web link if WhatsApp app did not take over and page is still active
     setTimeout(() => {
       if (typeof document !== 'undefined' && !document.hidden) {
         const fallbackUrl = cleanDigits.length >= 10
           ? `https://api.whatsapp.com/send?phone=${cleanDigits}&text=${encodedText}`
           : `https://api.whatsapp.com/send?text=${encodedText}`;
-        window.open(fallbackUrl, '_blank');
+        window.open(fallbackUrl, '_blank', 'noopener,noreferrer');
       }
     }, 1400);
   } else {
-    // Desktop: Open WhatsApp Web / WhatsApp Desktop
-    const webUrl = cleanDigits.length >= 10
-      ? `https://web.whatsapp.com/send?phone=${cleanDigits}&text=${encodedText}`
-      : `https://api.whatsapp.com/send?text=${encodedText}`;
-    window.open(webUrl, '_blank');
+    window.open(buildWhatsAppHref(phone, messageText), '_blank', 'noopener,noreferrer');
   }
 }

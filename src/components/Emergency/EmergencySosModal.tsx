@@ -25,7 +25,8 @@ import { initiateDirectCall, sanitizePhoneNumber, dispatchInstantWhatsApp } from
 import { getKnownSafeHavensSync } from '../../services/liveShelterService';
 import { PUNE_CATEGORIZED_POIS, PunePoi } from '../../data/punePois';
 import { locationShareService } from '../../services/locationShareService';
-import { buildSmsHref, sosMessage } from '../../utils/sms';
+import { buildSmsHref, sosMessage, policeMessage } from '../../utils/sms';
+import { recordSosEvent, readSosLog, SosLogEntry } from '../../services/sosLogService';
 import { useOnline } from '../../services/offline';
 import { useSafetyText, getSafetyLanguage } from '../../i18n/safetyText';
 import {
@@ -82,6 +83,10 @@ export const EmergencySosModal: React.FC<Props> = ({
   const [startingShareSos, setStartingShareSos] = useState(false);
   const [shareSosError, setShareSosError] = useState<string | null>(null);
   const [copiedSosText, setCopiedSosText] = useState(false);
+  const [incidentNote, setIncidentNote] = useState('');
+  const [postingLog, setPostingLog] = useState(false);
+  const [postLogStatus, setPostLogStatus] = useState<string | null>(null);
+  const [recentLogs, setRecentLogs] = useState<SosLogEntry[]>([]);
   const online = useOnline();
   const tx = useSafetyText();
 
@@ -90,6 +95,8 @@ export const EmergencySosModal: React.FC<Props> = ({
     setDispatchResult(null);
     setShareSosError(null);
     setCopiedSosText(false);
+    setPostLogStatus(null);
+    setRecentLogs(readSosLog().slice(0, 5));
     (navigator as any).getBattery?.().then((b: any) => setBattery(Math.round(b.level * 100))).catch(() => setBattery(null));
   }, [isOpen]);
 
@@ -361,24 +368,19 @@ export const EmergencySosModal: React.FC<Props> = ({
 
   const handleDirectDial = (phone: string, label: string) => {
     const res = initiateDirectCall(phone, label);
+    void recordSosEvent({
+      channel: res.phone === '112' ? 'call_112' : 'call_station',
+      coords: smsPosition,
+      accuracyM: freshGps?.accuracyMeters ?? shareSession.accuracyMeters,
+      stationName: label,
+      routeName: activeRouteName,
+    }).then(() => setRecentLogs(readSosLog().slice(0, 5)));
     setSosCallBanner(`Dialing ${label} (${res.phone})... Copied to clipboard!`);
     setTimeout(() => setSosCallBanner(null), 3500);
   };
 
-  const sosLocationLine = freshGps
-    ? `GPS Coordinates: ${freshGps.coords[0].toFixed(5)}, ${freshGps.coords[1].toFixed(5)} (±${freshGps.accuracyMeters}m at ${new Date(freshGps.timestamp).toLocaleTimeString()})\nGoogle Maps: https://www.google.com/maps?q=${freshGps.coords[0].toFixed(5)},${freshGps.coords[1].toFixed(5)}`
-    : gpsStatus === 'unavailable'
-      ? `GPS check failed (location unavailable)`
-      : `GPS check in progress (location unavailable yet)`;
-
-  const sosDistressText =
-    `🚨 *SURAKSHIT PATH SOS ALERT*\n` +
-    `Commuter: ${user?.displayName || 'Citizen Commuter'}\n` +
-    `Route: ${activeRouteName}\n` +
-    `${sosLocationLine}\n` +
-    `Immediate assistance needed!`;
-
-  // Location for the SMS: fresh GPS, else the last position from live sharing / the map.
+  // Location for SMS, WhatsApp, Police draft, and emergency log:
+  // fresh GPS, else the last position from live sharing / the map.
   const shareSession = locationShareService.getSession();
   const smsPosition: [number, number] | null = freshGps?.coords ?? shareSession.coordinates ?? (currentPosition && (currentPosition[0] !== 0 || currentPosition[1] !== 0) ? currentPosition : null);
   const smsText = sosMessage({
@@ -389,13 +391,47 @@ export const EmergencySosModal: React.FC<Props> = ({
     isLastKnown: !freshGps,
     battery,
     trackingUrl: shareSession.isActive ? shareSession.shareUrl : null,
+    routeName: activeRouteName,
+    note: incidentNote.trim() || null,
     lang: getSafetyLanguage(),
   });
+  const sosDistressText = smsText;
   const guardianNumbers = guardians.map(g => sanitizePhoneNumber(g.phone)).filter(Boolean);
   const smsAllHref = buildSmsHref(guardianNumbers, smsText);
 
   const handleWhatsAppSos = (phone?: string) => {
+    void recordSosEvent({
+      channel: 'whatsapp',
+      coords: smsPosition,
+      accuracyM: freshGps?.accuracyMeters ?? shareSession.accuracyMeters,
+      routeName: activeRouteName,
+      note: incidentNote.trim() || null,
+    }).then(() => setRecentLogs(readSosLog().slice(0, 5)));
     dispatchInstantWhatsApp(phone, sosDistressText);
+  };
+
+  const handlePostEmergencyLog = async () => {
+    setPostingLog(true);
+    setPostLogStatus(null);
+    try {
+      const entry = await recordSosEvent({
+        channel: 'manual_post',
+        coords: smsPosition,
+        accuracyM: freshGps?.accuracyMeters ?? shareSession.accuracyMeters,
+        stationName: policeStations[0]?.name || null,
+        routeName: activeRouteName,
+        note: incidentNote.trim() || 'Manual emergency log posted from SOS modal',
+      });
+      setRecentLogs(readSosLog().slice(0, 5));
+      setIncidentNote('');
+      setPostLogStatus(
+        entry.synced
+          ? `Saved to device & server (${entry.digipin || 'no GPS'}). Police were NOT alerted automatically — call 112.`
+          : `Saved on this device offline (${entry.digipin || 'no GPS'}). Police were NOT alerted automatically — call 112.`
+      );
+    } finally {
+      setPostingLog(false);
+    }
   };
 
   return (
@@ -898,7 +934,7 @@ export const EmergencySosModal: React.FC<Props> = ({
                     ? `±${freshGps.accuracyMeters}m · ${new Date(freshGps.timestamp).toLocaleTimeString()}`
                     : gpsStatus === 'checking'
                       ? 'Checking fresh GPS...'
-                      : 'location unavailable'}
+                      : 'GPS check failed (location unavailable)'}
                 </span>
               </div>
 
@@ -1100,13 +1136,104 @@ export const EmergencySosModal: React.FC<Props> = ({
               )}
             </div>
 
+            {/* Emergency Incident Posting (offline-first localStorage + /api/sos/events) */}
+            <div style={{
+              backgroundColor: 'rgba(255, 255, 255, 0.03)',
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              borderRadius: '10px',
+              padding: '10px 12px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px'
+            }}>
+              <div style={{ fontSize: '11px', fontWeight: 800, color: 'var(--text-primary)', textTransform: 'uppercase' }}>
+                Post Emergency Log (Saved locally & server)
+              </div>
+              <textarea
+                aria-label="Emergency situation note"
+                value={incidentNote}
+                onChange={(e) => setIncidentNote(e.target.value)}
+                maxLength={300}
+                rows={2}
+                placeholder="Optional note added to SMS/WhatsApp drafts & log (e.g. landmark, vehicle number)..."
+                style={{
+                  width: '100%',
+                  backgroundColor: 'rgba(15, 23, 42, 0.7)',
+                  border: '1px solid rgba(255, 255, 255, 0.14)',
+                  borderRadius: '8px',
+                  padding: '8px 10px',
+                  color: '#fff',
+                  fontSize: '12px',
+                  resize: 'vertical'
+                }}
+              />
+              <button
+                type="button"
+                onClick={handlePostEmergencyLog}
+                disabled={postingLog}
+                data-testid="post-emergency-log-btn"
+                style={{
+                  width: '100%',
+                  padding: '10px 12px',
+                  backgroundColor: 'rgba(245, 158, 11, 0.18)',
+                  border: '1px solid rgba(245, 158, 11, 0.45)',
+                  borderRadius: '8px',
+                  color: '#fde68a',
+                  fontSize: '12px',
+                  fontWeight: 800,
+                  cursor: postingLog ? 'wait' : 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px'
+                }}
+              >
+                <Send size={13} />
+                <span>{postingLog ? 'Saving log…' : 'Save Emergency Post (does not notify police)'}</span>
+              </button>
+              {postLogStatus && (
+                <div role="status" data-testid="post-emergency-log-status" style={{ fontSize: '11px', color: '#fde68a', lineHeight: 1.4 }}>
+                  {postLogStatus}
+                </div>
+              )}
+              {recentLogs.length > 0 && (
+                <div style={{ fontSize: '10px', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  <strong style={{ color: 'var(--text-secondary)' }}>Recent device log ({recentLogs.length}):</strong>
+                  {recentLogs.slice(0, 3).map((l) => (
+                    <div key={l.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {l.channel.replace('_', ' ')} {l.digipin ? `· ${l.digipin}` : ''} {l.note ? `· ${l.note}` : ''}
+                      </span>
+                      <span style={{ flexShrink: 0, color: l.synced ? '#6ee7b7' : '#fde68a' }}>
+                        {l.synced ? 'Synced' : 'Local'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* Nearest Police Stations Directory */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               <div style={{ fontSize: '11px', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
                 Nearest police stations (from map data) · call 112
               </div>
 
-              {policeStations.map((station) => (
+              {policeStations.map((station) => {
+                const stDraft = policeMessage({
+                  name: user?.displayName?.split(' ')[0],
+                  stationName: station.name,
+                  position: smsPosition,
+                  accuracyM: freshGps?.accuracyMeters ?? shareSession.accuracyMeters,
+                  positionTime: freshGps?.timestamp ?? (shareSession.lastUpdatedAt || null),
+                  isLastKnown: !freshGps,
+                  battery,
+                  trackingUrl: shareSession.isActive ? shareSession.shareUrl : null,
+                  routeName: activeRouteName,
+                  note: incidentNote.trim() || null,
+                });
+                const stSmsHref = buildSmsHref([sanitizePhoneNumber(station.phone || '112')], stDraft);
+                return (
                 <div
                   key={station.id}
                   style={{
@@ -1117,10 +1244,11 @@ export const EmergencySosModal: React.FC<Props> = ({
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
+                    flexWrap: 'wrap',
                     gap: '10px'
                   }}
                 >
-                  <div>
+                  <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)' }}>
                       {station.name}
                     </div>
@@ -1131,20 +1259,69 @@ export const EmergencySosModal: React.FC<Props> = ({
                     </div>
                   </div>
 
-                  {station.phone && (
+                  <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
+                    {station.phone && (
+                      <a
+                        href={`tel:${sanitizePhoneNumber(station.phone)}`}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          handleDirectDial(station.phone || '112', station.name);
+                        }}
+                        style={{
+                          padding: '6px 10px',
+                          backgroundColor: 'rgba(99, 102, 241, 0.15)',
+                          border: '1px solid rgba(99, 102, 241, 0.4)',
+                          borderRadius: '6px',
+                          color: '#a5b4fc',
+                          textDecoration: 'none',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          cursor: 'pointer'
+                        }}
+                        title={`Direct Call: ${station.name}`}
+                      >
+                        <PhoneCall size={11} />
+                        <span>Call</span>
+                      </a>
+                    )}
                     <a
-                      href={`tel:${sanitizePhoneNumber(station.phone)}`}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        handleDirectDial(station.phone || '112', station.name);
+                      href={stSmsHref}
+                      onClick={() => {
+                        void recordSosEvent({ channel: 'police_draft', coords: smsPosition, stationName: station.name, routeName: activeRouteName, note: incidentNote.trim() || null });
                       }}
                       style={{
-                        padding: '6px 12px',
-                        backgroundColor: 'rgba(99, 102, 241, 0.15)',
-                        border: '1px solid rgba(99, 102, 241, 0.4)',
+                        padding: '6px 10px',
+                        backgroundColor: 'rgba(59, 130, 246, 0.15)',
+                        border: '1px solid rgba(59, 130, 246, 0.4)',
                         borderRadius: '6px',
-                        color: '#a5b4fc',
+                        color: '#bfdbfe',
                         textDecoration: 'none',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                      }}
+                      title={`SMS draft for ${station.name} (you must tap Send)`}
+                    >
+                      <MessageSquare size={11} />
+                      <span>SMS</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void recordSosEvent({ channel: 'whatsapp', coords: smsPosition, stationName: station.name, routeName: activeRouteName, note: incidentNote.trim() || null });
+                        dispatchInstantWhatsApp(station.phone && station.phone !== '112' ? station.phone : undefined, stDraft);
+                      }}
+                      style={{
+                        padding: '6px 10px',
+                        backgroundColor: 'rgba(16, 185, 129, 0.15)',
+                        border: '1px solid rgba(16, 185, 129, 0.4)',
+                        borderRadius: '6px',
+                        color: '#6ee7b7',
                         fontSize: '11px',
                         fontWeight: 700,
                         display: 'flex',
@@ -1152,14 +1329,14 @@ export const EmergencySosModal: React.FC<Props> = ({
                         gap: '4px',
                         cursor: 'pointer'
                       }}
-                      title={`Direct Call: ${station.name}`}
+                      title={`WhatsApp draft for ${station.name} (you must tap Send)`}
                     >
-                      <PhoneCall size={11} />
-                      <span>Call</span>
-                    </a>
-                  )}
+                      <Send size={11} />
+                      <span>WA</span>
+                    </button>
+                  </div>
                 </div>
-              ))}
+              );})}
             </div>
 
             {DURESS_DISMISSAL_ENABLED && (

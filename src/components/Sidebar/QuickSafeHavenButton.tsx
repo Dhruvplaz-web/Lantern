@@ -3,6 +3,8 @@ import { keyActivate } from '../../utils/a11y';
 import { useLiveShelters } from '../../services/liveShelterService';
 import { SafeHaven, SafeHavenType, AppLanguage, RouteOption } from '../../types/routing';
 import { analyzeRouteShelters } from '../../services/corridorShelterEngine';
+import { dispatchInstantWhatsApp } from '../../services/directActionService';
+import { encodeDigipin } from '../../utils/digipin';
 import { LifeBuoy, Navigation, ShieldCheck, Home, Pill, HeartPulse, Shield, ChevronRight, CheckCircle2 } from 'lucide-react';
 
 interface Props {
@@ -376,17 +378,17 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
             }
 
             const openWhatsAppWithLocation = (locationLine: string) => {
-              const msg = `🚨 *LANTERN EMERGENCY*\nHeading to a mapped nearby place:\n\n🏢 *${closestHaven.name}*\n📍 ${closestHaven.address}\n⏱️ Distance: ${distanceMeters}m (~${walkingEtaMinutes} min walk)\n🌐 ${locationLine}\n\nEmergency Helpline: 112 (National Emergency Response)`;
-              const waBase = guardianDigits ? `https://wa.me/${guardianDigits}` : 'https://wa.me/';
-              window.open(`${waBase}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+              const msg = `🚨 *SURAKSHIT PATH EMERGENCY*\nHeading to a mapped nearby place:\n\n🏢 *${closestHaven.name}*\n📍 ${closestHaven.address}\n⏱️ Distance: ${distanceMeters}m (~${walkingEtaMinutes} min walk)\n🌐 ${locationLine}\n\nEmergency Helpline: 112 (National Emergency Response)`;
+              dispatchInstantWhatsApp(guardianDigits || undefined, msg);
             };
 
             if (typeof navigator !== 'undefined' && navigator.geolocation) {
               navigator.geolocation.getCurrentPosition(
                 (pos) => {
                   const timeStr = new Date(pos.timestamp || Date.now()).toLocaleTimeString();
+                  const pin = encodeDigipin(pos.coords.latitude, pos.coords.longitude);
                   openWhatsAppWithLocation(
-                    `One-time location (not live, at ${timeStr}): https://maps.google.com/?q=${pos.coords.latitude.toFixed(5)},${pos.coords.longitude.toFixed(5)}`
+                    `One-time location (not live, at ${timeStr}): https://maps.google.com/?q=${pos.coords.latitude.toFixed(5)},${pos.coords.longitude.toFixed(5)}${pin ? `\nDIGIPIN: ${pin}` : ''}`
                   );
                 },
                 () => {

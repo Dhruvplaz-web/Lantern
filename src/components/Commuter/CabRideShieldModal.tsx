@@ -23,6 +23,7 @@ import {
 import { PuneLocation } from '../../services/geocodingService';
 import { rideShieldService } from '../../services/rideShieldService';
 import { getKnownSafeHavensSync } from '../../services/liveShelterService';
+import { buildWhatsAppHref } from '../../services/directActionService';
 import { getTranslation } from '../../services/localizationService';
 import {
   ShieldCheck,
@@ -332,8 +333,7 @@ Live Guardian Companion: ${tripShareUrl}`;
   };
 
   const handleWhatsAppShare = () => {
-    const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(shareText)}`;
-    window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+    window.open(buildWhatsAppHref(undefined, shareText), '_blank', 'noopener,noreferrer');
   };
 
   return (

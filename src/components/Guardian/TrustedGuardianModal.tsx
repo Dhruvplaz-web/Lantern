@@ -12,6 +12,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { buildWhatsAppHref, sanitizePhoneNumber } from '../../services/directActionService';
 import {
   X,
   Shield,
@@ -317,10 +318,11 @@ export const TrustedGuardianModal: React.FC = () => {
                 const cleanName = g.name.replace(/\s*\(.*?\)\s*/g, '').trim() || g.name;
                 const cleanRelation = g.relationship.replace(/\s+Guardian/i, '').trim() || g.relationship;
                 const cleanPhone = g.phone.replace(/\D/g, '');
-                const telUrl = `tel:${cleanPhone.startsWith('91') ? '+' : '+91'}${cleanPhone.slice(-10)}`;
-                const waUrl = `https://wa.me/${cleanPhone.startsWith('91') ? cleanPhone : `91${cleanPhone.slice(-10)}`}?text=${encodeURIComponent(
-                  `🛡️ Lantern Check-in Test: Telematics & SOS channel active from ${user?.displayName || 'Citizen Commuter'}.`
-                )}`;
+                const telUrl = `tel:${sanitizePhoneNumber(g.phone)}`;
+                const waUrl = buildWhatsAppHref(
+                  cleanPhone,
+                  `Surakshit Path contact test from ${user?.displayName || 'a commuter'} (manual message — not automatic monitoring).`
+                );
 
                 return (
                   <div

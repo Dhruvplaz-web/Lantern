@@ -9,6 +9,7 @@ import React, { Suspense, useState } from 'react';
 import { MapPin, ShieldCheck, X, AlertCircle, Loader2, CheckCircle, Copy, Check, MessageCircle, Send, StopCircle } from 'lucide-react';
 import { locationShareService, LocationShareSession } from '../../services/locationShareService';
 import { buildSmsHref } from '../../utils/sms';
+import { buildWhatsAppHref } from '../../services/directActionService';
 import { useAuth } from '../../context/AuthContext';
 import { useSafetyText } from '../../i18n/safetyText';
 import { FEATURES } from '../../config/features';
@@ -82,10 +83,7 @@ export const LocationShareModal: React.FC<Props> = ({ isOpen, onClose, onSharing
     ? t.msgWithTimer(at(session.expectedBy), session.shareUrl)
     : t.msgNoTimer(session.expiresAt ? at(session.expiresAt) : '…', session.shareUrl);
   const phone = digitsOnly(selected.phone);
-  const waNumber = phone.replace(/^\+/, '');
-  const whatsappHref = waNumber
-    ? `https://wa.me/${waNumber}?text=${encodeURIComponent(message)}`
-    : `https://wa.me/?text=${encodeURIComponent(message)}`;
+  const whatsappHref = buildWhatsAppHref(phone || undefined, message);
   const smsHref = buildSmsHref(phone ? [phone] : [], message);
 
   const copyLink = () => {

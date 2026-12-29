@@ -105,7 +105,7 @@ app.add_middleware(
     allow_origins=ALLOWED_ORIGINS,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization", "Idempotency-Key", "X-Ride-Token", "X-View-Key"],
+    allow_headers=["Content-Type", "Authorization", "Idempotency-Key", "X-Ride-Token", "X-View-Key", "X-Device-Token"],
 )
 
 # Opt-in OpenTelemetry hook (Checklist #28): off by default, zero required dependency, zero PII.
@@ -1160,6 +1160,7 @@ from api.safety_overpass import router as safety_overpass_router
 from api.valhalla import router as valhalla_router
 from api.walk_check import router as walk_check_router
 from api.sachet_alerts import router as sachet_router
+from api.sos_events import router as sos_events_router
 from api import state_store
 app.include_router(mappls_router)
 app.include_router(live_share_router)
@@ -1170,6 +1171,7 @@ app.include_router(safety_overpass_router)
 app.include_router(valhalla_router)
 app.include_router(walk_check_router)
 app.include_router(sachet_router)
+app.include_router(sos_events_router)
 
 if __name__ == "__main__":
     import uvicorn

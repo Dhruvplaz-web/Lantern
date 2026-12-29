@@ -3,7 +3,9 @@ import { useLiveShelters, isValidRealHospital } from '../../services/liveShelter
 import { SafeHaven, AppLanguage } from '../../types/routing';
 import { getTranslation } from '../../services/localizationService';
 import { initiateDirectCall, sanitizePhoneNumber } from '../../services/directActionService';
-import { Shield, Phone, Navigation, AlertOctagon, HeartPulse, Check, ChevronDown, ChevronUp } from 'lucide-react';
+import { buildSmsHref, policeMessage } from '../../utils/sms';
+import { recordSosEvent } from '../../services/sosLogService';
+import { Shield, Phone, Navigation, AlertOctagon, HeartPulse, Check, ChevronDown, ChevronUp, MessageSquare } from 'lucide-react';
 
 interface Props {
   currentCoordinates: [number, number] | null;
@@ -139,6 +141,11 @@ export const NearestPoliceCard: React.FC<Props> = ({
   const distanceMeters = primary.distanceMeters;
   const hasRealStationPhone = Boolean(station.contact && !station.isPhoneFallback);
   const cleanStationPhone = sanitizePhoneNumber(hasRealStationPhone ? station.contact! : '112');
+  const policeDraft = policeMessage({
+    stationName: station.name,
+    position: currentCoordinates,
+  });
+  const policeSmsHref = buildSmsHref(hasRealStationPhone ? [cleanStationPhone] : ['112'], policeDraft);
   const isSparseOrFar = distanceMeters > 3000;
   const walkingEtaMinutes = Math.max(1, Math.ceil(distanceMeters / 75));
   const extraPolice = topPolice.slice(1);
@@ -328,8 +335,22 @@ export const NearestPoliceCard: React.FC<Props> = ({
           <Navigation size={12} aria-hidden="true" /> {rerouteLabel}
         </button>
         <a
+          href={policeSmsHref}
+          onClick={() => {
+            void recordSosEvent({ channel: 'police_draft', coords: currentCoordinates, stationName: station.name });
+          }}
+          className="btn-civic"
+          style={{ justifyContent: 'center', gap: '4px', padding: '6px 8px', fontSize: '11px', fontWeight: 700, textDecoration: 'none', backgroundColor: 'rgba(16, 185, 129, 0.14)', borderColor: 'rgba(16, 185, 129, 0.35)', color: '#6ee7b7' }}
+          title="Open SMS draft with GPS & DIGIPIN (you must tap Send)"
+        >
+          <MessageSquare size={12} aria-hidden="true" /> SMS
+        </a>
+        <a
           href="tel:112"
-          onClick={(e) => handleCall(e, '112', 'National Emergency 112')}
+          onClick={(e) => {
+            void recordSosEvent({ channel: 'call_112', coords: currentCoordinates, stationName: station.name });
+            handleCall(e, '112', 'National Emergency 112');
+          }}
           className="btn-civic"
           style={{ justifyContent: 'center', gap: '4px', padding: '6px 8px', fontSize: '11px', fontWeight: 800, textDecoration: 'none', backgroundColor: 'rgba(239, 68, 68, 0.2)', borderColor: 'rgba(239, 68, 68, 0.5)', color: '#f87171' }}
         >
