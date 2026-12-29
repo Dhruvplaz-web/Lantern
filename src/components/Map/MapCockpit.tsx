@@ -17,6 +17,8 @@ import { Layers, ChevronDown, Check, Compass, Navigation, X } from 'lucide-react
 import { NavigationCockpitHud } from '../Navigation/NavigationCockpitHud';
 import { getRouteVisualStyle } from '../../utils/routeVisuals';
 import { getComparableRouteScore, getRouteRankPalette } from '../../engine/routing/corridorSupportScore';
+import { apiUrl } from '../../config/apiBase';
+import { sampleCorridorPoints, selectSpreadCorridorHavens } from '../../services/corridorShelterEngine';
 import { FEATURES } from '../../config/features';
 import { checkRouteNoWalkWays, hasHardNoWalkBan } from '../../services/walkCheckService';
 
@@ -118,6 +120,49 @@ export const MapCockpit: React.FC<Props> = ({
   const layerMenuRef = useRef<HTMLDivElement>(null);
   const originReady = hasOrigin && origin.id !== 'gps_pending' && origin.id !== 'gps_unavailable';
   const { havens: liveHavens } = useLiveShelters(originReady ? origin.coordinates : null);
+  const [corridorHavens, setCorridorHavens] = useState<SafeHaven[]>([]);
+
+  // Fetch safe havens along the ENTIRE active route corridor (not just near origin A)
+  useEffect(() => {
+    if (!activeRoute?.coordinates || activeRoute.coordinates.length < 2) {
+      setCorridorHavens([]);
+      return;
+    }
+    const anchors = sampleCorridorPoints(activeRoute.coordinates, 6);
+    if (anchors.length <= 1) {
+      setCorridorHavens([]);
+      return;
+    }
+    const ctrl = new AbortController();
+    Promise.all(
+      anchors.map(async ([lat, lon]) => {
+        try {
+          const url = apiUrl(`/api/safe-havens?lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}&radius_meters=1400`);
+          if (!url) return [] as SafeHaven[];
+          const res = await fetch(url, { signal: ctrl.signal });
+          if (!res.ok) return [] as SafeHaven[];
+          const data = await res.json();
+          const list = Array.isArray(data?.havens) ? data.havens : Array.isArray(data) ? data : [];
+          return list as SafeHaven[];
+        } catch {
+          return [] as SafeHaven[];
+        }
+      })
+    ).then((batches) => {
+      if (ctrl.signal.aborted) return;
+      const seen = new Set<string>();
+      const merged: SafeHaven[] = [];
+      for (const batch of batches) {
+        for (const h of batch) {
+          if (!h?.id || seen.has(h.id)) continue;
+          seen.add(h.id);
+          merged.push(h);
+        }
+      }
+      setCorridorHavens(merged);
+    });
+    return () => ctrl.abort();
+  }, [activeRoute?.id, activeRoute?.coordinates]);
 
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
@@ -458,8 +503,18 @@ export const MapCockpit: React.FC<Props> = ({
     layerGroup.clearLayers();
     if (!originReady) return;
 
-    // Render top 12 nearest verified safe havens with exact coordinates to prevent dense cluster pileups
-    const displayHavens = liveHavens.filter((h: SafeHaven) => Boolean(h.coordinates)).slice(0, 12);
+    // Merge origin havens with full-corridor havens and spread markers evenly along the route (no pileup at A)
+    const seenIds = new Set<string>();
+    const combinedHavens: SafeHaven[] = [];
+    for (const h of [...corridorHavens, ...liveHavens]) {
+      if (!h?.id || !h.coordinates || seenIds.has(h.id)) continue;
+      seenIds.add(h.id);
+      combinedHavens.push(h);
+    }
+    const displayHavens =
+      activeRoute?.coordinates && activeRoute.coordinates.length >= 2
+        ? selectSpreadCorridorHavens(activeRoute.coordinates, combinedHavens, 24, 650, 350)
+        : combinedHavens.slice(0, 12);
 
     displayHavens.forEach((haven: SafeHaven) => {
       if (!haven.coordinates) return;
@@ -483,7 +538,7 @@ export const MapCockpit: React.FC<Props> = ({
       } else if (haven.type === 'pharmacy' || haven.type === 'pharmacy_247') {
         borderColor = '#10b981';
         iconSymbol = '💊';
-        typeLabel = '24/7 Pharmacy';
+        typeLabel = haven.hoursConfidence === 'verified_24_7' ? '24/7 Pharmacy' : 'Pharmacy';
       } else if (haven.type === 'hospital') {
         borderColor = '#ef4444';
         iconSymbol = '🏥';
@@ -491,7 +546,7 @@ export const MapCockpit: React.FC<Props> = ({
       } else if (haven.type === 'temple_sanctuary' || haven.type === 'community_sanctuary') {
         borderColor = '#f59e0b';
         iconSymbol = '🛕';
-        typeLabel = '24/7 Temple / Sanctuary';
+        typeLabel = haven.hoursConfidence === 'verified_24_7' ? '24/7 Temple / Sanctuary' : 'Temple / Sanctuary';
       } else if (haven.type === 'supermart_247') {
         borderColor = '#a855f7';
         iconSymbol = '🛒';
@@ -527,7 +582,7 @@ export const MapCockpit: React.FC<Props> = ({
           <div style="font-size:11px; color:#475569; margin-bottom:4px;">${escapeHtml(haven.address)}</div>
           ${haven.verifiedBy ? `<div style="font-size:10px; color:#64748b; margin-bottom:4px;">✓ Source: ${escapeHtml(haven.verifiedBy)}</div>` : ''}
           <div style="display:flex; align-items:center; justify-content:space-between; font-size:11px; margin-top:4px; border-top:1px solid #e2e8f0; padding-top:4px;">
-            <span style="color:#059669; font-weight:700;">🟢 ${escapeHtml(haven.timing)}</span>
+            <span style="color:${haven.hoursConfidence === 'verified_24_7' ? '#059669' : '#64748b'}; font-weight:700;">${haven.hoursConfidence === 'verified_24_7' ? '🟢' : '⚪'} ${escapeHtml(haven.timing)}</span>
             ${haven.contact && String(haven.contact).replace(/[^0-9+]/g, '').length >= 3 ? `<a href="tel:${String(haven.contact).replace(/[^0-9+]/g, '')}" style="color:#2563eb; font-weight:700; text-decoration:none;">📞 ${escapeHtml(haven.contact)}</a>` : ''}
           </div>
           ${onLockSafeHaven ? `
@@ -558,7 +613,7 @@ export const MapCockpit: React.FC<Props> = ({
 
       layerGroup.addLayer(marker);
     });
-  }, [theme, onLockSafeHaven, liveHavens, originReady]);
+  }, [theme, onLockSafeHaven, liveHavens, corridorHavens, activeRoute?.id, activeRoute?.coordinates, originReady]);
 
   // Render Routes and Custom Origin/Destination Markers
   useEffect(() => {
