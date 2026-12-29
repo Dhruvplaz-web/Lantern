@@ -33,6 +33,7 @@ interface Props {
   onToggleTheme: () => void;
   activeWeatherMode?: WeatherMode;
   onWeatherModeChange?: (mode: WeatherMode, profile: WeatherRiskProfile) => void;
+  onLogoClick?: () => void;
 }
 
 export const Header: React.FC<Props> = ({
@@ -56,7 +57,8 @@ export const Header: React.FC<Props> = ({
   theme,
   onToggleTheme,
   activeWeatherMode = 'clear',
-  onWeatherModeChange
+  onWeatherModeChange,
+  onLogoClick
 }) => {
   const t = getTranslation(currentLanguage);
   const { user, openAuthModal, signOut, openGuardianModal } = useAuth();
@@ -91,9 +93,21 @@ export const Header: React.FC<Props> = ({
       <div className="header-left-cluster">
         <div
           className="header-brand"
+          role={onLogoClick ? 'button' : undefined}
+          tabIndex={onLogoClick ? 0 : undefined}
           style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', textDecoration: 'none' }}
-          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-          title="Surakshit Path — Safer Routes • Smarter Choices"
+          onClick={() => {
+            if (onLogoClick) onLogoClick();
+            else window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onKeyDown={(e) => {
+            if (onLogoClick && (e.key === 'Enter' || e.key === ' ')) {
+              e.preventDefault();
+              onLogoClick();
+            }
+          }}
+          title={onLogoClick ? 'Open Surakshit Path welcome page' : 'Surakshit Path — Safer Routes • Smarter Choices'}
+          aria-label={onLogoClick ? 'Open Surakshit Path welcome page' : undefined}
         >
           {/* Logo Icon — circular crop with gradient ring */}
           <div

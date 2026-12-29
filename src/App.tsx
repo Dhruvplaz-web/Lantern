@@ -62,6 +62,8 @@ const LocationShareModal = React.lazy(() => import('./components/Emergency/Locat
 const TripFeedbackModal = React.lazy(() => import('./components/Commuter/TripFeedbackModal').then(m => ({ default: m.TripFeedbackModal })));
 const SafetyCheckModal = React.lazy(() => import('./components/Simulation/SafetyCheckModal').then(m => ({ default: m.SafetyCheckModal })));
 const CivicAdminConsole = React.lazy(() => import('./components/Admin/CivicAdminConsole').then(m => ({ default: m.CivicAdminConsole })));
+const OpeningPage = React.lazy(() => import('./components/Pages/OpeningPage'));
+import { shouldShowOpeningPage, markOpeningPageSeen } from './components/Pages/openingPageState';
 const EnterpriseCockpit = React.lazy(() => import('./components/Enterprise/EnterpriseCockpit').then(m => ({ default: m.EnterpriseCockpit })));
 const VolunteerCockpit = React.lazy(() => import('./components/Volunteer/VolunteerCockpit').then(m => ({ default: m.VolunteerCockpit })));
 const ZeroInstallGuardianView = React.lazy(() => import('./components/Guardian/ZeroInstallGuardianView').then(m => ({ default: m.ZeroInstallGuardianView })));
@@ -303,6 +305,7 @@ export const App: React.FC = () => {
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
   const [isSosOpen, setIsSosOpen] = useState(false);
+  const [isOpeningOpen, setIsOpeningOpen] = useState<boolean>(() => shouldShowOpeningPage());
   const [isCabShieldOpen, setIsCabShieldOpen] = useState(false);
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
   const [isStreetViewOpen, setIsStreetViewOpen] = useState(false);
@@ -1267,7 +1270,22 @@ export const App: React.FC = () => {
         onToggleTheme={handleToggleTheme}
         activeWeatherMode={weatherProfile.mode}
         onWeatherModeChange={(_, profile) => setWeatherProfile(profile)}
+        onLogoClick={() => setIsOpeningOpen(true)}
       />
+
+      {isOpeningOpen && (
+        <ErrorBoundary fallback={null}>
+          <Suspense fallback={null}>
+            <OpeningPage
+              onStartPlanning={() => {
+                markOpeningPageSeen();
+                setIsOpeningOpen(false);
+              }}
+              onOpenSos={() => setIsSosOpen(true)}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      )}
 
       {/* Closed-Loop Civic Resolution Floating Toast */}
       {civicToast && (
