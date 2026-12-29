@@ -47,32 +47,41 @@ def run(bbox: tuple[float, float, float, float], out_path: Path, min_confidence:
             SELECT
                 id AS source_id,
                 names.primary AS name,
-                categories.primary AS category,
+                taxonomy.primary AS category,
+                basic_category,
+                operating_status,
                 phones,
                 websites,
                 addresses,
                 confidence,
+                sources[1].dataset AS upstream_dataset,
+                sources[1].license AS upstream_license,
+                sources[1].update_time AS upstream_updated,
                 ST_Y(geometry) AS lat,
                 ST_X(geometry) AS lon,
                 'overture' AS source,
                 '{release}' AS source_date,
-                'CDLA-Permissive-2.0 / Apache-2.0' AS licence
+                'CDLA-Permissive-2.0 / ODbL-check' AS licence
             FROM read_parquet('{src}', filename=true, hive_partitioning=1)
             WHERE bbox.xmin BETWEEN {west} AND {east}
               AND bbox.ymin BETWEEN {south} AND {north}
+              AND (operating_status IS NULL OR operating_status != 'permanently_closed')
               AND confidence >= {float(min_confidence)}
               AND (
-                  categories.primary IN (
+                  taxonomy.primary IN (
                       'hospital', 'emergency_room', 'pharmacy', 'drugstore',
-                      'police_department', 'police', 'gas_station',
-                      'bus_station', 'train_station', 'subway_station', 'metro_station'
+                      'police_department', 'police_station', 'police',
+                      'gas_station', 'fuel_station', 'petrol_station',
+                      'bus_station', 'train_station', 'subway_station', 'metro_station',
+                      'public_toilet', 'restroom', 'fire_station'
                   )
+                  OR basic_category IN ('hospital', 'pharmacy', 'police_station', 'fire_station', 'gas_station')
               )
         ) TO '{out_path.as_posix()}' WITH (FORMAT PARQUET);
         """
         print(f"[fetch_overture_places] Querying Overture release={release} bbox={bbox} min_confidence={min_confidence}...")
         con.sql(query)
-        cnt = con.sql(f"SELECT COUNT(*) FROM read_parquet('{out_path.as_posix()}')").fetchone()[0]
+        cnt = con.execute(f"SELECT COUNT(*) FROM read_parquet('{out_path.as_posix()}')").fetchone()[0]
         print(f"[fetch_overture_places] DONE: {cnt} rows written to {out_path}")
         print("[fetch_overture_places] Next: spot-check 30 stratified rows before setting in_production=1.")
         return 0
