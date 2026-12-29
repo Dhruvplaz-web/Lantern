@@ -81,3 +81,90 @@ export function computeCorridorSupportScore(
     penaltyPts,
   };
 }
+
+/**
+ * Comparable numeric score for sorting and relative green/yellow/red ranking across
+ * the displayed routes: uses strict `safetyScore` when rated, else deterministic
+ * `computeCorridorSupportScore`. Returns `null` when no measurable data exists.
+ */
+export function getComparableRouteScore(
+  route: RouteOption,
+  walkCheck?: WalkCheckResult | null
+): number | null {
+  if (route.isOfflineSynthetic) return null;
+  if (route.hasSafetyScore !== false) return route.safetyScore;
+  return computeCorridorSupportScore(route, walkCheck)?.score ?? null;
+}
+
+export interface RouteRankPalette {
+  tier: 'highest' | 'medium' | 'lowest' | 'neutral';
+  color: string;
+  glowColor: string;
+  borderColor: string;
+  bgTint: string;
+  badgeText: string;
+}
+
+/**
+ * Maps a route's score relative to the displayed route set:
+ *   - Highest score -> Green  (#10b981)
+ *   - Middle score  -> Yellow (#f59e0b)
+ *   - Lowest score  -> Red    (#ef4444)
+ * Falls back to neutral sky blue (#38bdf8) when only 1 route exists or all scores tie.
+ */
+export function getRouteRankPalette(
+  score: number | null,
+  allScores: Array<number | null>
+): RouteRankPalette {
+  const valid = allScores.filter((s): s is number => typeof s === 'number' && Number.isFinite(s));
+  if (score === null || valid.length < 2) {
+    return {
+      tier: 'neutral',
+      color: '#38bdf8',
+      glowColor: 'rgba(56, 189, 248, 0.25)',
+      borderColor: 'rgba(56, 189, 248, 0.45)',
+      bgTint: 'rgba(56, 189, 248, 0.12)',
+      badgeText: '',
+    };
+  }
+  const max = Math.max(...valid);
+  const min = Math.min(...valid);
+  if (max === min) {
+    return {
+      tier: 'neutral',
+      color: '#38bdf8',
+      glowColor: 'rgba(56, 189, 248, 0.25)',
+      borderColor: 'rgba(56, 189, 248, 0.45)',
+      bgTint: 'rgba(56, 189, 248, 0.12)',
+      badgeText: '',
+    };
+  }
+  if (score === max) {
+    return {
+      tier: 'highest',
+      color: '#10b981',
+      glowColor: 'rgba(16, 185, 129, 0.30)',
+      borderColor: 'rgba(16, 185, 129, 0.55)',
+      bgTint: 'rgba(16, 185, 129, 0.14)',
+      badgeText: 'Safest mapped',
+    };
+  }
+  if (score === min) {
+    return {
+      tier: 'lowest',
+      color: '#ef4444',
+      glowColor: 'rgba(239, 68, 68, 0.28)',
+      borderColor: 'rgba(239, 68, 68, 0.55)',
+      bgTint: 'rgba(239, 68, 68, 0.14)',
+      badgeText: 'Lowest support',
+    };
+  }
+  return {
+    tier: 'medium',
+    color: '#f59e0b',
+    glowColor: 'rgba(245, 158, 11, 0.28)',
+    borderColor: 'rgba(245, 158, 11, 0.55)',
+    bgTint: 'rgba(245, 158, 11, 0.14)',
+    badgeText: 'Medium',
+  };
+}

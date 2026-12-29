@@ -157,10 +157,17 @@ export const App: React.FC = () => {
         const lat = parseFloat(latStr.trim());
         const lng = parseFloat(lngStr.trim());
         if (!isNaN(lat) && !isNaN(lng)) {
+          // Match a known hub instantly (~450 m) so URL links display a real place name immediately
+          const nearby = [...PAN_INDIA_LANDMARKS, ...PUNE_LANDMARKS].find(l => {
+            const dLat = (l.coordinates[0] - lat) * 111000;
+            const dLng = (l.coordinates[1] - lng) * 111000 * Math.cos((lat * Math.PI) / 180);
+            return Math.hypot(dLat, dLng) <= 450;
+          });
+          if (nearby) return { ...nearby, coordinates: [lat, lng] };
           return {
             id: `coord_${lat.toFixed(5)}_${lng.toFixed(5)}`,
-            name: `📍 Coordinates (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
-            subtitle: `Selected point: ${lat.toFixed(5)}, ${lng.toFixed(5)}`,
+            name: `Resolving location…`,
+            subtitle: `${lat.toFixed(4)}°N, ${lng.toFixed(4)}°E`,
             coordinates: [lat, lng],
             category: 'landmark'
           };
@@ -308,6 +315,34 @@ export const App: React.FC = () => {
   }, [currentLanguage]);
   const [origin, setOrigin] = useState<PuneLocation>(initialParams.origin);
   const [destination, setDestination] = useState<PuneLocation | null>(initialParams.destination);
+
+  // Replace coordinate placeholders from shared/URL links with real human-readable area names
+  useEffect(() => {
+    const isCoordPlaceholder = (loc?: PuneLocation | null) =>
+      Boolean(loc && (loc.id.startsWith('coord_') || /^(?:📍\s*)?(?:Coordinates|Location|Resolving location)/i.test(loc.name)));
+    let cancelled = false;
+    if (isCoordPlaceholder(origin)) {
+      reverseGeocode(origin.coordinates, 14)
+        .then(named => {
+          if (cancelled || named.name.startsWith('Custom Location')) return;
+          setOrigin(prev => (prev.id === origin.id ? { ...named, id: prev.id, coordinates: prev.coordinates } : prev));
+        })
+        .catch(() => {});
+    }
+    if (destination && isCoordPlaceholder(destination)) {
+      const destId = destination.id;
+      const destCoords = destination.coordinates;
+      reverseGeocode(destCoords, 14)
+        .then(named => {
+          if (cancelled || named.name.startsWith('Custom Location')) return;
+          setDestination(prev => (prev && prev.id === destId ? { ...named, id: prev.id, coordinates: prev.coordinates } : prev));
+        })
+        .catch(() => {});
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [origin.id, destination?.id]);
   const [beta, setBeta] = useState<number>(initialParams.beta);
   const [activeRouteId, setActiveRouteId] = useState<string>(initialParams.route);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);

@@ -1124,26 +1124,29 @@ export function parseCoordinates(query: string): [number, number] | null {
   return null;
 }
 
-export async function reverseGeocode(coords: [number, number]): Promise<PuneLocation> {
+export async function reverseGeocode(coords: [number, number], zoom: number = 18): Promise<PuneLocation> {
   const [lat, lng] = coords;
-  const reverseKey = `${lat.toFixed(4)}_${lng.toFixed(4)}`;
+  const reverseKey = `${zoom}_${lat.toFixed(4)}_${lng.toFixed(4)}`;
   const cachedLoc = reverseMemoryCache.get(reverseKey);
   if (cachedLoc) return cachedLoc;
 
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 3500);
-    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`, {
+    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=${zoom}&addressdetails=1`, {
       signal: controller.signal,
       headers: { 'Accept': 'application/json' }
     });
     clearTimeout(timeoutId);
     if (res.ok) {
       const data = await res.json();
-      const road = data.address?.road || data.address?.neighbourhood || data.address?.suburb;
+      const area = data.address?.suburb || data.address?.neighbourhood || data.address?.road;
       const city = data.address?.city || data.address?.town || data.address?.county || data.address?.state || 'India';
-      const name = data.name || road || `Location (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
-      const subtitle = [data.address?.suburb || road, city, data.address?.state].filter(Boolean).join(', ');
+      const rawName = zoom <= 14 ? (area || data.name) : (data.name || area);
+      const name = rawName
+        ? (city && city !== 'India' && !rawName.toLowerCase().includes(city.toLowerCase()) ? `${rawName}, ${city}` : rawName)
+        : `Location (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+      const subtitle = [data.address?.suburb || data.address?.road, city, data.address?.state].filter(Boolean).join(', ');
       const locObj: PuneLocation = {
         id: `custom_${lat.toFixed(5)}_${lng.toFixed(5)}`,
         name,

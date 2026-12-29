@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { computeCorridorSupportScore } from '../src/engine/routing/corridorSupportScore';
+import {
+  computeCorridorSupportScore,
+  getComparableRouteScore,
+  getRouteRankPalette,
+} from '../src/engine/routing/corridorSupportScore';
 import type { RouteOption } from '../src/types/routing';
 
 function makeRoute(overrides: Partial<RouteOption> = {}): RouteOption {
@@ -86,5 +90,20 @@ describe('computeCorridorSupportScore', () => {
     );
     expect(penalized!.score).toBe(base!.score - 15); // -10 incident, -5 walkability
     expect(penalized!.penaltyPts).toBe(15);
+  });
+
+  it('assigns green / yellow / red rank colors across distinct routes and neutral on single or tied sets', () => {
+    const scores = [63, 56, 48];
+    expect(getRouteRankPalette(63, scores).color).toBe('#10b981');
+    expect(getRouteRankPalette(63, scores).tier).toBe('highest');
+    expect(getRouteRankPalette(56, scores).color).toBe('#f59e0b');
+    expect(getRouteRankPalette(56, scores).tier).toBe('medium');
+    expect(getRouteRankPalette(48, scores).color).toBe('#ef4444');
+    expect(getRouteRankPalette(48, scores).tier).toBe('lowest');
+
+    expect(getRouteRankPalette(55, [55]).tier).toBe('neutral');
+    expect(getRouteRankPalette(55, [55, 55]).tier).toBe('neutral');
+    expect(getComparableRouteScore(makeRoute({ hasSafetyScore: true, safetyScore: 81 }))).toBe(81);
+    expect(getComparableRouteScore(makeRoute({ isOfflineSynthetic: true }))).toBeNull();
   });
 });

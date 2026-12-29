@@ -8,7 +8,11 @@ import { getKnownSafeHavensSync } from '../../services/liveShelterService';
 import { MapplsStatusResponse } from '../../services/mapplsRoutingService';
 import { isSameCorridor, disambiguateRouteLabel } from '../../engine/routing/routeHelpers';
 import { checkRouteNoWalkWays, hasHardNoWalkBan, type WalkCheckResult } from '../../services/walkCheckService';
-import { computeCorridorSupportScore } from '../../engine/routing/corridorSupportScore';
+import {
+  computeCorridorSupportScore,
+  getComparableRouteScore,
+  getRouteRankPalette,
+} from '../../engine/routing/corridorSupportScore';
 import { FEATURES } from '../../config/features';
 import { ErrorBoundary } from '../Common/ErrorBoundary';
 import { EvidenceCard } from './EvidenceCard';
@@ -385,16 +389,36 @@ export const RouteComparisonCard: React.FC<Props> = ({
       )}
 
       {(() => {
+        // Sort displayed route cards in descending score order (highest support first, fastest tie-break)
+        const rankedEntries = displayCards
+          .map(entry => {
+            const route = entry.primary;
+            const hasScore = !route.isOfflineSynthetic && route.hasSafetyScore !== false;
+            const support = !hasScore ? computeCorridorSupportScore(route, walkCheckById[route.id]) : null;
+            const comparableScore = getComparableRouteScore(route, walkCheckById[route.id]);
+            return { ...entry, hasScore, support, comparableScore };
+          })
+          .sort((a, b) => {
+            const sa = a.comparableScore ?? -1;
+            const sb = b.comparableScore ?? -1;
+            if (sb !== sa) return sb - sa;
+            return a.primary.durationMinutes - b.primary.durationMinutes;
+          });
+        const allComparableScores = rankedEntries.map(e => e.comparableScore);
         const takenViaNames = new Set<string>();
-        const firstManeuvers = displayCards[0]?.primary.maneuvers;
-        return displayCards.map(({ primary: route, mergedRoutes }, cardIndex) => {
-        const anyMatchedActive = displayCards.some(c => c.mergedRoutes.some(m => m.id === activeRouteId));
+        const firstManeuvers = rankedEntries[0]?.primary.maneuvers;
+        return rankedEntries.map(({ primary: route, mergedRoutes, hasScore, support, comparableScore }, cardIndex) => {
+        const anyMatchedActive = rankedEntries.some(c => c.mergedRoutes.some(m => m.id === activeRouteId));
         const isActive = anyMatchedActive ? mergedRoutes.some(m => m.id === activeRouteId) : cardIndex === 0;
-        const hasScore = !route.isOfflineSynthetic && route.hasSafetyScore !== false;
-        const support = !hasScore ? computeCorridorSupportScore(route, walkCheckById[route.id]) : null;
+        const rankPalette = getRouteRankPalette(comparableScore, allComparableScores);
         const ringValue = hasScore ? route.safetyScore : support ? support.score : null;
-        const scoreColor = hasScore ? getScoreColor(route.safetyScore) : 'var(--text-muted)';
-        const ringColor = hasScore ? scoreColor : support ? '#38bdf8' : 'var(--text-muted)';
+        const ringColor = rankPalette.tier !== 'neutral'
+          ? rankPalette.color
+          : hasScore
+            ? getScoreColor(route.safetyScore)
+            : support
+              ? '#38bdf8'
+              : 'var(--text-muted)';
         const badge = getRouteBadge(route.routeType);
         const mergedRoleBadges = mergedRoutes.length > 1
           ? mergedRoutes.map(m => getRouteBadge(m.routeType))
@@ -422,8 +446,17 @@ export const RouteComparisonCard: React.FC<Props> = ({
             key={route.id}
             data-testid={`route-card-${route.id}`}
             data-engine-source={route.engineSource || 'osrm'}
+            data-rank-tier={rankPalette.tier}
             onClick={() => onSelectRoute(route.id)}
             className={`gmaps-route-card ${isActive ? 'active' : ''}`}
+            style={
+              rankPalette.tier !== 'neutral'
+                ? {
+                    borderColor: isActive ? rankPalette.color : rankPalette.borderColor,
+                    boxShadow: isActive ? `0 0 0 1px ${rankPalette.color}, 0 8px 24px ${rankPalette.glowColor}` : undefined,
+                  }
+                : undefined
+            }
             aria-label={`${mergedRoleBadges.map(b => b.label).join(' / ') || route.name}: ${route.durationMinutes} ${t.minutes}, ${(route.distanceMeters / 1000).toFixed(1)} km, ${hasScore ? `safety score ${route.safetyScore} out of 100` : 'safety unknown'}`}
           >
             {/* Top Row: Real accessible select button (keeps aria-pressed without nesting buttons inside role=button) */}
@@ -438,13 +471,34 @@ export const RouteComparisonCard: React.FC<Props> = ({
               style={{ width: '100%', background: 'transparent', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit', color: 'inherit' }}
             >
               <div>
-                <div style={{ display: 'flex', alignItems: 'baseline' }}>
-                  <span className={`gmaps-route-time ${route.routeType === 'safe' ? 'time-safe' : route.routeType === 'fastest' ? 'time-fastest' : 'time-balanced'}`}>
+                <div style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '4px' }}>
+                  <span
+                    className={`gmaps-route-time ${route.routeType === 'safe' ? 'time-safe' : route.routeType === 'fastest' ? 'time-fastest' : 'time-balanced'}`}
+                    style={rankPalette.tier !== 'neutral' ? { color: rankPalette.color } : undefined}
+                  >
                     {route.durationMinutes} {t.minutes}
                   </span>
                   <span className="gmaps-route-dist mono-num">
                     {(route.distanceMeters / 1000).toFixed(1)} km
                   </span>
+                  {rankPalette.badgeText && (
+                    <span
+                      data-testid={`rank-tier-pill-${route.id}`}
+                      style={{
+                        fontSize: '9px',
+                        fontWeight: 800,
+                        padding: '1px 6px',
+                        borderRadius: '999px',
+                        color: rankPalette.color,
+                        backgroundColor: rankPalette.bgTint,
+                        border: `1px solid ${rankPalette.borderColor}`,
+                        whiteSpace: 'nowrap',
+                        alignSelf: 'center',
+                      }}
+                    >
+                      {rankPalette.badgeText}
+                    </span>
+                  )}
                 </div>
 
                 {viaName && (
@@ -481,7 +535,7 @@ export const RouteComparisonCard: React.FC<Props> = ({
                     r={radius}
                     style={{
                       fill: 'none',
-                      stroke: !hasScore && support ? 'rgba(56, 189, 248, 0.25)' : 'rgba(255, 255, 255, 0.12)',
+                      stroke: rankPalette.tier !== 'neutral' ? rankPalette.bgTint : !hasScore && support ? 'rgba(56, 189, 248, 0.25)' : 'rgba(255, 255, 255, 0.12)',
                       strokeWidth: 3.5,
                       strokeDasharray: !hasScore && support ? '3 2' : undefined,
                     }}
@@ -718,9 +772,9 @@ export const RouteComparisonCard: React.FC<Props> = ({
               {!hasScore && support && (
                 <span
                   data-testid={`support-score-label-${route.id}`}
-                  style={{ fontWeight: 700, color: '#7dd3fc' }}
+                  style={{ fontWeight: 700, color: rankPalette.tier !== 'neutral' ? rankPalette.color : '#7dd3fc' }}
                 >
-                  · {support.label} · Not a safety guarantee
+                  {support.label} · Not a safety guarantee
                 </span>
               )}
               {hasScore && (

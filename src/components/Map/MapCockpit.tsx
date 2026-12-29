@@ -16,6 +16,7 @@ import {
 import { Layers, ChevronDown, Check, Compass, Navigation, X } from 'lucide-react';
 import { NavigationCockpitHud } from '../Navigation/NavigationCockpitHud';
 import { getRouteVisualStyle } from '../../utils/routeVisuals';
+import { getComparableRouteScore, getRouteRankPalette } from '../../engine/routing/corridorSupportScore';
 import { FEATURES } from '../../config/features';
 import { checkRouteNoWalkWays, hasHardNoWalkBan } from '../../services/walkCheckService';
 
@@ -569,19 +570,25 @@ export const MapCockpit: React.FC<Props> = ({
     routesGroup.clearLayers();
     markersGroup.clearLayers();
 
-    // 1. Draw Inactive Alternative Routes faint and underneath the active route
+    // Compute shared Green / Yellow / Red relative rank palette matching RouteComparisonCard
+    const allDisplayedRoutes = [activeRoute, ...alternativeRoutes].filter(r => r.coordinates && r.coordinates.length > 1);
+    const allDisplayedScores = allDisplayedRoutes.map(r => getComparableRouteScore(r));
+
+    // 1. Draw Inactive Alternative Routes clearly underneath the active route using matching G/Y/R rank colors
     alternativeRoutes.forEach((alt) => {
       if (!alt.coordinates || alt.coordinates.length < 2) return;
       const altStyle = getRouteVisualStyle(alt);
+      const altRank = getRouteRankPalette(getComparableRouteScore(alt), allDisplayedScores);
+      const altLineColor = altRank.tier !== 'neutral' ? altRank.color : altStyle.altColor;
       const altScoreText = alt.isOfflineSynthetic
         ? 'no score (offline estimate)'
         : altStyle.isUnrated
-          ? 'Safety unknown'
+          ? (altRank.badgeText ? `Safety unknown · ${altRank.badgeText} (${getComparableRouteScore(alt)} SUP)` : 'Safety unknown')
           : `safety estimate ${alt.safetyScore}/100`;
       const altPolyline = L.polyline(alt.coordinates, {
-        color: altStyle.altColor,
-        weight: 3.5,
-        dashArray: '5, 7',
+        color: altLineColor,
+        weight: altRank.tier !== 'neutral' ? 5 : 3.5,
+        dashArray: altRank.tier !== 'neutral' ? undefined : '5, 7',
         opacity: 0.45,
         lineCap: 'round',
         lineJoin: 'round'
@@ -612,7 +619,11 @@ export const MapCockpit: React.FC<Props> = ({
         });
       }
       const routeStyle = getRouteVisualStyle(activeRoute);
-      const { glowColor, mainColor, isUnrated, isLowSafety } = routeStyle;
+      const activeRank = getRouteRankPalette(getComparableRouteScore(activeRoute), allDisplayedScores);
+      const isUnrated = routeStyle.isUnrated;
+      const isLowSafety = activeRank.tier === 'lowest' || routeStyle.isLowSafety;
+      const mainColor = activeRank.tier !== 'neutral' ? activeRank.color : routeStyle.mainColor;
+      const glowColor = activeRank.tier !== 'neutral' ? activeRank.glowColor : routeStyle.glowColor;
 
       // Glow Polyline (Visual ambient aura - non-interactive so dragging never blocks)
       const glowPolyline = L.polyline(activeRoute.coordinates, {
