@@ -8,6 +8,7 @@ import { getKnownSafeHavensSync } from '../../services/liveShelterService';
 import { MapplsStatusResponse } from '../../services/mapplsRoutingService';
 import { isSameCorridor, disambiguateRouteLabel } from '../../engine/routing/routeHelpers';
 import { checkRouteNoWalkWays, hasHardNoWalkBan, type WalkCheckResult } from '../../services/walkCheckService';
+import { computeCorridorSupportScore } from '../../engine/routing/corridorSupportScore';
 import { FEATURES } from '../../config/features';
 import { ErrorBoundary } from '../Common/ErrorBoundary';
 import { EvidenceCard } from './EvidenceCard';
@@ -390,7 +391,10 @@ export const RouteComparisonCard: React.FC<Props> = ({
         const anyMatchedActive = displayCards.some(c => c.mergedRoutes.some(m => m.id === activeRouteId));
         const isActive = anyMatchedActive ? mergedRoutes.some(m => m.id === activeRouteId) : cardIndex === 0;
         const hasScore = !route.isOfflineSynthetic && route.hasSafetyScore !== false;
+        const support = !hasScore ? computeCorridorSupportScore(route, walkCheckById[route.id]) : null;
+        const ringValue = hasScore ? route.safetyScore : support ? support.score : null;
         const scoreColor = hasScore ? getScoreColor(route.safetyScore) : 'var(--text-muted)';
+        const ringColor = hasScore ? scoreColor : support ? '#38bdf8' : 'var(--text-muted)';
         const badge = getRouteBadge(route.routeType);
         const mergedRoleBadges = mergedRoutes.length > 1
           ? mergedRoutes.map(m => getRouteBadge(m.routeType))
@@ -405,7 +409,7 @@ export const RouteComparisonCard: React.FC<Props> = ({
         // Circular gauge parameters
         const radius = 18;
         const circumference = 2 * Math.PI * radius;
-        const strokeDashoffset = hasScore ? circumference - (route.safetyScore / 100) * circumference : circumference;
+        const strokeDashoffset = ringValue !== null ? circumference - (ringValue / 100) * circumference : circumference;
 
         // Dynamic safety dimensions for Danger Graph
         const lightingPct = Math.round(route.factors.lighting * 100);
@@ -450,32 +454,44 @@ export const RouteComparisonCard: React.FC<Props> = ({
                 )}
               </div>
 
-              {/* Radial Circular Safety Index Ring */}
+              {/* Radial Circular Safety / Mapped Support Ring */}
               <div
                 className="score-radial-wrapper"
-                title={hasScore ? `Estimated safety score: ${route.safetyScore}/100` : (route.scoreUnavailableReason || 'No score: offline straight-line estimate')}
-                style={{ width: '44px', height: '44px', minWidth: '44px', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
+                data-testid={`score-ring-${route.id}`}
+                title={
+                  hasScore
+                    ? `Estimated safety score: ${route.safetyScore}/100`
+                    : support
+                      ? `Mapped support score: ${support.score}/100 (NOT a safety guarantee — emergency ${support.emergencyPct}%, main road ${support.mainRoadPct}%, open places ${support.openPct}%, lit ${support.litPct ?? 0}% mapped${support.penaltyPts > 0 ? `, -${support.penaltyPts} penalty` : ''})`
+                      : (route.scoreUnavailableReason || 'No score: offline straight-line estimate')
+                }
+                style={{ width: '48px', height: '48px', minWidth: '48px', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
               >
                 <svg
                   className="score-radial-svg"
                   viewBox="0 0 44 44"
-                  width="44"
-                  height="44"
-                  style={{ width: '44px', height: '44px', transform: 'rotate(-90deg)', display: 'block' }}
+                  width="48"
+                  height="48"
+                  style={{ width: '48px', height: '48px', transform: 'rotate(-90deg)', display: 'block' }}
                 >
                   <circle
                     className="score-radial-bg"
                     cx="22"
                     cy="22"
                     r={radius}
-                    style={{ fill: 'none', stroke: 'rgba(255, 255, 255, 0.12)', strokeWidth: 3.5 }}
+                    style={{
+                      fill: 'none',
+                      stroke: !hasScore && support ? 'rgba(56, 189, 248, 0.25)' : 'rgba(255, 255, 255, 0.12)',
+                      strokeWidth: 3.5,
+                      strokeDasharray: !hasScore && support ? '3 2' : undefined,
+                    }}
                   />
                   <circle
                     className="score-radial-progress"
                     cx="22"
                     cy="22"
                     r={radius}
-                    stroke={scoreColor}
+                    stroke={ringColor}
                     strokeDasharray={circumference}
                     strokeDashoffset={strokeDashoffset}
                     style={{ fill: 'none', strokeWidth: 3.5, strokeLinecap: 'round', transition: 'stroke-dashoffset 0.6s ease' }}
@@ -483,9 +499,33 @@ export const RouteComparisonCard: React.FC<Props> = ({
                 </svg>
                 <div
                   className="score-radial-text"
-                  style={{ position: 'absolute', fontSize: '12px', fontWeight: 800, color: scoreColor, fontFamily: 'monospace' }}
+                  style={{
+                    position: 'absolute',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    lineHeight: 1,
+                    color: ringColor,
+                    fontFamily: 'monospace',
+                  }}
                 >
-                  {hasScore ? route.safetyScore : '—'}
+                  <span style={{ fontSize: '12px', fontWeight: 800 }}>
+                    {ringValue !== null ? ringValue : '—'}
+                  </span>
+                  {!hasScore && support && (
+                    <span
+                      style={{
+                        fontSize: '7px',
+                        fontWeight: 700,
+                        letterSpacing: '0.04em',
+                        color: 'rgba(186, 230, 253, 0.9)',
+                        marginTop: '1px',
+                      }}
+                    >
+                      SUP
+                    </span>
+                  )}
                 </div>
               </div>
             </button>
@@ -648,31 +688,46 @@ export const RouteComparisonCard: React.FC<Props> = ({
               )}
             </div>
 
-            {/* P6: Show data coverage, source, and explicit "Not enough data to rate" on every card */}
+            {/* Compact 1-line coverage & mapped support summary (full source metadata lives in EvidenceCard) */}
             <div
               data-testid={`route-coverage-${route.id}`}
+              title={`${route.scoreUnavailableReason ? `${route.scoreUnavailableReason} · ` : ''}Source: ${route.dataSourceLabel || (route.engineSource === 'lantern_city_graph' ? 'Lantern night map (OpenStreetMap)' : 'OpenStreetMap Overpass')}`}
               style={{
                 fontSize: '10px',
-                color: hasScore ? 'var(--text-muted)' : '#fde68a',
+                color: hasScore ? 'var(--text-muted)' : '#bae6fd',
                 marginBottom: '6px',
                 display: 'flex',
                 flexWrap: 'wrap',
                 gap: '6px',
-                alignItems: 'center'
+                alignItems: 'center',
+                lineHeight: 1.35,
               }}
             >
               {!hasScore && (
-                <span style={{ fontWeight: 700 }}>
-                  {route.scoreUnavailableReason || 'Not enough data to rate'}
+                <span style={{ fontWeight: 700, color: '#fde68a' }}>
+                  {route.scoreUnavailableReason?.includes('Not enough data to rate')
+                    ? 'Not enough data to rate'
+                    : (route.scoreUnavailableReason || 'Not enough data to rate')}
                 </span>
               )}
-              <span>
+              <span style={{ color: 'var(--text-muted)' }}>
                 {typeof route.litCoveragePct === 'number'
-                  ? `Lit data: ${route.litCoveragePct}%`
-                  : 'Lit data: night map / OSM'}
-                {' · '}
-                Source: {route.dataSourceLabel || (route.engineSource === 'lantern_city_graph' ? 'Lantern night map (OpenStreetMap)' : 'OpenStreetMap Overpass')}
+                  ? `Lit ${route.litCoveragePct}% mapped`
+                  : 'Lit unknown'}
               </span>
+              {!hasScore && support && (
+                <span
+                  data-testid={`support-score-label-${route.id}`}
+                  style={{ fontWeight: 700, color: '#7dd3fc' }}
+                >
+                  · {support.label} · Not a safety guarantee
+                </span>
+              )}
+              {hasScore && (
+                <span style={{ color: 'var(--text-muted)' }}>
+                  · {route.dataSourceLabel || (route.engineSource === 'lantern_city_graph' ? 'Lantern night map (OSM)' : 'OpenStreetMap')}
+                </span>
+              )}
             </div>
 
             {route.travelProfile === 'pedestrian' &&
@@ -718,34 +773,36 @@ export const RouteComparisonCard: React.FC<Props> = ({
                 <div
                   data-testid={`no-walk-check-${route.id}`}
                   role="note"
+                  title={flagged ? `${reasonText} (${wc.flaggedPct}% of checked length)` : `Checked ${wc.checkedLengthM} m; unmapped gates are not detected.`}
                   style={{
                     marginBottom: '6px',
-                    padding: '6px 8px',
+                    padding: '4px 8px',
                     borderRadius: '6px',
                     backgroundColor: hardBan
                       ? 'rgba(239, 68, 68, 0.14)'
                       : flagged
-                        ? 'rgba(245, 158, 11, 0.12)'
+                        ? 'rgba(245, 158, 11, 0.10)'
                         : 'rgba(16, 185, 129, 0.08)',
                     border: hardBan
                       ? '1px solid rgba(239, 68, 68, 0.45)'
                       : flagged
-                        ? '1px solid rgba(245, 158, 11, 0.4)'
+                        ? '1px solid rgba(245, 158, 11, 0.35)'
                         : '1px solid rgba(16, 185, 129, 0.25)',
                     color: hardBan ? '#fecaca' : flagged ? '#fde68a' : '#a7f3d0',
                     fontSize: '10px',
-                    lineHeight: 1.35,
+                    lineHeight: 1.3,
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
                   }}
                 >
                   {flagged ? (
                     <>
-                      <strong>{hardBan ? 'Mapped no-walk segment:' : 'Possible private/gated stretch:'}</strong>{' '}
-                      {wc.flaggedLengthM} m ({wc.flaggedPct}%) — {reasonText}. Verify on ground before walking.
+                      <strong>{hardBan ? 'No-walk:' : 'Gate/private:'}</strong>{' '}
+                      {wc.flaggedLengthM} m — verify on ground
                     </>
                   ) : (
-                    <>
-                      OSM no-walk check: 0 m flagged across {wc.checkedLengthM} m (unmapped gates not detected).
-                    </>
+                    <>No-walk check: 0 m flagged (unmapped gates not detected)</>
                   )}
                 </div>
               );
@@ -974,42 +1031,34 @@ export const RouteComparisonCard: React.FC<Props> = ({
                   </div>
                 )}
 
-                {/* Long stretch without indexed havens (data-derived; may reflect missing data, not danger) */}
+                {/* Compact gap pill (data-derived; may reflect missing data, not danger) */}
                 {shelterMetrics.shelterDesert.hasDesert && (
-                  <div style={{
-                    marginTop: '8px',
-                    padding: '7px 10px',
-                    borderRadius: '6px',
-                    backgroundColor: 'rgba(245, 158, 11, 0.12)',
-                    border: '1px solid rgba(245, 158, 11, 0.4)',
-                    color: '#fde68a',
-                    fontSize: '11px',
-                    lineHeight: 1.35,
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: '6px',
-                    boxSizing: 'border-box',
-                    width: '100%',
-                    overflow: 'hidden'
-                  }}>
-                    <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: '1px', color: 'var(--accent-amber)' }} />
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
-                        <span>{pick('Long stretch without indexed havens', 'लंबा हिस्सा: कोई दर्ज आश्रय नहीं', 'लांब भाग: नोंदलेले निवारे नाहीत')}</span>
-                        {shelterMetrics.shelterDesert.desertSpanKm > 0 && (
-                          <span style={{ fontSize: '9px', padding: '1px 4px', borderRadius: '3px', backgroundColor: 'rgba(245,158,11,0.3)', color: '#fff' }}>
-                            {shelterMetrics.shelterDesert.desertSpanKm} km
-                          </span>
-                        )}
-                      </div>
-                      <div style={{ fontSize: '10px', marginTop: '2px', wordBreak: 'break-word' }}>
-                        {pick(
-                          'No indexed police station, hospital or shelter within 650 m along this stretch. Haven data may be incomplete here.',
-                          'इस हिस्से में 650 मी. के भीतर कोई दर्ज पुलिस स्टेशन, अस्पताल या आश्रय नहीं मिला। यहाँ डेटा अधूरा हो सकता है।',
-                          'या भागात ६५० मीटरच्या आत नोंदलेले पोलीस ठाणे, रुग्णालय किंवा निवारा सापडला नाही. येथे माहिती अपूर्ण असू शकते.'
-                        )}
-                      </div>
-                    </div>
+                  <div
+                    role="note"
+                    title="No indexed police station, hospital or shelter within 650 m along this stretch. Haven data may be incomplete here."
+                    style={{
+                      marginTop: '6px',
+                      padding: '4px 8px',
+                      borderRadius: '6px',
+                      backgroundColor: 'rgba(245, 158, 11, 0.10)',
+                      border: '1px solid rgba(245, 158, 11, 0.35)',
+                      color: '#fde68a',
+                      fontSize: '10px',
+                      lineHeight: 1.3,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      maxWidth: '100%',
+                    }}
+                  >
+                    <AlertTriangle size={12} style={{ flexShrink: 0, color: 'var(--accent-amber)' }} aria-hidden="true" />
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {pick(
+                        `No haven gap: ${shelterMetrics.shelterDesert.desertSpanKm} km · data may be incomplete`,
+                        `आश्रय अंतर: ${shelterMetrics.shelterDesert.desertSpanKm} किमी · डेटा अधूरा हो सकता है`,
+                        `निवारा अंतर: ${shelterMetrics.shelterDesert.desertSpanKm} किमी · डेटा अपूर्ण असू शकतो`
+                      )}
+                    </span>
                   </div>
                 )}
 
@@ -1038,13 +1087,21 @@ export const RouteComparisonCard: React.FC<Props> = ({
                   </div>
                 )}
                 {route.reasons.length > 0 && (
-                  <ul
+                  <details
                     data-testid={`route-reasons-${route.id}`}
-                    aria-label="Why this route"
-                    style={{ margin: '8px 0 0', padding: '0 0 0 16px', fontSize: '10.5px', lineHeight: 1.45, color: 'var(--text-secondary)' }}
+                    style={{ marginTop: '6px', fontSize: '10px', color: 'var(--text-muted)' }}
+                    onClick={(e) => e.stopPropagation()}
                   >
-                    {route.reasons.slice(0, 4).map((r, i) => <li key={i}>{r}</li>)}
-                  </ul>
+                    <summary style={{ cursor: 'pointer', fontWeight: 600, color: 'var(--text-secondary)', listStylePosition: 'inside' }}>
+                      {pick('Route notes', 'मार्ग विवरण', 'मार्ग तपशील')}
+                    </summary>
+                    <ul
+                      aria-label="Why this route"
+                      style={{ margin: '4px 0 0', padding: '0 0 0 16px', fontSize: '10px', lineHeight: 1.4, color: 'var(--text-secondary)' }}
+                    >
+                      {route.reasons.slice(0, 4).map((r, i) => <li key={i}>{r}</li>)}
+                    </ul>
+                  </details>
                 )}
       </>
             )}
@@ -1055,10 +1112,11 @@ export const RouteComparisonCard: React.FC<Props> = ({
                 <div
                   data-testid="pre-nav-web-limit-note"
                   style={{
-                    marginTop: '8px',
-                    fontSize: '10px',
-                    lineHeight: 1.35,
+                    marginTop: '6px',
+                    fontSize: '9.5px',
+                    lineHeight: 1.3,
                     color: 'var(--text-muted)',
+                    opacity: 0.85,
                   }}
                 >
                   {pick(

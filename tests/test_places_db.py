@@ -170,6 +170,54 @@ class TestPlacesDbAdapter(unittest.TestCase):
             self.assertEqual(len(kamla), 1)
             self.assertIn("Surya Sahyadri Hospital", names)
 
+    def test_enriched_schema_excludes_doubtful_hospitals_and_labels_overture_phones(self):
+        tmp = tempfile.NamedTemporaryFile(suffix=".sqlite", delete=False)
+        tmp.close()
+        try:
+            conn = sqlite3.connect(tmp.name)
+            conn.executescript(
+                """
+                CREATE TABLE places (
+                    id INTEGER PRIMARY KEY, source TEXT, category TEXT, name TEXT,
+                    lat REAL, lon REAL, district TEXT, state TEXT,
+                    opening_hours TEXT, phone TEXT, source_date TEXT,
+                    licence TEXT, tags_json TEXT, coord_shared INTEGER DEFAULT 0,
+                    is_doubtful_hospital INTEGER DEFAULT 0, emergency_flag INTEGER DEFAULT 0
+                );
+                INSERT INTO places VALUES (1, 'overture', 'police', 'Overture PS', 18.530, 73.852, 'Pune', 'Maharashtra', '', '+912027472218', '2026-12-16', 'CDLA-Permissive-2.0', '{}', 0, 0, 0);
+                INSERT INTO places VALUES (2, 'overture', 'hospital', 'Laser Aesthetic Clinic', 18.531, 73.853, 'Pune', 'Maharashtra', '', '+912012345678', '2026-12-16', 'CDLA-Permissive-2.0', '{}', 0, 1, 0);
+                INSERT INTO places VALUES (3, 'osm', 'hospital', 'Real Emergency Hospital', 18.532, 73.854, 'Pune', 'Maharashtra', '24/7', '+912026128000', '2026-12', 'ODbL-1.0', '{"emergency":"yes"}', 0, 0, 1);
+                INSERT INTO places VALUES (4, 'overture', 'hospital', 'Unlicensed Hosp', 18.533, 73.855, 'Pune', 'Maharashtra', '', '', '2026-12-16', '', '{}', 0, 0, 0);
+                INSERT INTO places VALUES (5, 'overture', 'police', 'Pune Police and Military Stores', 18.530, 73.853, 'Pune', 'Maharashtra', '', '+912024463693', '2026-12-16', 'CDLA-Permissive-2.0', '{}', 0, 0, 0);
+                INSERT INTO places VALUES (6, 'overture', 'hospital', 'Shashwat Ayurveda', 18.531, 73.852, 'Pune', 'Maharashtra', '', '+918796032960', '2026-12-16', 'CDLA-Permissive-2.0', '{}', 0, 0, 0);
+                INSERT INTO places VALUES (7, 'overture', 'hospital', 'NM Wadia Hospital Shukrawarpeth', 18.510, 73.856, 'Pune', 'Maharashtra', '', '+912024444800', '2026-12-16', 'CDLA-Permissive-2.0', '{}', 0, 0, 0);
+                """
+            )
+            conn.commit()
+            conn.close()
+            with patch.dict(os.environ, {"LANTERN_PLACES_DB": tmp.name}):
+                st = places_db_status()
+                self.assertTrue(st["connected"])
+                self.assertEqual(st["production_places"], 5)
+
+                res = query_places_db_havens(18.525, 73.853, radius_meters=5000)
+                names = [h["name"] for h in res]
+                self.assertIn("Overture PS", names)
+                self.assertIn("Real Emergency Hospital", names)
+                self.assertIn("NM Wadia Hospital Shukrawarpeth", names)
+                self.assertNotIn("Laser Aesthetic Clinic", names)
+                self.assertNotIn("Unlicensed Hosp", names)
+                self.assertNotIn("Pune Police and Military Stores", names)
+                self.assertNotIn("Shashwat Ayurveda", names)
+
+                ps = next(h for h in res if h["name"] == "Overture PS")
+                self.assertIn("Phone unverified (Overture)", ps["facilities"])
+
+                hosp = next(h for h in res if h["name"] == "Real Emergency Hospital")
+                self.assertEqual(hosp["facilities"].count("Emergency dept (OSM)"), 1)
+        finally:
+            os.unlink(tmp.name)
+
 
 if __name__ == "__main__":
     unittest.main()

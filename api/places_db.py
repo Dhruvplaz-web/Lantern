@@ -26,6 +26,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _DEFAULT_DB_PATH = _REPO_ROOT / "data" / "lantern_places.sqlite"
+_ENRICHED_DB_PATH = _REPO_ROOT / "data" / "enriched_havens.sqlite"
 
 # Map curated DB categories -> SafeHavenType (strictly excluding health_sub_center and street_lamp)
 _CATEGORY_MAP: Dict[str, Tuple[str, str]] = {
@@ -44,6 +45,9 @@ _CATEGORY_MAP: Dict[str, Tuple[str, str]] = {
 _SOURCE_LABELS: Dict[str, str] = {
     "osm": "OpenStreetMap (ODbL)",
     "nic_health": "NIC Health Directory (GODL-India)",
+    "overture": "Overture Maps 2026-12-16 (CDLA-Permissive-2.0)",
+    "india_urban_rail_2026": "OpenStreetMap Urban Rail (ODbL)",
+    "sbm_toilets_2026": "Swachh Bharat Mission (CC0 compilation)",
 }
 
 # Per-haven-type fetch quotas so police and hospitals are never crowded out by pharmacies/fuel
@@ -58,10 +62,19 @@ _TYPE_QUOTAS: Dict[str, int] = {
 
 def resolve_places_db_path() -> Optional[Path]:
     raw = os.getenv("LANTERN_PLACES_DB", "").strip()
-    candidate = Path(raw) if raw else _DEFAULT_DB_PATH
-    if candidate.is_file():
-        return candidate
+    if raw:
+        candidate = Path(raw)
+        return candidate if candidate.is_file() else None
+    if _ENRICHED_DB_PATH.is_file():
+        return _ENRICHED_DB_PATH
+    if _DEFAULT_DB_PATH.is_file():
+        return _DEFAULT_DB_PATH
     return None
+
+
+def _is_enriched_schema(conn: sqlite3.Connection) -> bool:
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(places)").fetchall()}
+    return "is_doubtful_hospital" in cols
 
 
 def _connect_ro(path: Path) -> sqlite3.Connection:
@@ -94,13 +107,18 @@ def places_db_status() -> Dict[str, Any]:
     if path:
         try:
             with closing(_connect_ro(path)) as conn:
-                total = conn.execute(
-                    """
-                    SELECT COUNT(*) FROM places p
-                    JOIN sources s ON s.source = p.source
-                    WHERE p.in_production = 1 AND s.licence_cleared = 1
-                    """
-                ).fetchone()[0]
+                if _is_enriched_schema(conn):
+                    total = conn.execute(
+                        "SELECT COUNT(*) FROM places WHERE is_doubtful_hospital = 0 AND COALESCE(licence, '') != ''"
+                    ).fetchone()[0]
+                else:
+                    total = conn.execute(
+                        """
+                        SELECT COUNT(*) FROM places p
+                        JOIN sources s ON s.source = p.source
+                        WHERE p.in_production = 1 AND s.licence_cleared = 1
+                        """
+                    ).fetchone()[0]
             return {"connected": True, "backend": "sqlite", "path": str(path.name), "production_places": int(total)}
         except Exception as exc:
             return {"connected": False, "backend": "sqlite", "error": type(exc).__name__, "production_places": 0}
@@ -147,6 +165,19 @@ def _build_address(row: Any, tags: Dict[str, Any]) -> str:
         if val and val.lower() not in {p.lower() for p in parts}:
             parts.append(val)
     return ", ".join(parts) if parts else "India"
+
+
+# Word-boundary filters for noisy Overture Maps emergency POIs (never substring LIKE, so "Peth" stays safe)
+_NON_EMERGENCY_POLICE_RE = re.compile(
+    r"\b(?:stores?|shops?|uniforms?|tailors?|academy|ground|mess|museum|quarters?|colony|club|barracks?)\b",
+    re.IGNORECASE,
+)
+_NON_EMERGENCY_HOSP_RE = re.compile(
+    r"\b(?:ayurved\w*|panchakarma|homeo\w*|homoeo\w*|unani|dental|tooth|teeth|optical|optician|"
+    r"skin|hair|derma\w*|cosmetic|aesthetic|laser|physio\w*|endoscop\w*|patholog\w*|sonograph\w*|"
+    r"diagnostic|ivf|fertility|piles|yoga|rehab|vet\w*|veterinary|animal|pet\s+clinic|pharmacy)\b",
+    re.IGNORECASE,
+)
 
 
 def _row_get(row: Any, key: str, default: Any = None) -> Any:
@@ -211,6 +242,11 @@ def _format_and_dedupe_rows(
         mapped_type, default_label = mapped_info
         tags = _parse_tags(_row_get(row, "tags"))
         raw_name = (row["name"] or "").strip()
+        if row["source"] == "overture" and raw_name:
+            if mapped_type == "police" and _NON_EMERGENCY_POLICE_RE.search(raw_name):
+                continue
+            if mapped_type == "hospital" and _NON_EMERGENCY_HOSP_RE.search(raw_name):
+                continue
         if raw_name:
             name = raw_name
         else:
@@ -251,6 +287,10 @@ def _format_and_dedupe_rows(
         coord_shared = bool(_row_get(row, "coord_shared", 0))
         if coord_shared:
             facilities.append("Approximate pin (shared coord)")
+        if row["source"] == "overture" and raw_phone:
+            facilities.append("Phone unverified (Overture)")
+        if _row_get(row, "emergency_flag", 0) and "Emergency dept (OSM)" not in facilities:
+            facilities.append("Emergency dept (OSM)")
 
         haven: Dict[str, Any] = {
             "id": f"places_{row['id']}",
@@ -307,7 +347,9 @@ def _format_and_dedupe_rows(
 
 def query_area_road_stats(lat: float, lon: float, radius_meters: int = 5000) -> Dict[str, Any]:
     """Reads real OSM road lighting & sidewalk coverage from `road_cells` (strictly read-only)."""
-    path = resolve_places_db_path()
+    raw = os.getenv("LANTERN_PLACES_DB", "").strip()
+    candidates = [Path(raw)] if raw else [_DEFAULT_DB_PATH, _ENRICHED_DB_PATH]
+    path = next((p for p in candidates if p.is_file()), None)
     if not path:
         return {"available": False, "source": None}
 
@@ -423,21 +465,45 @@ def query_places_db_havens(
     if path:
         placeholders = ",".join("?" for _ in categories)
         params: List[Any] = [*categories, min_lat, max_lat, min_lon, max_lon]
-        sql = f"""
-            SELECT p.id, p.source, p.category, p.name, p.lat, p.lon,
-                   p.district, p.state, p.opening_hours, p.phone, p.source_date,
-                   p.tags, p.coord_shared
-            FROM places p
-            JOIN sources s ON s.source = p.source
-            WHERE p.in_production = 1
-              AND s.licence_cleared = 1
-              AND p.category IN ({placeholders})
-              AND p.lat BETWEEN ? AND ?
-              AND p.lon BETWEEN ? AND ?
-            LIMIT 800
-        """
         try:
             with closing(_connect_ro(path)) as conn:
+                if _is_enriched_schema(conn):
+                    sql = f"""
+                        SELECT p.id, p.source, p.category, p.name, p.lat, p.lon,
+                               p.district, p.state, p.opening_hours, p.phone, p.source_date,
+                               p.tags_json AS tags, p.coord_shared, p.emergency_flag
+                        FROM places p
+                        WHERE p.is_doubtful_hospital = 0
+                          AND COALESCE(p.licence, '') != ''
+                          AND p.category IN ({placeholders})
+                          AND p.lat BETWEEN ? AND ?
+                          AND p.lon BETWEEN ? AND ?
+                        ORDER BY CASE p.category
+                          WHEN 'police' THEN 0
+                          WHEN 'fire_station' THEN 1
+                          WHEN 'hospital' THEN 2
+                          WHEN 'health_district_hospital' THEN 2
+                          WHEN 'health_taluk_hospital' THEN 2
+                          WHEN 'pharmacy' THEN 3
+                          WHEN 'fuel' THEN 4
+                          ELSE 5
+                        END
+                        LIMIT 2500
+                    """
+                else:
+                    sql = f"""
+                        SELECT p.id, p.source, p.category, p.name, p.lat, p.lon,
+                               p.district, p.state, p.opening_hours, p.phone, p.source_date,
+                               p.tags, p.coord_shared
+                        FROM places p
+                        JOIN sources s ON s.source = p.source
+                        WHERE p.in_production = 1
+                          AND s.licence_cleared = 1
+                          AND p.category IN ({placeholders})
+                          AND p.lat BETWEEN ? AND ?
+                          AND p.lon BETWEEN ? AND ?
+                        LIMIT 800
+                    """
                 rows = conn.execute(sql, params).fetchall()
         except Exception:
             return []

@@ -260,13 +260,13 @@ def build() -> int:
                 grid.setdefault(key, []).append(rec)
                 stats["base_kept"] += 1
 
-        def find_match(cat: str, name: str, lat: float, lon: float, max_m: float = 150.0) -> Optional[dict]:
+        def find_match(cat: str, name: str, lat: float, lon: float, max_m: float = 150.0, ignore_name: bool = False) -> Optional[dict]:
             gy, gx = int(lat * 500), int(lon * 500)
             for dy in (-1, 0, 1):
                 for dx in (-1, 0, 1):
                     for cand in grid.get((cat, gy + dy, gx + dx), ()):
                         if haversine_m(lat, lon, cand["lat"], cand["lon"]) <= max_m:
-                            if names_match(name, cand["name"]):
+                            if ignore_name or names_match(name, cand["name"]):
                                 return cand
             return None
 
@@ -406,7 +406,8 @@ def build() -> int:
                 if not valid_india_coord(lat, lon):
                     continue
                 nm = str(nm or "").strip()
-                m = find_match("metro_station", nm, lat, lon, 200.0)
+                # Metro station names frequently mix English and Devanagari across sources; dedup by 250 m proximity.
+                m = find_match("metro_station", nm, lat, lon, 250.0, ignore_name=True)
                 if m is not None:
                     if nm_hi and not m["name_hi"]:
                         m["name_hi"] = str(nm_hi)
