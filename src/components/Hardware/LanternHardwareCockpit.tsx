@@ -14,7 +14,9 @@ import {
   Radio, 
   Zap, 
   Fingerprint, 
-  CheckCircle2 
+  CheckCircle2,
+  Box,
+  ExternalLink
 } from 'lucide-react';
 
 interface Props {
@@ -448,6 +450,32 @@ export const LanternHardwareCockpit: React.FC<Props> = ({
             </div>
           </div>
 
+          {/* Interactive 3D Concept Explorer Link */}
+          <a
+            href="/kavach"
+            data-testid="kavach-3d-explorer-link"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '10px',
+              padding: '10px 14px',
+              borderRadius: '10px',
+              backgroundColor: 'rgba(59, 130, 246, 0.12)',
+              border: '1px solid rgba(59, 130, 246, 0.4)',
+              color: '#93c5fd',
+              textDecoration: 'none',
+              fontSize: '12px',
+              fontWeight: 700,
+            }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+              <Box size={15} aria-hidden="true" />
+              <span>Open Lantern Kavach 3D Concept Explorer</span>
+            </span>
+            <ExternalLink size={13} aria-hidden="true" />
+          </a>
+
           {/* Patent Novelty Claims Summary */}
           <div style={{
             padding: '12px 14px',
@@ -460,10 +488,10 @@ export const LanternHardwareCockpit: React.FC<Props> = ({
           }}>
             <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <CheckCircle2 size={13} color="var(--safe-emerald)" />
-              <span>Patent Novelty Specification: Claim 1 (Hostile-Decoupling Interlock)</span>
+              <span>Concept Specification: Breakaway Clasp &amp; Panic Interlock</span>
             </div>
             <div>
-              The physical breakaway magnetic clasp maintains a closed circuit. Upon hostile separation exceeding 4.2N, the charm broadcasts a priority BLE distress packet while the paired smartphone initiates an unskippable countdown with last-known Kalman-smoothed GPS coordinates.
+              When paired over BLE, a 2-second panic button hold or opened breakaway clasp starts a cancellable 5-second SOS countdown; a silent lost BLE connection triggers a 15-second &ldquo;Are you safe?&rdquo; check-in to reduce false alarms. Prototype firmware is unverified on physical nRF52840 hardware.
             </div>
           </div>
         </div>

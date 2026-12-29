@@ -18,6 +18,8 @@ import {
   type JugnuPartId,
 } from '../data/jugnuParts';
 import { JugnuSceneController } from '../components/Jugnu/JugnuScene';
+import { KavachSosOverlay } from '../components/Emergency/KavachSosOverlay';
+import { kavachSosController } from '../services/kavachSosController';
 import '../components/Jugnu/jugnu.css';
 
 interface HoverInfo {
@@ -171,20 +173,40 @@ export const JugnuExplorerPage: React.FC = () => {
         <div className="jugnu-header-left">
           <a href="/" className="jugnu-back-link">
             <ArrowLeft size={16} aria-hidden="true" />
-            Lantern
+            Surakshit Path
           </a>
           <div style={{ minWidth: 0 }}>
-            <h1 className="jugnu-title">Lantern Jugnu — 3D Concept Explorer</h1>
+            <h1 className="jugnu-title">Lantern Kavach / Jugnu — 3D Concept Explorer</h1>
             <p className="jugnu-subtitle">
               Option A shell: {JUGNU_SHELL_DIMS.length} × {JUGNU_SHELL_DIMS.width} × {JUGNU_SHELL_DIMS.height} mm ·{' '}
               {JUGNU_SHELL_DIMS.wall} mm walls (estimate)
             </p>
           </div>
         </div>
-        <span className="jugnu-concept-badge" data-testid="jugnu-concept-banner">
-          <AlertTriangle size={14} aria-hidden="true" />
-          Concept model, not a built device
-        </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="jugnu-btn"
+            data-testid="kavach-concept-simulate-panic"
+            onClick={() => kavachSosController.triggerPanic('Simulated Kavach 2s panic hold (3D concept demo)')}
+            style={{
+              backgroundColor: 'rgba(239, 68, 68, 0.16)',
+              borderColor: 'rgba(239, 68, 68, 0.5)',
+              color: '#fecaca',
+              fontWeight: 700,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+            }}
+          >
+            <ShieldAlert size={14} aria-hidden="true" />
+            Demo: 2s Panic → 5s SOS
+          </button>
+          <span className="jugnu-concept-badge" data-testid="jugnu-concept-banner">
+            <AlertTriangle size={14} aria-hidden="true" />
+            Concept model, not a built device
+          </span>
+        </div>
       </header>
 
       <div className="jugnu-layout">
@@ -396,6 +418,7 @@ export const JugnuExplorerPage: React.FC = () => {
           </section>
         </aside>
       </div>
+      <KavachSosOverlay onStartSharing={() => { window.location.href = '/'; }} />
     </div>
   );
 };

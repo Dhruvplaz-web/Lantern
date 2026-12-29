@@ -173,9 +173,11 @@ _NON_EMERGENCY_POLICE_RE = re.compile(
     re.IGNORECASE,
 )
 _NON_EMERGENCY_HOSP_RE = re.compile(
+    r"(?:[\u3000-\u9fff]|"
     r"\b(?:ayurved\w*|panchakarma|homeo\w*|homoeo\w*|unani|dental|tooth|teeth|optical|optician|"
     r"skin|hair|derma\w*|cosmetic|aesthetic|laser|physio\w*|endoscop\w*|patholog\w*|sonograph\w*|"
-    r"diagnostic|ivf|fertility|piles|yoga|rehab|vet\w*|veterinary|animal|pet\s+clinic|pharmacy)\b",
+    r"diagnostic|ivf|fertility|piles|yoga|rehab|vet\w*|veterinary|animal|pet\s+clinic|pharmacy|"
+    r"nature\s+health\w*|ailcare)\b)",
     re.IGNORECASE,
 )
 

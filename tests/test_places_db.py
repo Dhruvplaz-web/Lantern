@@ -191,6 +191,8 @@ class TestPlacesDbAdapter(unittest.TestCase):
                 INSERT INTO places VALUES (5, 'overture', 'police', 'Pune Police and Military Stores', 18.530, 73.853, 'Pune', 'Maharashtra', '', '+912024463693', '2026-12-16', 'CDLA-Permissive-2.0', '{}', 0, 0, 0);
                 INSERT INTO places VALUES (6, 'overture', 'hospital', 'Shashwat Ayurveda', 18.531, 73.852, 'Pune', 'Maharashtra', '', '+918796032960', '2026-12-16', 'CDLA-Permissive-2.0', '{}', 0, 0, 0);
                 INSERT INTO places VALUES (7, 'overture', 'hospital', 'NM Wadia Hospital Shukrawarpeth', 18.510, 73.856, 'Pune', 'Maharashtra', '', '+912024444800', '2026-12-16', 'CDLA-Permissive-2.0', '{}', 0, 0, 0);
+                INSERT INTO places VALUES (8, 'overture', 'hospital', '君安国际', 18.525, 73.854, 'Pune', 'Maharashtra', '', '+917722005863', '2026-12-16', 'CDLA-Permissive-2.0', '{}', 0, 0, 0);
+                INSERT INTO places VALUES (9, 'overture', 'hospital', 'Atharva Nature Healthcare Pvt. Ltd.', 18.526, 73.855, 'Pune', 'Maharashtra', '', '+912020261364', '2026-12-16', 'CDLA-Permissive-2.0', '{}', 0, 0, 0);
                 """
             )
             conn.commit()
@@ -198,7 +200,7 @@ class TestPlacesDbAdapter(unittest.TestCase):
             with patch.dict(os.environ, {"LANTERN_PLACES_DB": tmp.name}):
                 st = places_db_status()
                 self.assertTrue(st["connected"])
-                self.assertEqual(st["production_places"], 5)
+                self.assertEqual(st["production_places"], 7)
 
                 res = query_places_db_havens(18.525, 73.853, radius_meters=5000)
                 names = [h["name"] for h in res]
@@ -209,6 +211,8 @@ class TestPlacesDbAdapter(unittest.TestCase):
                 self.assertNotIn("Unlicensed Hosp", names)
                 self.assertNotIn("Pune Police and Military Stores", names)
                 self.assertNotIn("Shashwat Ayurveda", names)
+                self.assertNotIn("君安国际", names)
+                self.assertNotIn("Atharva Nature Healthcare Pvt. Ltd.", names)
 
                 ps = next(h for h in res if h["name"] == "Overture PS")
                 self.assertIn("Phone unverified (Overture)", ps["facilities"])

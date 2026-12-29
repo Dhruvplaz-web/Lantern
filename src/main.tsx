@@ -15,7 +15,7 @@ if (!rootElement) {
 
 const isJugnuRoute =
   typeof window !== 'undefined' &&
-  (window.location.pathname === '/jugnu' || window.location.pathname.startsWith('/jugnu/'));
+  (/^\/(jugnu|kavach)(\/|$)/i.test(window.location.pathname));
 
 ReactDOM.createRoot(rootElement).render(
   <React.StrictMode>

@@ -46,7 +46,7 @@ export const NecessityDropdown: React.FC<Props> = ({
   const [liveFuelItems, setLiveFuelItems] = useState<EmergencyNecessity[]>([]);
   const [gpsStatusText, setGpsStatusText] = useState<string>(
     userCoordinates
-      ? `Near selected origin: ${userCoordinates[0].toFixed(4)}, ${userCoordinates[1].toFixed(4)}`
+      ? 'Sorted by selected origin'
       : 'Waiting for starting point'
   );
 
@@ -62,7 +62,7 @@ export const NecessityDropdown: React.FC<Props> = ({
     }
     const [lat, lng] = userCoordinates;
     setCurrentCoords(prev => (prev && prev[0] === lat && prev[1] === lng ? prev : [lat, lng]));
-    setGpsStatusText(`Near selected origin: ${lat.toFixed(4)}, ${lng.toFixed(4)}`);
+    setGpsStatusText('Sorted by selected origin');
   }, [userCoordinates?.[0], userCoordinates?.[1], isUsingManualGps]);
 
   // Fetch real fuel stations from enriched_havens.sqlite around the active anchor coordinates

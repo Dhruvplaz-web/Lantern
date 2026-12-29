@@ -377,6 +377,8 @@ async def guardian_respond(
             raise HTTPException(status_code=404, detail="Share not found or link is incomplete.")
         if row["stopped_at"] is not None or row["expires_at"] < now:
             raise HTTPException(status_code=410, detail="This share has ended.")
+        if not row["sos"]:
+            raise HTTPException(status_code=409, detail="No active SOS on this share.")
         conn.execute(
             "UPDATE live_shares SET guardian_responding_at=?, guardian_responding_label=? WHERE share_id=?",
             (now, clean_label, share_id),
@@ -395,7 +397,7 @@ async def stop_share(share_id: str, authorization: Optional[str] = Header(defaul
         _owner_row(conn, share_id, authorization)
         conn.execute(
             "UPDATE live_shares SET stopped_at=COALESCE(stopped_at, ?), last_lat=NULL, last_lon=NULL, last_accuracy=NULL, "
-            "last_at=NULL, trail='[]', battery=NULL WHERE share_id=?",
+            "last_at=NULL, trail='[]', battery=NULL, guardian_responding_at=NULL, guardian_responding_label=NULL WHERE share_id=?",
             (now, share_id),
         )
         conn.commit()

@@ -123,7 +123,8 @@ static const struct bt_data sd[] = {
 static void panic_work_handler(struct k_work *work)
 {
     if (gpio_pin_get(gpio0_dev, PIN_SQUEEZE_PANIC) != 0) {
-        return; /* released before the hold time */
+        panic_flag = 0; /* clear latched flag once button is released */
+        return;
     }
     panic_flag = 1;
     printk("[KAVACH] Panic button held.\n");
@@ -134,7 +135,8 @@ static K_WORK_DELAYABLE_DEFINE(panic_work, panic_work_handler);
 static void clasp_work_handler(struct k_work *work)
 {
     if (gpio_pin_get(gpio0_dev, PIN_MAGNETIC_BREAKAWAY) != 1) {
-        return; /* clasp still closed */
+        hostile_decoupling_flag = 0; /* clear latched flag when clasp is re-closed */
+        return;
     }
     hostile_decoupling_flag = 1;
     printk("[KAVACH] Breakaway clasp opened.\n");

@@ -162,16 +162,28 @@ class TestGuardianPush(unittest.TestCase):
         self.assertEqual(upd["guardian_responding_label"], "Mom")
         self.assertIsNotNone(upd["guardian_responding_at"])
 
-        # Clearing SOS clears the previous reply
+        # Clearing SOS clears the previous reply and blocks /respond with 409
         cleared = self.c.post(f"/api/live-share/{s['share_id']}/update", json={**POS, "sos": False}, headers=self.owner(s)).json()
         self.assertIsNone(cleared["guardian_responding_at"])
+        self.assertEqual(
+            self.c.post(f"/api/live-share/{s['share_id']}/respond", json={"label": "Mom"}, headers={"X-View-Key": s["view_key"]}).status_code,
+            409,
+        )
 
+        # Stopping a share wipes guardian_responding fields too
+        self.c.post(f"/api/live-share/{s['share_id']}/update", json={**POS, "sos": True}, headers=self.owner(s))
         # Rate limit (10/min per IP) returns 429 on 11th request
         statuses = [
             self.c.post(f"/api/live-share/{s['share_id']}/respond", json={"label": "Mom"}, headers={"X-View-Key": s["view_key"]}).status_code
             for _ in range(11)
         ]
         self.assertIn(429, statuses)
+        self.c.post(f"/api/live-share/{s['share_id']}/stop", headers=self.owner(s))
+        stopped_row = sqlite3.connect(_database.LOCAL_DB_PATH).execute(
+            "SELECT guardian_responding_at, guardian_responding_label FROM live_shares WHERE share_id = ?",
+            (s["share_id"],),
+        ).fetchone()
+        self.assertEqual(stopped_row, (None, None))
 
 
     def test_real_sender_builds_a_valid_request(self):
