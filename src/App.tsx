@@ -103,6 +103,7 @@ import { KavachSosOverlay } from './components/Emergency/KavachSosOverlay';
 import { kavachSosController } from './services/kavachSosController';
 import { bleHardwareBridge } from './services/bleHardwareBridge';
 import { subscribeKavachBridge } from './services/kavachBridgeChannel';
+import { computeCorridorSupportScore } from './engine/routing/corridorSupportScore';
 
 export const App: React.FC = () => {
   // Read initial state from URL parameters (URL-First State Architecture with Boundary Validation)
@@ -2025,7 +2026,10 @@ export const App: React.FC = () => {
                       {!activeRoute.isOfflineSynthetic && activeRoute.hasSafetyScore !== false
                         ? `🛡️ ${activeRoute.safetyScore}/100 Safe`
                         : activeRoute.coordinates.length > 1
-                          ? 'Safety unknown'
+                          ? (() => {
+                              const sup = computeCorridorSupportScore(activeRoute);
+                              return sup ? `Safety unknown · ${sup.score} SUP` : 'Safety unknown';
+                            })()
                           : 'No route selected'}
                     </span>
                     <span className="badge-eta">
@@ -2036,7 +2040,7 @@ export const App: React.FC = () => {
                     {!activeRoute.isOfflineSynthetic && activeRoute.hasSafetyScore !== false
                       ? activeRoute.name
                       : activeRoute.coordinates.length > 1
-                        ? 'Route (safety unknown)'
+                        ? `${origin.name} → ${destination?.name || 'Destination'}`
                         : 'No route selected'}
                   </div>
                 </div>

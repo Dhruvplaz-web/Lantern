@@ -490,8 +490,42 @@
 
   .jugnu-viewport {
     flex: none;
-    min-height: 320px;
-    height: 320px;
+    min-height: 260px;
+    height: 260px;
+  }
+
+  .jugnu-sim-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .jugnu-sim-grid .jugnu-btn {
+    justify-content: center;
+    min-height: 44px;
+    font-size: 11px;
+    padding: 8px 8px;
+    text-align: center;
+  }
+
+  .jugnu-lux-control {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+    min-height: 44px;
+  }
+
+  .jugnu-controls {
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .jugnu-controls .jugnu-btn,
+  .jugnu-part-btn {
+    min-height: 44px;
+  }
+
+  .jugnu-title {
+    font-size: 14.5px;
   }
 
   .jugnu-sidebar {
