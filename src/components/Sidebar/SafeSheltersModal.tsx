@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useLiveShelters, isEligibleSafetyShelter } from '../../services/liveShelterService';
+import { useLiveShelters, isEligibleSafetyShelter, isOpenPlaceNearby } from '../../services/liveShelterService';
 import { SafeHaven, SafeHavenType, RouteOption } from '../../types/routing';
 import { getMinDistanceToRoute } from '../../services/corridorShelterEngine';
 import { extractDirectPhoneNumber } from '../../services/directActionService';
@@ -27,7 +27,8 @@ export type FilterCategory =
   | 'police'
   | 'helpline'
   | 'supermart'
-  | 'pharmacy';
+  | 'pharmacy'
+  | 'open_places';
 
 interface Props {
   isOpen: boolean;
@@ -77,9 +78,16 @@ export const SafeSheltersModal: React.FC<Props> = ({
 
   const { havens: liveHavens, isLoading, isLiveOverpass, overpassLimited } = useLiveShelters(currentCoordinates);
 
-  // Compute live distance for every eligible walk-in safety shelter from user position AND route corridor
+  const isOpenPlacesMode = activeFilter === 'open_places' || activeFilter === 'pharmacy' || activeFilter === 'supermart';
+  const openPlacesCount = useMemo(() => liveHavens.filter(isOpenPlaceNearby).length, [liveHavens]);
+
+  // Compute live distance for either safety shelters OR separate 24h open places list
   const havensWithDistance = useMemo(() => {
-    return liveHavens.filter(isEligibleSafetyShelter).map(haven => {
+    const pool = isOpenPlacesMode
+      ? liveHavens.filter(isOpenPlaceNearby)
+      : liveHavens.filter(isEligibleSafetyShelter);
+
+    return pool.map(haven => {
       let distanceMeters: number;
       if (haven.coordinates) {
         const dLat = (haven.coordinates[0] - currentCoordinates[0]) * 111000;
@@ -127,16 +135,12 @@ export const SafeSheltersModal: React.FC<Props> = ({
         matchesCategory = Boolean(haven.isNearbyRoute || haven.isOnRoute);
       } else if (activeFilter === 'hospital') {
         matchesCategory = haven.type === 'hospital';
-      } else if (activeFilter === 'temple') {
-        matchesCategory = haven.type === 'temple_sanctuary' || haven.type === 'community_sanctuary';
       } else if (activeFilter === 'police') {
         matchesCategory = haven.type === 'police';
       } else if (activeFilter === 'helpline') {
         matchesCategory = haven.type === 'helpline_centre' || haven.type === 'women_shelter' || haven.type === 'crisis_shelter';
-      } else if (activeFilter === 'supermart') {
-        matchesCategory = haven.type === 'supermart_247';
-      } else if (activeFilter === 'pharmacy') {
-        matchesCategory = haven.type === 'pharmacy' || (haven.type as string) === 'pharmacy_247';
+      } else if (activeFilter === 'open_places' || activeFilter === 'supermart' || activeFilter === 'pharmacy') {
+        matchesCategory = isOpenPlaceNearby(haven);
       }
 
       // Search query filter
@@ -476,13 +480,11 @@ export const SafeSheltersModal: React.FC<Props> = ({
                 id: 'on_route',
                 label: `⭐ Along Active Route (${havensWithDistance.filter(h => h.isNearbyRoute).length})`
               }] : []),
-              { id: 'all', label: `All Shelters (${havensWithDistance.length})` },
-              { id: 'hospital', label: '🏥 Hospitals & ER' },
-              { id: 'temple', label: '🛕 24/7 Temples & Gurudwaras' },
+              { id: 'all', label: `All Safety Shelters (${liveHavens.filter(isEligibleSafetyShelter).length})` },
+              { id: 'hospital', label: '🏥 Hospitals' },
               { id: 'police', label: '🛡️ Police Stations' },
-              { id: 'helpline', label: '📞 Helpline & Crisis Refuges' },
-              { id: 'supermart', label: '🛒 24/7 Supermarts' },
-              { id: 'pharmacy', label: '💊 24/7 Pharmacies' }
+              { id: 'helpline', label: "📞 Women's Shelters & One Stop Centres" },
+              { id: 'open_places', label: `🏪 Open Places Nearby (24h · ${openPlacesCount})` }
             ].map(cat => (
               <button
                 key={cat.id}
@@ -505,6 +507,12 @@ export const SafeSheltersModal: React.FC<Props> = ({
               </button>
             ))}
           </div>
+
+          {isOpenPlacesMode && (
+            <div style={{ fontSize: '11px', color: '#a7f3d0', backgroundColor: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.3)', borderRadius: '8px', padding: '7px 12px' }}>
+              <strong>Open places nearby:</strong> Pharmacies and fuel stations with sourced 24-hour opening are listed here separately — they are not safety shelters.
+            </div>
+          )}
 
           {/* Shelter Cards List */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>

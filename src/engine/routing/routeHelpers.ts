@@ -57,7 +57,8 @@ function collectRouteContextHavens(coords: [number, number][]): SafeHaven[] {
         address: poi.address,
         timing: poi.openHours,
         contact: poi.phone,
-        trustScore: poi.safetyScore
+        sourceLabel: poi.sourceLabel,
+        sourceUrl: poi.sourceUrl
       });
     }
   }
@@ -613,7 +614,7 @@ export function findCorridorWaypoint(
   }
   if (inPune) {
     for (const poi of PUNE_CATEGORIZED_POIS) {
-      pool.push({ coords: poi.coordinates, kind: poi.category, score: poi.safetyScore || 90 });
+      pool.push({ coords: poi.coordinates, kind: poi.category, score: 90 });
     }
   }
   for (const lm of PAN_INDIA_LANDMARKS) {

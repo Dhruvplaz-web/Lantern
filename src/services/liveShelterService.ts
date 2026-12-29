@@ -121,11 +121,27 @@ export function isEligibleSafetyShelter(haven: SafeHaven): boolean {
   if (haven.type === 'hospital') return isValidRealHospital(haven);
   if (haven.type === 'women_shelter' || haven.type === 'helpline_centre') return true;
 
-  if (haven.type === 'crisis_shelter') {
-    return Boolean(haven.verifiedBy && (haven.hoursConfidence === 'verified_24_7' || haven.is24x7 === true));
-  }
+  return false;
+}
 
-  return haven.hoursConfidence === 'verified_24_7' || haven.is24x7 === true;
+/**
+ * Separate "Open places nearby" list: pharmacies & fuel stations with SOURCED 24-hour opening.
+ * Pharmacies and fuel stations are NEVER treated as safety shelters.
+ */
+export function isOpenPlaceNearby(haven: SafeHaven): boolean {
+  if (!haven?.name) return false;
+  if (NON_SHELTER_NAME_RE.test(haven.name)) return false;
+  const isRetailOrFuel =
+    haven.type === 'pharmacy' ||
+    haven.type === 'pharmacy_247' ||
+    haven.type === 'supermart_247' ||
+    haven.type === 'commercial_refuge' ||
+    (haven.type as string) === 'fuel';
+  if (!isRetailOrFuel) return false;
+
+  const hasConfirmed24 = haven.hoursConfidence === 'verified_24_7' || haven.is24x7 === true;
+  const hasSource = Boolean(haven.sourceUrl || haven.sourceLabel || haven.source);
+  return hasConfirmed24 && hasSource;
 }
 
 /**
@@ -252,10 +268,29 @@ function normalizeHavenName(name: string): string {
     .trim();
 }
 
+function canonicalFacilityStem(name: string): string {
+  const core = name
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(
+      /\b(er\s*trauma\s*cent(?:re|er)|trauma\s*cent(?:re|er)|24\s*7|24\s*x\s*7|super\s*special(?:i)?ty|multi\s*special(?:i)?ty|multispecialty|women\s*helpdesk|pink\s*chowki|damini\s*squad|senior\s*inspector|police\s*(?:station|chowki|chowky|outpost|post|headquarters|hq)|phase\s*1|phase\s*i|general|hospital|clinic)\b/g,
+      ' '
+    )
+    .replace(/\s+/g, ' ')
+    .trim();
+  const trimmed = core
+    .replace(/\b(city|deccan|baner|wakad|hinjawadi|kothrud|pimpri)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return trimmed.length >= 4 ? trimmed : core;
+}
+
 function isDuplicateHaven(a: SafeHaven, b: SafeHaven): boolean {
+  if (a.id && b.id && a.id === b.id) return true;
   if (a.coordinates && b.coordinates) {
     const dist = getDistanceMeters(a.coordinates, b.coordinates);
-    if (dist <= 50) return true;
+    if (dist <= 60) return true;
     const normA = normalizeHavenName(a.name);
     const normB = normalizeHavenName(b.name);
     const nameMatch =
@@ -264,6 +299,13 @@ function isDuplicateHaven(a: SafeHaven, b: SafeHaven): boolean {
       (normB.length >= 10 && normA.includes(normB.slice(0, 12)));
     if (dist < 250 && nameMatch) return true;
     if (a.type === b.type && dist < 3000 && normA && normA === normB) return true;
+    if (a.type === b.type && dist <= 1800) {
+      const stemA = canonicalFacilityStem(a.name);
+      const stemB = canonicalFacilityStem(b.name);
+      if (stemA.length >= 4 && stemB.length >= 4 && (stemA === stemB || stemA.includes(stemB) || stemB.includes(stemA))) {
+        return true;
+      }
+    }
   } else {
     // When one entry has no lat/lng (e.g. Mappls static-key Nearby eLoc-only), deduplicate strictly by name + type
     const normA = normalizeHavenName(a.name);
@@ -335,11 +377,18 @@ function normalizeMapplsHaven(raw: {
   };
 }
 
-function dedupeHavens(primary: SafeHaven[], secondary: SafeHaven[]): SafeHaven[] {
-  const merged: SafeHaven[] = [...primary];
+export function dedupeHavens(primary: SafeHaven[], secondary: SafeHaven[]): SafeHaven[] {
+  const merged: SafeHaven[] = primary.map(p => ({ ...p }));
   for (const item of secondary) {
-    if (!merged.some(existing => isDuplicateHaven(existing, item))) {
-      merged.push(item);
+    const existing = merged.find(ex => isDuplicateHaven(ex, item));
+    if (existing) {
+      // Merge sourced metadata across duplicates (preserving contact, emergency tag, and official sourceUrl)
+      existing.isEmergency = Boolean(existing.isEmergency || item.isEmergency);
+      existing.is24x7 = Boolean(existing.is24x7 || item.is24x7);
+      if (!existing.contact && item.contact) existing.contact = item.contact;
+      if (!existing.sourceUrl && item.sourceUrl) existing.sourceUrl = item.sourceUrl;
+    } else {
+      merged.push({ ...item });
     }
   }
   return merged;
@@ -380,11 +429,11 @@ function getCuratedPunePoisAsHavens(): SafeHaven[] {
       timing: p.openHours || 'Operating hours unknown',
       hoursConfidence: isConfirmed24 ? 'verified_24_7' : 'unknown',
       is24x7: isConfirmed24,
-      isEmergency: mappedType === 'hospital' && /emergency|trauma/i.test(`${p.name} ${p.openHours || ''}`),
+      isEmergency: mappedType === 'hospital',
       contact: p.phone,
-      trustScore: p.safetyScore,
       source: 'curated' as const,
-      sourceLabel: 'Pune Open POIs'
+      sourceLabel: p.sourceLabel,
+      sourceUrl: p.sourceUrl
     };
   });
   return dedupeHavens(fromSafeHavens, fromCategorized).filter((h) => h.type !== 'hospital' || isValidRealHospital(h));

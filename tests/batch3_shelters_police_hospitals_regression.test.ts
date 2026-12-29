@@ -7,8 +7,12 @@ import {
   getNearestHavensByFilter,
   isDoubtfulHospitalName,
   isValidRealHospital,
-  isEligibleSafetyShelter
+  isEligibleSafetyShelter,
+  isOpenPlaceNearby,
+  dedupeHavens
 } from '../src/services/liveShelterService';
+import { PUNE_SAFE_HAVENS } from '../src/data/safeHavens';
+import { PUNE_CATEGORIZED_POIS } from '../src/data/punePois';
 import { NearestPoliceCard } from '../src/components/Sidebar/NearestPoliceCard';
 import { QuickSafeHavenButton } from '../src/components/Sidebar/QuickSafeHavenButton';
 import { SafeSheltersModal } from '../src/components/Sidebar/SafeSheltersModal';
@@ -179,7 +183,7 @@ describe('Batch 3 — Shelters, 5 nearest police & hospitals, radius widening, h
     expect(havens.filter((h) => h.type === 'hospital').length).toBe(5);
   });
 
-  it('NearestPoliceCard renders up to 5 police stations, available hospitals with sparse notice, denied GPS banner, and honest Emergency Line (112) when phone is missing', () => {
+  it('NearestPoliceCard renders up to 5 police stations and 5 sourced hospitals, denied GPS banner, over-3km notice, and no duplicate Chatushrungi', () => {
     const html = renderToStaticMarkup(
       React.createElement(NearestPoliceCard, {
         currentCoordinates: [18.5158, 73.9272],
@@ -189,8 +193,7 @@ describe('Batch 3 — Shelters, 5 nearest police & hospitals, radius widening, h
     );
 
     expect(html).toContain('Nearest Police Stations (5/5)');
-    expect(html).toContain('Nearest Hospitals (3/5)');
-    expect(html).toContain('fewer than 5 indexed');
+    expect(html).toContain('Nearest Hospitals (5/5)');
     expect(html).toContain('GPS denied');
     expect(html).toContain('Emergency 112');
     expect(html).toContain('over 3 km away');
@@ -242,6 +245,9 @@ describe('Batch 3 — Shelters, 5 nearest police & hospitals, radius widening, h
 
     expect(html).toContain('Kurla Beat Chowki');
     expect(html).toContain('Sion General Trauma');
+    expect(html).toContain('Nearest Police Stations (1/5)');
+    expect(html).toContain('Nearest Hospitals (1/5)');
+    expect(html).toContain('fewer than 5 indexed');
     expect(html).toContain('Source: OpenStreetMap');
     expect(html).not.toContain('Verified by');
     expect(html).toContain('Emergency Line (112)');
@@ -296,8 +302,41 @@ describe('Batch 3 — Shelters, 5 nearest police & hospitals, radius widening, h
     );
 
     expect(html).toContain('GPS permission denied');
-    expect(html).toContain('Emergency Line (112)');
-    expect(html).toContain('Shivajinagar');
+    expect(html).toContain('Shivajinagar Police Station');
+    expect(html).toContain('tel:02025536263');
+    expect(html).toContain('Open Places Nearby (24h');
+
+    // When an OSM entry has no phone number, SafeSheltersModal must show Emergency Line (112)
+    const cacheKey = `${(19.076).toFixed(2)}_${(72.8777).toFixed(2)}_6500`;
+    globalThis.localStorage.setItem(
+      `surakshit_shelters_${cacheKey}`,
+      JSON.stringify({
+        timestamp: Date.now(),
+        havens: [
+          makeHaven({
+            id: 'osm_no_phone_shelter',
+            name: 'Unnamed police point',
+            type: 'police',
+            coordinates: [19.0762, 72.8779],
+            contact: undefined,
+            verifiedBy: undefined,
+            source: 'overpass',
+            sourceLabel: 'OpenStreetMap'
+          })
+        ]
+      })
+    );
+    const noPhoneHtml = renderToStaticMarkup(
+      React.createElement(SafeSheltersModal, {
+        isOpen: true,
+        onClose: () => {},
+        currentCoordinates: [19.076, 72.8777],
+        activeRoute: null,
+        onLockSafeHaven: () => {},
+        isGpsDenied: false
+      })
+    );
+    expect(noPhoneHtml).toContain('Emergency Line (112)');
   });
 
   it('Batch 3c: excludes clinics, dentists, skin/hair/specialist practices from hospitals using exact Batch 3b bad names and ranks emergency=yes first without dropping untagged hospitals', () => {
@@ -384,7 +423,126 @@ describe('Batch 3 — Shelters, 5 nearest police & hospitals, radius widening, h
 
     expect(isEligibleSafetyShelter(makeHaven({ name: 'Sakhi One Stop Centre', type: 'women_shelter' }))).toBe(true);
     expect(isEligibleSafetyShelter(makeHaven({ name: 'Unnamed police point', type: 'police' }))).toBe(true);
-    expect(isEligibleSafetyShelter(makeHaven({ name: 'Wellness Forever 24/7', type: 'pharmacy_247', hoursConfidence: 'verified_24_7', is24x7: true }))).toBe(true);
+    // Batch 3d: pharmacies & fuel stations are NOT safety shelters even when 24/7
+    const wellness24 = makeHaven({
+      name: 'Wellness Forever 24/7',
+      type: 'pharmacy_247',
+      hoursConfidence: 'verified_24_7',
+      is24x7: true,
+      source: 'overpass'
+    });
+    expect(isEligibleSafetyShelter(wellness24)).toBe(false);
+    expect(isOpenPlaceNearby(wellness24)).toBe(true);
+    expect(isOpenPlaceNearby(makeHaven({ name: 'Daytime Medical', type: 'pharmacy', hoursConfidence: 'unknown', is24x7: false }))).toBe(false);
+    expect(isOpenPlaceNearby(makeHaven({ name: 'HP Petrol Pump 24/7', type: 'fuel', hoursConfidence: 'verified_24_7', is24x7: true, source: 'overpass' }))).toBe(true);
+    expect(isOpenPlaceNearby(makeHaven({ name: 'HP Petrol Pump', type: 'fuel', hoursConfidence: 'unknown', is24x7: false, source: 'overpass' }))).toBe(false);
+  });
+
+  it('Batch 3d: removes unproven labels/fake data from static sets, separates 24h open places in QuickSafeHavenButton, and merges duplicate Jupiter/Hinjawadi entries', () => {
+    const joinedStatic = JSON.stringify([...PUNE_SAFE_HAVENS, ...PUNE_CATEGORIZED_POIS]);
+    expect(joinedStatic).not.toMatch(/NABH|Level-1 Trauma|Level-2 Trauma|Ask for Angela|27999999|22934200|67676767|67112233/i);
+    for (const h of PUNE_SAFE_HAVENS) {
+      expect(h.sourceUrl).toBeTruthy();
+      expect(h.verifiedBy).toBeUndefined();
+    }
+
+    const merged = dedupeHavens(
+      [
+        makeHaven({
+          id: 'curated_jupiter',
+          name: 'Jupiter Hospital',
+          type: 'hospital',
+          coordinates: [18.5657, 73.786],
+          contact: '020-27992799',
+          isEmergency: false,
+          source: 'spatial_store',
+          sourceLabel: 'Jupiter Hospital Pune',
+          sourceUrl: 'https://www.jupiterhospital.com/pune/'
+        }),
+        makeHaven({
+          id: 'curated_hinjawadi',
+          name: 'Hinjawadi Police Station',
+          type: 'police',
+          coordinates: [18.591, 73.738],
+          contact: '020-22934622',
+          source: 'spatial_store'
+        })
+      ],
+      [
+        makeHaven({
+          id: 'osm_jupiter_1',
+          name: 'Jupiter Hospital',
+          type: 'hospital',
+          coordinates: [18.5655, 73.7859],
+          isEmergency: true,
+          source: 'overpass'
+        }),
+        makeHaven({
+          id: 'osm_jupiter_2',
+          name: 'Jupiter Hospital Baner',
+          type: 'hospital',
+          coordinates: [18.5662, 73.7862],
+          isEmergency: true,
+          source: 'overpass'
+        }),
+        makeHaven({
+          id: 'osm_hinjawadi_var',
+          name: 'Hinjawadi Police Station, Hinjawadi Phase 1',
+          type: 'police',
+          coordinates: [18.5914, 73.7384],
+          source: 'overpass'
+        })
+      ]
+    );
+
+    const jupiters = merged.filter((h) => h.name.toLowerCase().includes('jupiter'));
+    const hinjawadis = merged.filter((h) => h.name.toLowerCase().includes('hinjawadi police'));
+    expect(jupiters.length).toBe(1);
+    expect(jupiters[0].isEmergency).toBe(true);
+    expect(jupiters[0].contact).toBe('020-27992799');
+    expect(hinjawadis.length).toBe(1);
+    expect(hinjawadis[0].contact).toBe('020-22934622');
+
+    // QuickSafeHavenButton renders 24h sourced pharmacy in separate "Open places nearby" list, not as a shelter
+    const coords: [number, number] = [18.565, 73.786];
+    const cacheKey = `${coords[0].toFixed(2)}_${coords[1].toFixed(2)}_6500`;
+    globalThis.localStorage.setItem(
+      `surakshit_shelters_${cacheKey}`,
+      JSON.stringify({
+        timestamp: Date.now(),
+        havens: [
+          makeHaven({
+            id: 'osm_pharm_24',
+            name: 'Lifeline 24x7 Pharmacy',
+            type: 'pharmacy_247',
+            coordinates: [18.5652, 73.7861],
+            hoursConfidence: 'verified_24_7',
+            is24x7: true,
+            source: 'OpenStreetMap',
+            sourceLabel: 'OpenStreetMap'
+          }),
+          makeHaven({
+            id: 'osm_fuel_unknown',
+            name: 'Unknown Hours Petrol Pump',
+            type: 'fuel',
+            coordinates: [18.5653, 73.7862],
+            hoursConfidence: 'unknown',
+            is24x7: false,
+            source: 'OpenStreetMap'
+          })
+        ]
+      })
+    );
+    const quickHtml = renderToStaticMarkup(
+      React.createElement(QuickSafeHavenButton, {
+        currentCoordinates: coords,
+        onLockSafeHaven: () => {},
+        isGpsDenied: false
+      })
+    );
+    expect(quickHtml).toContain('Open places nearby (24h sourced');
+    expect(quickHtml).toContain('Lifeline 24x7 Pharmacy');
+    expect(quickHtml).not.toContain('Unknown Hours Petrol Pump');
   });
 
   it('Batch 3c: labels unnamed Overpass police points and "Police (OSM)" backend rows as "Unnamed police point"', async () => {

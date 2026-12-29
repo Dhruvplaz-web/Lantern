@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { useLiveShelters, computeHavenDistanceMeters, isEligibleSafetyShelter } from '../../services/liveShelterService';
+import { useLiveShelters, computeHavenDistanceMeters, isEligibleSafetyShelter, isOpenPlaceNearby } from '../../services/liveShelterService';
 import { SafeHaven, SafeHavenType, AppLanguage, RouteOption } from '../../types/routing';
 import { analyzeRouteShelters } from '../../services/corridorShelterEngine';
 import { extractDirectPhoneNumber } from '../../services/directActionService';
@@ -74,6 +74,21 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
     if (!closestHaven) return [];
     return sortedHavens.filter((item) => item.haven.id !== closestHaven.id).slice(0, 4);
   }, [sortedHavens, closestHaven?.id]);
+
+  // Separate list: pharmacies & fuel stations with SOURCED 24-hour opening (not safety shelters)
+  const openPlacesNearby = useMemo(() => {
+    return (liveHavens || [])
+      .filter(isOpenPlaceNearby)
+      .map((h) => {
+        const d = computeHavenDistanceMeters(h, currentCoordinates);
+        return {
+          haven: h,
+          distanceMeters: d !== null ? Math.round(d) : (typeof h.distanceMeters === 'number' ? Math.round(h.distanceMeters) : Number.MAX_SAFE_INTEGER)
+        };
+      })
+      .sort((a, b) => a.distanceMeters - b.distanceMeters)
+      .slice(0, 5);
+  }, [liveHavens, currentCoordinates[0], currentCoordinates[1]]);
 
   if (!closestHaven) {
     return (
@@ -417,6 +432,49 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
           })}
         </div>
       )}
+
+      {/* Separate "Open places nearby" (24h sourced pharmacies & fuel stations; NOT safety shelters) */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', paddingTop: '6px', borderTop: '1px solid rgba(255, 255, 255, 0.08)' }}>
+        <div style={{ fontSize: '10px', fontWeight: 700, color: '#34d399', display: 'flex', justifyContent: 'space-between' }}>
+          <span>Open places nearby (24h sourced · not shelters)</span>
+        </div>
+        {openPlacesNearby.length === 0 ? (
+          <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+            No sourced 24-hour pharmacies or fuel stations indexed nearby.
+          </div>
+        ) : (
+          openPlacesNearby.map(({ haven, distanceMeters: d }) => (
+            <div
+              key={haven.id}
+              onClick={() => onLockSafeHaven(haven)}
+              style={{
+                backgroundColor: 'rgba(15, 23, 42, 0.42)',
+                border: '1px solid rgba(16, 185, 129, 0.16)',
+                borderRadius: '6px',
+                padding: '5px 8px',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '6px'
+              }}
+              title={`Sourced 24h open place: ${haven.name}`}
+            >
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ fontSize: '11px', fontWeight: 700, color: '#ecfdf5', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {haven.name}
+                </div>
+                <div style={{ fontSize: '9px', color: 'var(--text-muted)' }}>
+                  {haven.timing} · Source: {haven.sourceLabel || 'OpenStreetMap'}
+                </div>
+              </div>
+              <span className="mono-num" style={{ fontSize: '10px', fontWeight: 700, color: '#34d399', whiteSpace: 'nowrap' }}>
+                {d < 1000 ? `${d}m` : `${(d / 1000).toFixed(1)}km`}
+              </span>
+            </div>
+          ))
+        )}
+      </div>
 
       {/* IDEA 4: 1-Tap Emergency Shelter Divert Confirmation Toast */}
       {divertSuccess && (

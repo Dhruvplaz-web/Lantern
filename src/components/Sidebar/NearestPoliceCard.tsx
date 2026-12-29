@@ -2,8 +2,10 @@ import React, { useMemo, useState } from 'react';
 import {
   useLiveShelters,
   getNearestHavensByFilter,
-  isValidRealHospital
+  isValidRealHospital,
+  dedupeHavens
 } from '../../services/liveShelterService';
+import { PUNE_SAFE_HAVENS } from '../../data/safeHavens';
 import { SafeHaven, AppLanguage } from '../../types/routing';
 import { getTranslation } from '../../services/localizationService';
 import { initiateDirectCall, extractDirectPhoneNumber } from '../../services/directActionService';
@@ -15,118 +17,6 @@ interface Props {
   currentLanguage?: AppLanguage;
   isGpsDenied?: boolean;
 }
-
-// Comprehensive Verified Pune Police Stations & Pink Chowkis Directory
-const VERIFIED_PUNE_POLICE_STATIONS: SafeHaven[] = [
-  {
-    id: 'haven_police_hinjawadi',
-    name: 'Hinjawadi Police Station & Women Helpdesk',
-    type: 'police',
-    coordinates: [18.5912, 73.7389],
-    address: 'Near Shivaji Chowk, Hinjawadi Phase 1 IT Park, Pune',
-    timing: '24/7 Active Beat Patrol & Pink Chowki',
-    contact: '020-22934200 / 112',
-    trustScore: 99,
-    verifiedBy: 'Maharashtra Police',
-    facilities: ['Armed Beat Guard', 'CCTV Network', 'Women Helpdesk', 'Wireless PCR Link']
-  },
-  {
-    id: 'haven_police_wakad',
-    name: 'Wakad Police Station & Pink Chowki',
-    type: 'police',
-    coordinates: [18.6015, 73.7650],
-    address: 'Near Bhujbal Chowk Flyover, Wakad, Pimpri-Chinchwad',
-    timing: '24/7 Active Patrol & Damini Squad Link',
-    contact: '020-27278100 / 112',
-    trustScore: 99,
-    verifiedBy: 'PCMC Police Commissionerate',
-    facilities: ['Dedicated Damini Squad Unit', 'Pink Women Helpdesk', '24/7 Patrol PCR Vans', 'Safe Hold Area']
-  },
-  {
-    id: 'haven_police_baner',
-    name: 'Baner Police Chowki (Chatushrungi Division)',
-    type: 'police',
-    coordinates: [18.5590, 73.7890],
-    address: 'Baner High Street, near Balewadi Phata, Pune',
-    timing: '24/7 Police Outpost & Night Beat',
-    contact: '020-25652835 / 112',
-    trustScore: 98,
-    verifiedBy: 'Pune City Police',
-    facilities: ['24/7 PCR Patrol', 'Emergency Women Desk', 'Direct Wireless Dispatch']
-  },
-  {
-    id: 'haven_police_chatushrungi',
-    name: 'Chatushrungi Police Station',
-    type: 'police',
-    coordinates: [18.5365, 73.8315],
-    address: 'Senapati Bapat Road, Near Pune University Circle, Pune',
-    timing: '24/7 Police Station',
-    contact: '020-25652835 / 112',
-    trustScore: 98,
-    verifiedBy: 'Pune City Police',
-    facilities: ['24/7 Control Room', 'Armed Sentries', 'Perimeter Floodlights', 'Women Assistance Cell']
-  },
-  {
-    id: 'haven_police_deccan',
-    name: 'Deccan Gymkhana Police Station (FC Road Beat)',
-    type: 'police',
-    coordinates: [18.5185, 73.8420],
-    address: 'Prabhat Road / FC Road Junction, Deccan, Pune',
-    timing: '24/7 Women Safety Helpdesk & Rapid PCR',
-    contact: '020-25675005 / 112',
-    trustScore: 99,
-    verifiedBy: 'Pune City Police',
-    facilities: ['24/7 Lady Police Officer', 'Damini Squad Patrol', 'CCTV Monitoring Room']
-  },
-  {
-    id: 'haven_police_kothrud',
-    name: 'Kothrud Police Station & Damini Squad Chowki',
-    type: 'police',
-    coordinates: [18.5085, 73.8040],
-    address: 'Near Kothrud Stand, Paud Road, Pune',
-    timing: '24/7 Police Station',
-    contact: '020-25383500 / 112',
-    trustScore: 98,
-    verifiedBy: 'Pune City Police',
-    facilities: ['24/7 Active Officers', 'Beat Van Dispatch', 'Lit Compound', 'Emergency Triage']
-  },
-  {
-    id: 'haven_police_pimpri',
-    name: 'Pimpri Police Station & PCR Hub',
-    type: 'police',
-    coordinates: [18.6250, 73.8020],
-    address: 'Old Mumbai-Pune Highway, Pimpri Chowk',
-    timing: '24/7 Police Station',
-    contact: '020-27412323 / 112',
-    trustScore: 98,
-    verifiedBy: 'PCMC Police Commissionerate',
-    facilities: ['24/7 Armed Sentry', 'Damini Patrol', 'CCTV Network']
-  },
-  {
-    id: 'haven_police_ravet',
-    name: 'Ravet-Kiwale Police Outpost (Expressway Link)',
-    type: 'police',
-    coordinates: [18.6480, 73.7380],
-    address: 'Near Mukai Chowk, Ravet, Pune',
-    timing: '24/7 Highway Patrol Chowki',
-    contact: '020-27650100 / 112',
-    trustScore: 97,
-    verifiedBy: 'PCMC Police',
-    facilities: ['Highway Patrol PCR', '24/7 Lighting', 'Emergency First Response']
-  },
-  {
-    id: 'haven_police_swargate',
-    name: 'Swargate Police Station',
-    type: 'police',
-    coordinates: [18.5015, 73.8580],
-    address: 'Near Swargate Bus Stand & Metro Station, Pune',
-    timing: '24/7 Police Station',
-    contact: '020-24440100 / 112',
-    trustScore: 98,
-    verifiedBy: 'Pune City Police',
-    facilities: ['Transit Beat Patrol', 'Women Helpdesk', '24/7 Sentry']
-  }
-];
 
 export const NearestPoliceCard: React.FC<Props> = ({
   currentCoordinates,
@@ -144,22 +34,14 @@ export const NearestPoliceCard: React.FC<Props> = ({
     );
   }, [currentCoordinates[0], currentCoordinates[1]]);
 
-  // Compute top 5 nearest police stations and top 5 nearest hospitals sorted by distance
+  // Compute top 5 nearest police stations and top 5 nearest hospitals sorted cleanly with duplicate variants merged
   const { nearestPolice, nearestHospitals } = useMemo(() => {
     const livePolice = liveHavens.filter((h) => h.type === 'police');
-    const seenIds = new Set(livePolice.map((p) => p.id));
-    const seenNames = new Set(livePolice.map((p) => p.name.trim().toLowerCase()));
+    const candidateDirectory = isNearPune
+      ? PUNE_SAFE_HAVENS.filter((h) => h.type === 'police')
+      : [];
 
-    const candidateDirectory = isNearPune ? VERIFIED_PUNE_POLICE_STATIONS : [];
-    const uniqueDir = candidateDirectory.filter((p) => {
-      const normName = p.name.trim().toLowerCase();
-      if (seenIds.has(p.id) || seenNames.has(normName)) return false;
-      seenIds.add(p.id);
-      seenNames.add(normName);
-      return true;
-    });
-
-    const allPolice = [...livePolice, ...uniqueDir];
+    const allPolice = dedupeHavens(candidateDirectory, livePolice);
     const policeTop5 = getNearestHavensByFilter(
       allPolice,
       currentCoordinates,

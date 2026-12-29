@@ -151,6 +151,7 @@ export interface SafeHaven {
   hoursConfidence?: 'verified_24_7' | 'likely' | 'unknown';
   source?: 'mappls' | 'spatial_store' | 'overpass' | 'curated' | string;
   sourceLabel?: string;
+  sourceUrl?: string;
   eLoc?: string;
   distanceMeters?: number;
   contact?: string;

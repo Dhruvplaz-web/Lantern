@@ -52,9 +52,13 @@ def init_database():
         safe_waiting_area INTEGER DEFAULT 0,
         security_staff_on_duty INTEGER DEFAULT 0,
         accreditation_badge TEXT,
+        source_url TEXT,
         created_at TEXT DEFAULT CURRENT_TIMESTAMP
     );
     """)
+    haven_cols = {r[1] for r in cursor.execute("PRAGMA table_info(safe_havens)").fetchall()}
+    if "source_url" not in haven_cols:
+        cursor.execute("ALTER TABLE safe_havens ADD COLUMN source_url TEXT;")
 
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS spatial_pois (
@@ -125,13 +129,22 @@ def init_database():
 
     conn.commit()
 
-    # Check if safe havens already seeded
+    # Purge any legacy unproven safe_havens rows without an official source_url
+    cursor.execute("DELETE FROM safe_havens WHERE source_url IS NULL")
+
     cursor.execute("SELECT COUNT(*) as cnt FROM safe_havens")
     if cursor.fetchone()["cnt"] == 0:
         seed_safe_havens(cursor)
+
+    cursor.execute("SELECT COUNT(*) as cnt FROM civic_dark_spots")
+    if cursor.fetchone()["cnt"] == 0:
         seed_dark_spots(cursor)
+
+    cursor.execute("SELECT COUNT(*) as cnt FROM scada_feeders")
+    if cursor.fetchone()["cnt"] == 0:
         seed_scada_feeders(cursor)
-        conn.commit()
+
+    conn.commit()
 
     cursor.execute("SELECT COUNT(*) as cnt FROM spatial_pois")
     spatial_empty = cursor.fetchone()["cnt"] == 0
@@ -147,54 +160,30 @@ def init_database():
                 pass
 
 def seed_safe_havens(cursor):
+    # Strictly Pune & PCMC facilities backed by official police, hospital, or WCD sources.
     havens = [
-        # Pune PMRDA
-        ("haven_hinjawadi_police", "Hinjawadi Police Station", "police", "Phase 1, Hinjawadi Rajiv Gandhi Infotech Park, Pune", "24 Hours Open", "020-22934200 / 112", 18.5910, 73.7380, 1, 1, 1, 1, "Pune City Police · 24/7 Division HQ"),
-        ("haven_wakad_chowki", "Wakad Police Chowki", "police", "Dange Chowk Road, Wakad, Pimpri-Chinchwad", "24 Hours Open", "020-27278100 / 112", 18.5985, 73.7745, 1, 1, 1, 1, "PCMC Police Commissionerate"),
-        ("haven_baner_chowki", "Baner Police Outpost", "police", "Baner Road, Near Sakal Nagar, Pune", "24 Hours Open", "020-25654100 / 112", 18.5590, 73.7925, 1, 1, 1, 1, "Pune City Police · Pink Security Chowki"),
-        ("haven_chatushrungi_police", "Chatushrungi Police Station", "police", "Senapati Bapat Road, Near SPPU Gate, Pune", "24 Hours Open", "020-25652500 / 112", 18.5385, 73.8290, 1, 1, 1, 1, "Pune City Police · Fast Response Hub"),
-        ("haven_kothrud_police", "Kothrud Police Station", "police", "Paud Road, Ideal Colony, Kothrud, Pune", "24 Hours Open", "020-25381100 / 112", 18.5075, 73.8110, 1, 1, 1, 1, "Pune City Police · Division 3 Outpost"),
-        ("haven_wellness_wakad", "Wellness Forever 24/7 Pharmacy", "pharmacy_247", "Shop 4, Datta Mandir Road, Wakad, Pune", "24 Hours Open", "020-67112233", 18.5995, 73.7665, 1, 1, 1, 1, "FDA Licensed 24/7 · Safe Night Sanctuary"),
-        ("haven_apollo_baner", "Apollo Pharmacy 24x7 Baner High St", "pharmacy_247", "Shop 12, Baner High Street, Pune", "24 Hours Open", "020-41008899", 18.5615, 73.7845, 1, 1, 1, 1, "Apollo National 24/7 Safety Partner"),
-        ("haven_noble_aundh", "Noble Chemists 24/7 Aundh", "pharmacy_247", "Parihar Chowk, DP Road, Aundh, Pune", "24 Hours Open", "020-25881234", 18.5610, 73.8075, 1, 1, 1, 1, "FDA Maharashtra Approved 24/7 Haven"),
-        ("haven_medplus_kothrud", "MedPlus 24/7 Paud Road", "pharmacy_247", "Paud Road, Near Vanaz Metro Station, Kothrud", "24 Hours Open", "020-25449988", 18.5085, 73.8055, 1, 1, 1, 1, "MedPlus Safe Haven Accredited"),
-        ("haven_sanjiwani_tathawade", "Sanjiwani 24x7 Chemist Tathawade", "pharmacy_247", "Opp. JSPM Gate No. 2, Tathawade, Pune", "24 Hours Open", "020-22939911", 18.6160, 73.7550, 1, 1, 1, 1, "PMC Health Network Certified Haven"),
-        ("haven_jupiter_hospital", "Jupiter Hospital ER Trauma Centre", "hospital", "Near Prathamesh Park, Aundh-Baner Link Road, Baner, Pune", "24 Hours Open · Trauma Code Red", "020-27999999 / 108", 18.5620, 73.7895, 1, 1, 1, 1, "NABH Accredited Multi-Specialty ER"),
-        ("haven_lifepoint_wakad", "Lifepoint Multispecialty Hospital", "hospital", "Mumbai-Bangalore Highway, Shankar Kalat Nagar, Wakad", "24 Hours Open", "020-67676767 / 108", 18.6010, 73.7610, 1, 1, 1, 1, "24/7 Level-2 Trauma Centre"),
-        ("haven_sahyadri_kothrud", "Sahyadri Super Speciality Hospital", "hospital", "Plot No. 30 C, Erandwane, Karve Road, Pune", "24 Hours Open", "020-67213000 / 108", 18.5070, 73.8295, 1, 1, 1, 1, "NABH Emergency Care Facility"),
-        ("haven_manipal_baner", "Manipal Hospital Baner 24/7 ER", "hospital", "Pan Card Club Road, Baner, Pune", "24 Hours Open", "020-68138888 / 108", 18.5695, 73.7780, 1, 1, 1, 1, "NABH Level-1 Trauma Centre"),
-        ("haven_bpcl_oasis_tathawade", "Bharat Petroleum 24/7 City Oasis", "commercial_refuge", "Bhumkar Chowk, Tathawade-Wakad Link, Pune", "24 Hours Open · 24/7 Convenience Store & Air", "020-27271100", 18.6045, 73.7545, 1, 1, 1, 1, "BPCL Safety Partner & Staff On-Site"),
-        ("haven_hp_balewadi", "HP Auto Care 24/7 Balewadi High St", "commercial_refuge", "Balewadi High Street Junction, Pune", "24 Hours Open · Well-Lit Forecourt", "020-27293344", 18.5770, 73.7740, 1, 1, 1, 1, "HPCL Smart Haven Forecourt"),
-        ("haven_ioc_pashan", "Indian Oil 24/7 Swagat Plaza Pashan", "commercial_refuge", "Pashan-Sus Road Junction, Pashan, Pune", "24 Hours Open", "020-25895566", 18.5390, 73.7910, 1, 1, 1, 1, "IOCL 24/7 Illuminated Refuge"),
-        ("haven_balewadi_metro", "Balewadi Phata Metro Station Refuge", "transit_hub", "Pune Metro Line 3 Concourse, Baner-Balewadi Road", "06:00 - 00:30 · 24/7 CISF Security Desk", "020-26051100", 18.5710, 73.7820, 1, 1, 1, 1, "Pune Metro Rail Corporation / CISF Outpost"),
-        ("haven_kothrud_stand", "PMPML Kothrud Depot Control Hub", "transit_hub", "Paud Road, Near Chandani Chowk, Kothrud, Pune", "24 Hours Operational Control", "020-24503355", 18.5060, 73.8080, 1, 1, 1, 1, "PMPML Transit Command Center"),
-        ("haven_shimla_office_shivajinagar", "Shivajinagar Metro & Police Nexus", "transit_hub", "Old Pune-Mumbai Highway, Shivajinagar, Pune", "24 Hours Guarded Interchange", "020-25531200 / 112", 18.5310, 73.8510, 1, 1, 1, 1, "Integrated Multi-Modal Transit Nexus"),
-        
-        # Mumbai MMR
-        ("haven_police_marine_drive", "Marine Drive Police Station & Coastal Patrol", "police", "Netaji Subhash Chandra Bose Road, Nariman Point, Mumbai", "24/7 Active Outpost", "022-22812200 / 112", 18.9280, 72.8250, 1, 1, 1, 1, "Mumbai Police · South Region HQ"),
-        ("haven_police_bandra", "Bandra Police Station & Nirbhaya Cell", "police", "Hill Road, Near Bandra Station, Bandra West, Mumbai", "24/7 Nirbhaya Squad", "022-26423023 / 112", 19.0550, 72.8350, 1, 1, 1, 1, "Mumbai Police · Nirbhaya Cell"),
-        ("haven_hospital_lilavati_mumbai", "Lilavati Hospital 24/7 Emergency Trauma", "hospital", "A-791, Bandra Reclamation, Bandra West, Mumbai", "24 Hours Emergency Bay", "022-26751000", 19.0515, 72.8290, 1, 1, 1, 1, "NABH Accredited Apex Hospital"),
-        ("haven_police_navi_mumbai_vashi", "Vashi Police Station & Women Helpline", "police", "Sector 17, Vashi, Navi Mumbai, Maharashtra", "24/7 Police Outpost", "022-27891100 / 112", 19.0760, 72.9990, 1, 1, 1, 1, "Navi Mumbai Police Commissionerate"),
-        ("haven_police_thane_west", "Thane Central Police Station", "police", "Near Thane Court, Gokhale Road, Thane West", "24/7 Guarded Outpost", "022-25344444 / 112", 19.1950, 72.9780, 1, 1, 1, 1, "Thane City Police Verified"),
-        
-        # North Maharashtra (Nashik)
-        ("haven_police_nashik_panchavati", "Panchavati Police Station", "police", "Dindori Road, Panchavati, Nashik, Maharashtra", "24/7 Active Outpost", "0253-2512333 / 112", 20.0050, 73.7950, 1, 1, 1, 1, "Nashik Police Verified"),
-        ("haven_hospital_apollo_nashik", "Apollo Hospital 24/7 Emergency Center", "hospital", "Mumbai-Agra Highway, Dwarka Circle, Nashik", "24 Hours Trauma Care", "0253-2303000", 19.9880, 73.7740, 1, 1, 1, 1, "Apollo 24/7 Verified Safe Refuge"),
-        
-        # Marathwada (Chhatrapati Sambhaji Nagar)
-        ("haven_police_sambhaji_kranti_chowk", "Kranti Chowk Police Station & Women Helpdesk", "police", "Jalna Road, Kranti Chowk, Chhatrapati Sambhaji Nagar", "24/7 Central Outpost", "0240-2331100 / 112", 19.8730, 75.3280, 1, 1, 1, 1, "Sambhaji Nagar Police Verified"),
-        
-        # Vidarbha (Nagpur)
-        ("haven_police_nagpur_sitabuldi", "Sitabuldi Police Station (Zero Mile Central)", "police", "Wardha Road, Sitabuldi, Nagpur, Maharashtra", "24/7 Active Outpost", "0712-2565555 / 112", 21.1460, 79.0820, 1, 1, 1, 1, "Nagpur Police Central Wing"),
-        ("haven_hospital_aiims_nagpur", "AIIMS Nagpur 24/7 Emergency Trauma Bay", "hospital", "Sector 20, MIHAN SEZ, South Nagpur", "24 Hours Emergency Refuge", "0712-2352000", 21.0500, 79.0350, 1, 1, 1, 1, "National Apex Healthcare Institute"),
-        
-        # Western Maharashtra (Kolhapur & Solapur)
-        ("haven_police_kolhapur_cbs", "CBS Police Chowki & Women Assistance Desk", "police", "Central Bus Stand, Station Road, Kolhapur", "24/7 Transit Police Chowki", "0231-2651100 / 112", 16.6960, 74.2250, 1, 1, 1, 1, "Kolhapur Police Verified"),
-        ("haven_police_solapur_pune_naka", "Old Pune Naka Police Station", "police", "Pune-Solapur Highway Junction, Solapur", "24/7 Highway Police Checkpoint", "0217-2744100 / 112", 17.6650, 75.9010, 1, 1, 1, 1, "Solapur Police Verified")
+        # Police Stations — Pimpri-Chinchwad Police (pcpc.gov.in) & Pune City Police (punepolice.gov.in)
+        ("haven_hinjawadi_police", "Hinjawadi Police Station", "police", "Rajiv Gandhi Infotech Park, Hinjawadi, Pune", "24 Hours Open", "020-22934622", 18.5910, 73.7380, 0, 0, 0, 0, None, "https://pcpc.gov.in/police-station/hinjawadi/"),
+        ("haven_pimpri_police", "Pimpri Police Station", "police", "Old Mumbai-Pune Highway, Pimpri, Pimpri-Chinchwad", "24 Hours Open", "020-27472218", 18.6228, 73.8030, 0, 0, 0, 0, None, "https://pcpc.gov.in/police-station/pimpri/"),
+        ("haven_chatushrungi_police", "Chatushrungi Police Station", "police", "Ganeshkhind Road, In front of Raj Bhavan, Pune", "24 Hours Open", "020-25655335", 18.5385, 73.8290, 0, 0, 0, 0, None, "https://punepolice.gov.in/police-stations/"),
+        ("haven_kothrud_police", "Kothrud Police Station", "police", "Survey No. 84, Near Wanaz Company, Paud Road, Kothrud, Pune", "24 Hours Open", "020-25447427", 18.5075, 73.8110, 0, 0, 0, 0, None, "https://punepolice.gov.in/police-stations/"),
+        ("haven_shivajinagar_police", "Shivajinagar Police Station", "police", "Fergusson College Road, Shivajinagar, Pune", "24 Hours Open", "020-25536263", 18.5308, 73.8475, 0, 0, 0, 0, None, "https://punepolice.gov.in/police-stations/"),
+        ("haven_swargate_police", "Swargate Police Station", "police", "Near Nehru Stadium, Opp. Swargate ST Stand, Pune", "24 Hours Open", "020-24452769", 18.5018, 73.8588, 0, 0, 0, 0, None, "https://punepolice.gov.in/police-stations/"),
+        ("haven_deccan_police", "Deccan Gymkhana Police Station", "police", "Prabhat Road, Deccan Gymkhana, Pune", "24 Hours Open", "020-25675005", 18.5162, 73.8415, 0, 0, 0, 0, None, "https://punepolice.gov.in/police-stations/"),
+        # Hospitals — official hospital directories
+        ("haven_sassoon_hospital", "Sassoon General Hospital", "hospital", "Near Pune Railway Station, Agarkar Nagar, Pune", "24 Hours Open (Emergency)", "020-26128000", 18.5258, 73.8698, 0, 0, 0, 0, None, "https://www.bjmcpune.org/"),
+        ("haven_jupiter_hospital", "Jupiter Hospital", "hospital", "Prathamesh Park, Baner Road, Pune", "24 Hours Open (Emergency)", "020-27992799", 18.5657, 73.7860, 0, 0, 0, 0, None, "https://www.jupiterhospital.com/pune/"),
+        ("haven_manipal_baner", "Manipal Hospital Baner", "hospital", "Survey No. 111/11/1, Veerbhadra Nagar, Baner, Pune", "24 Hours Open (Emergency)", "020-68138888", 18.5664, 73.7696, 0, 0, 0, 0, None, "https://www.manipalhospitals.com/baner/"),
+        ("haven_sahyadri_deccan", "Sahyadri Super Speciality Hospital (Deccan)", "hospital", "Plot No. 30-C, Erandwane, Karve Road, Pune", "24 Hours Open (Emergency)", "020-67213000", 18.5130, 73.8393, 0, 0, 0, 0, None, "https://www.sahyadrihospital.com/deccan-gymkhana/"),
+        ("haven_ruby_hall_hinjawadi", "Ruby Hall Clinic Hinjawadi", "hospital", "Rajiv Gandhi Infotech Park, Phase 1, Hinjawadi, Pune", "24 Hours Open (Emergency)", "020-66999999", 18.5925, 73.7341, 0, 0, 0, 0, None, "https://hinjawadi.rubyhall.com/"),
+        ("haven_lifepoint_wakad", "Lifepoint Multispecialty Hospital", "hospital", "145/1, Mumbai-Bangalore Highway, Bhumkar Chowk, Wakad, Pune", "24 Hours Open (Emergency)", "020-66434343", 18.6010, 73.7610, 0, 0, 0, 0, None, "https://www.lifepointhospital.in/"),
+        # Sakhi One Stop Centres — Ministry of Women & Child Development (wcd.gov.in)
+        ("haven_sakhi_osc_pune1", "Sakhi One Stop Centre (Pune-1, Shivajinagar)", "women_shelter", "1st Floor, Late S.G. Dalvi Hospital Premises, Shivajinagar, Pune", "Call to confirm hours", "7775899197", 18.5331, 73.8488, 0, 0, 0, 0, None, "https://wcd.gov.in/"),
+        ("haven_sakhi_osc_pune2", "Sakhi One Stop Centre (Pune-2, Yerawada)", "women_shelter", "1st Floor, Rajiv Gandhi Hospital Premises, Yerawada, Pune", "Call to confirm hours", "7387934588", 18.5456, 73.8838, 0, 0, 0, 0, None, "https://wcd.gov.in/"),
     ]
     cursor.executemany("""
-    INSERT INTO safe_havens (id, name, type, address, timing, contact, lat, lon, ask_for_angela_trained, has_phone_charger, safe_waiting_area, security_staff_on_duty, accreditation_badge)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO safe_havens (id, name, type, address, timing, contact, lat, lon, ask_for_angela_trained, has_phone_charger, safe_waiting_area, security_staff_on_duty, accreditation_badge, source_url)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, havens)
 
 def seed_dark_spots(cursor):
@@ -253,11 +242,9 @@ def get_all_safe_havens(current_lat: Optional[float] = None, current_lon: Option
             "timing": r["timing"],
             "contact": r["contact"],
             "coordinates": [r["lat"], r["lon"]],
-            "askForAngelaTrained": bool(r["ask_for_angela_trained"]),
-            "hasPhoneCharger": bool(r["has_phone_charger"]),
-            "safeWaitingArea": bool(r["safe_waiting_area"]),
-            "securityStaffOnDuty": bool(r["security_staff_on_duty"]),
-            "accreditationBadge": r["accreditation_badge"]
+            "sourceLabel": "Official Public Directory",
+            "sourceUrl": r["source_url"] if "source_url" in r.keys() else None,
+            "verifiedBy": None
         }
 
         if current_lat is not None and current_lon is not None:
@@ -348,6 +335,59 @@ def get_all_dark_spots() -> List[Dict[str, Any]]:
         "coordinates": [r["lat"], r["lon"]]
     } for r in rows]
 
+def _canonical_facility_stem(name: str) -> str:
+    s = re.sub(r"\([^)]*\)", " ", (name or "").lower())
+    s = re.sub(
+        r"\b(er|trauma|centre|center|24x7|24/7|hospital|multispecialty|multi-specialty|super\s+speciality|clinic|police|station|chowki|chowky|outpost|post|headquarters|hq|phase\s*1|phase\s*i)\b",
+        " ",
+        s,
+    )
+    s = re.sub(r"[^a-z0-9\s]", " ", s)
+    core = re.sub(r"\s+", " ", s).strip()
+    trimmed = re.sub(r"\b(city|baner|wakad|hinjawadi|deccan|kothrud|pimpri)\b", " ", core)
+    trimmed = re.sub(r"\s+", " ", trimmed).strip()
+    return trimmed if len(trimmed) >= 4 else core
+
+
+def _is_duplicate_poi(a: Dict[str, Any], b: Dict[str, Any]) -> bool:
+    if a.get("type") != b.get("type"):
+        return False
+    na = re.sub(r"[^a-z0-9\s]", " ", (a.get("name") or "").lower()).strip()
+    nb = re.sub(r"[^a-z0-9\s]", " ", (b.get("name") or "").lower()).strip()
+    na = re.sub(r"\s+", " ", na)
+    nb = re.sub(r"\s+", " ", nb)
+    dist = haversine_distance_meters(a["coordinates"][0], a["coordinates"][1], b["coordinates"][0], b["coordinates"][1])
+    if dist < 350 and (na == nb or na in nb or nb in na):
+        return True
+    if dist < 3000 and na and na == nb:
+        return True
+    stem_a = _canonical_facility_stem(a.get("name") or "")
+    stem_b = _canonical_facility_stem(b.get("name") or "")
+    if dist < 1800 and len(stem_a) >= 4 and len(stem_b) >= 4 and (stem_a == stem_b or stem_a in stem_b or stem_b in stem_a):
+        return True
+    return False
+
+
+def _merge_poi_records(existing: Dict[str, Any], incoming: Dict[str, Any]) -> Dict[str, Any]:
+    merged = dict(existing)
+    if (len(incoming.get("name") or "") > len(existing.get("name") or "")) and not re.search(r"\bunnamed\b", incoming.get("name") or "", re.I):
+        merged["name"] = incoming["name"]
+    if incoming.get("contact") and not existing.get("contact"):
+        merged["contact"] = incoming["contact"]
+    if incoming.get("sourceUrl") and not existing.get("sourceUrl"):
+        merged["sourceUrl"] = incoming["sourceUrl"]
+        merged["sourceLabel"] = incoming.get("sourceLabel") or existing.get("sourceLabel")
+    if incoming.get("isEmergency"):
+        merged["isEmergency"] = True
+    if incoming.get("is24x7"):
+        merged["is24x7"] = True
+        merged["hoursConfidence"] = "verified_24_7"
+    if (incoming.get("distanceMeters") or 0) < (existing.get("distanceMeters") or 0):
+        merged["distanceMeters"] = incoming["distanceMeters"]
+        merged["walkingMinutes"] = incoming.get("walkingMinutes", existing.get("walkingMinutes"))
+    return merged
+
+
 def query_spatial_havens(
     lat: float,
     lon: float,
@@ -356,7 +396,7 @@ def query_spatial_havens(
 ) -> Dict[str, Any]:
     """
     Bounding-box SQL pushdown + exact Haversine filter across Geofabrik spatial_pois and curated safe_havens.
-    Never leaks distant Pune havens into queries for other Indian cities.
+    Merges duplicates across sources (e.g. two Jupiter Hospital entries or Hinjawadi Police variants).
     """
     lat_delta = radius_meters / 111000.0
     lon_delta = radius_meters / max(50000.0, 111000.0 * math.cos(math.radians(lat)))
@@ -367,57 +407,23 @@ def query_spatial_havens(
     results: List[Dict[str, Any]] = []
     seen_ids = set()
 
-    # 1. Primary: Geofabrik / OpenStreetMap spatial_pois table
-    sql_pois = """
-        SELECT id, name, type, address, timing, hours_confidence, contact, lat, lon, source, is_emergency
-        FROM spatial_pois
-        WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?
-    """
-    params: List[Any] = [lat - lat_delta, lat + lat_delta, lon - lon_delta, lon + lon_delta]
-    if haven_type and haven_type != "all":
-        sql_pois += " AND type = ?"
-        params.append(haven_type)
-    cursor.execute(sql_pois, params)
-    for row in cursor.fetchall():
-        dist = haversine_distance_meters(lat, lon, row["lat"], row["lon"])
-        if dist <= radius_meters:
-            seen_ids.add(row["id"])
-            results.append({
-                "id": row["id"],
-                "name": row["name"],
-                "type": row["type"],
-                "address": row["address"],
-                "timing": row["timing"],
-                "hoursConfidence": row["hours_confidence"],
-                "is24x7": row["hours_confidence"] == "verified_24_7",
-                "isEmergency": bool(row["is_emergency"]),
-                "contact": row["contact"],
-                "coordinates": [row["lat"], row["lon"]],
-                "source": row["source"] or "OpenStreetMap",
-                "sourceLabel": row["source"] or "OpenStreetMap",
-                "verifiedBy": None,
-                "distanceMeters": round(dist),
-                "walkingMinutes": max(1, round(dist / 75.0))
-            })
-
-    # 2. Local safe_havens directory entries strictly within radius_meters
+    # 1. Curated official directory entries strictly within radius_meters (loaded first for sourced phones/URLs)
     sql_curated = """
         SELECT * FROM safe_havens
         WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?
     """
-    params2: List[Any] = [lat - lat_delta, lat + lat_delta, lon - lon_delta, lon + lon_delta]
+    params_curated: List[Any] = [lat - lat_delta, lat + lat_delta, lon - lon_delta, lon + lon_delta]
     if haven_type and haven_type != "all":
         sql_curated += " AND type = ?"
-        params2.append(haven_type)
-    cursor.execute(sql_curated, params2)
+        params_curated.append(haven_type)
+    cursor.execute(sql_curated, params_curated)
     for row in cursor.fetchall():
-        if row["id"] in seen_ids:
-            continue
         dist = haversine_distance_meters(lat, lon, row["lat"], row["lon"])
         if dist <= radius_meters:
-            verifier = (row["accreditation_badge"] or "").strip() or None
+            seen_ids.add(row["id"])
             timing_str = row["timing"] or ""
             confirmed_24 = bool(re.match(r"^(?:24\s*/\s*7|24\s*hours|open\s+24\s*hours)", timing_str, re.I))
+            source_url = row["source_url"] if "source_url" in row.keys() else None
             results.append({
                 "id": row["id"],
                 "name": row["name"],
@@ -430,11 +436,53 @@ def query_spatial_havens(
                 "contact": row["contact"],
                 "coordinates": [row["lat"], row["lon"]],
                 "source": "spatial_store",
-                "sourceLabel": "Local Emergency Directory",
-                "verifiedBy": verifier,
+                "sourceLabel": "Official Public Directory",
+                "sourceUrl": source_url,
+                "verifiedBy": None,
                 "distanceMeters": round(dist),
                 "walkingMinutes": max(1, round(dist / 75.0))
             })
+
+    # 2. Geofabrik / OpenStreetMap spatial_pois table, merged cleanly with curated entries
+    sql_pois = """
+        SELECT id, name, type, address, timing, hours_confidence, contact, lat, lon, source, is_emergency
+        FROM spatial_pois
+        WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?
+    """
+    params: List[Any] = [lat - lat_delta, lat + lat_delta, lon - lon_delta, lon + lon_delta]
+    if haven_type and haven_type != "all":
+        sql_pois += " AND type = ?"
+        params.append(haven_type)
+    cursor.execute(sql_pois, params)
+    for row in cursor.fetchall():
+        if row["id"] in seen_ids:
+            continue
+        dist = haversine_distance_meters(lat, lon, row["lat"], row["lon"])
+        if dist <= radius_meters:
+            seen_ids.add(row["id"])
+            candidate = {
+                "id": row["id"],
+                "name": row["name"],
+                "type": row["type"],
+                "address": row["address"],
+                "timing": row["timing"],
+                "hoursConfidence": row["hours_confidence"],
+                "is24x7": row["hours_confidence"] == "verified_24_7",
+                "isEmergency": bool(row["is_emergency"]),
+                "contact": row["contact"],
+                "coordinates": [row["lat"], row["lon"]],
+                "source": row["source"] or "OpenStreetMap",
+                "sourceLabel": row["source"] or "OpenStreetMap",
+                "sourceUrl": None,
+                "verifiedBy": None,
+                "distanceMeters": round(dist),
+                "walkingMinutes": max(1, round(dist / 75.0))
+            }
+            dup_idx = next((idx for idx, existing in enumerate(results) if _is_duplicate_poi(existing, candidate)), None)
+            if dup_idx is not None:
+                results[dup_idx] = _merge_poi_records(results[dup_idx], candidate)
+            else:
+                results.append(candidate)
 
     conn.close()
     if haven_type == "hospital":

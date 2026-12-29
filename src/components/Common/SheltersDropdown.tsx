@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { useLiveShelters, isEligibleSafetyShelter } from '../../services/liveShelterService';
+import { useLiveShelters, isEligibleSafetyShelter, isOpenPlaceNearby } from '../../services/liveShelterService';
 import { SafeHaven, SafeHavenType } from '../../types/routing';
 import {
   LifeBuoy,
@@ -7,9 +7,6 @@ import {
   HeartPulse,
   Shield,
   PhoneCall,
-  ShoppingBag,
-  Pill,
-  Sparkles,
   Navigation,
   ArrowRight
 } from 'lucide-react';
@@ -89,7 +86,7 @@ export const SheltersDropdown: React.FC<Props> = ({
     }).sort((a, b) => a.distanceMeters - b.distanceMeters);
   }, [liveHavens, currentCoordinates]);
 
-  // Definitions for all 6 categories requested by user
+  // Definitions for Safety Shelters (police stations, hospitals, Sakhi One Stop Centres)
   const categories: CategoryCardMeta[] = [
     {
       id: 'hospital',
@@ -101,18 +98,9 @@ export const SheltersDropdown: React.FC<Props> = ({
       filterTypes: ['hospital']
     },
     {
-      id: 'temple',
-      label: '24/7 Confirmed Sanctuaries',
-      subtitle: 'Confirmed 24/7 open community refuges',
-      icon: <Sparkles size={15} color="#f59e0b" />,
-      accentColor: '#f59e0b',
-      badgeBg: 'rgba(245, 158, 11, 0.15)',
-      filterTypes: ['temple_sanctuary', 'community_sanctuary']
-    },
-    {
       id: 'police',
-      label: 'Police Stations & Chowkis',
-      subtitle: 'Active police posts & 112 link',
+      label: 'Police Stations',
+      subtitle: 'Police posts & 112 link',
       icon: <Shield size={15} color="#3b82f6" />,
       accentColor: '#3b82f6',
       badgeBg: 'rgba(59, 130, 246, 0.15)',
@@ -120,32 +108,16 @@ export const SheltersDropdown: React.FC<Props> = ({
     },
     {
       id: 'helpline',
-      label: 'Helpline & Crisis Centres',
-      subtitle: 'Sakhi One-Stop & District 181/1091 refuges',
+      label: "Women's Shelters & One Stop Centres",
+      subtitle: 'Sakhi One Stop Centres (181)',
       icon: <PhoneCall size={15} color="#ec4899" />,
       accentColor: '#ec4899',
       badgeBg: 'rgba(236, 72, 153, 0.15)',
-      filterTypes: ['helpline_centre', 'women_shelter', 'crisis_shelter']
-    },
-    {
-      id: 'supermart',
-      label: '24/7 Supermarts & Express Stores',
-      subtitle: 'Staffed, continuous neon lighting & CCTV',
-      icon: <ShoppingBag size={15} color="#a855f7" />,
-      accentColor: '#a855f7',
-      badgeBg: 'rgba(168, 85, 247, 0.15)',
-      filterTypes: ['supermart_247']
-    },
-    {
-      id: 'pharmacy',
-      label: '24/7 Guarded Pharmacies',
-      subtitle: 'Apollo & Wellness Forever night outposts',
-      icon: <Pill size={15} color="#10b981" />,
-      accentColor: '#10b981',
-      badgeBg: 'rgba(168, 85, 247, 0.15)',
-      filterTypes: ['pharmacy', 'pharmacy_247' as SafeHavenType]
+      filterTypes: ['helpline_centre', 'women_shelter']
     }
   ];
+
+  const openPlacesCount = useMemo(() => liveHavens.filter(isOpenPlaceNearby).length, [liveHavens]);
 
   // Helper to find closest haven in a category
   const getClosestForCategory = (filterTypes: SafeHavenType[]) => {
@@ -452,14 +424,38 @@ export const SheltersDropdown: React.FC<Props> = ({
             })}
           </div>
 
-          {/* Dropdown Footer: Full Cockpit Trigger */}
+          {/* Dropdown Footer: Open Places Nearby (separate) + Full Cockpit Trigger */}
           <div
             style={{
               padding: '10px 12px',
               borderTop: '1px solid var(--border-subtle, rgba(255, 255, 255, 0.08))',
-              backgroundColor: 'rgba(15, 23, 42, 0.6)'
+              backgroundColor: 'rgba(15, 23, 42, 0.6)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '6px'
             }}
           >
+            <button
+              type="button"
+              onClick={() => handleSelectCategory('pharmacy')}
+              style={{
+                width: '100%',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '6px 10px',
+                fontSize: '11px',
+                fontWeight: 700,
+                backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                color: '#6ee7b7',
+                border: '1px solid rgba(16, 185, 129, 0.35)',
+                borderRadius: '8px',
+                cursor: 'pointer'
+              }}
+            >
+              <span>Open places nearby (24h sourced pharmacies/fuel)</span>
+              <span>{openPlacesCount}</span>
+            </button>
             <button
               type="button"
               onClick={() => handleSelectCategory('all')}
