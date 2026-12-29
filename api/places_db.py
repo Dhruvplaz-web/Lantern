@@ -13,6 +13,7 @@ Safety & honesty rules:
 from __future__ import annotations
 
 from contextlib import closing
+from difflib import SequenceMatcher
 import json
 import math
 import os
@@ -157,6 +158,35 @@ def _row_get(row: Any, key: str, default: Any = None) -> Any:
         return default
 
 
+_GENERIC_NAME_TOKENS = frozenset({
+    "pmc", "pcmc", "bmc", "mcd", "govt", "government", "municipal", "district",
+    "shri", "sri", "smt", "dr", "late", "the", "of", "and", "pune", "mumbai",
+    "delhi", "police", "station", "chowki", "chowky", "hospital", "pharmacy",
+    "medical", "store", "stores", "fuel", "petrol", "pump", "bus", "stop",
+    "metro", "railway", "junction",
+})
+
+
+def _canonical_core_tokens(name: str) -> str:
+    """Strips generic civic/category boilerplate so cross-source variants compare cleanly.
+    Example: 'PMC Kamala Nehru Hospital' and 'KAMLA NEHRU HOSPITAL' -> 'kamalanehru' / 'kamlanehru'."""
+    tokens = [t for t in re.sub(r"[^a-z0-9]+", " ", name.lower()).split() if t and t not in _GENERIC_NAME_TOKENS]
+    return "".join(sorted(tokens)) if tokens else re.sub(r"[^a-z0-9]+", "", name.lower())
+
+
+def _is_fuzzy_same_name(norm_a: str, core_a: str, norm_b: str, core_b: str) -> bool:
+    if norm_a and norm_a == norm_b:
+        return True
+    if not core_a or not core_b:
+        return False
+    if core_a == core_b:
+        return True
+    if min(len(core_a), len(core_b)) >= 6:
+        if SequenceMatcher(None, core_a, core_b).ratio() >= 0.88:
+            return True
+    return False
+
+
 def _format_and_dedupe_rows(
     rows: Iterable[Any],
     lat: float,
@@ -166,7 +196,9 @@ def _format_and_dedupe_rows(
     max_total: int,
 ) -> List[Dict[str, Any]]:
     buckets: Dict[str, List[Tuple[float, Dict[str, Any]]]] = {}
-    seen_by_name: Dict[Tuple[str, str], List[Tuple[float, float, Tuple[int, int, int, int, float], int]]] = {}
+    # Per mapped_type: list of (lat, lon, norm_name, core_name, richness, bucket_idx)
+    # Catches both exact duplicates and cross-source spelling/prefix variants within 150 m.
+    seen_by_type: Dict[str, List[Tuple[float, float, str, str, Tuple[int, int, int, int, float], int]]] = {}
     for row in rows:
         rlat = float(row["lat"])
         rlon = float(row["lon"])
@@ -246,21 +278,21 @@ def _format_and_dedupe_rows(
             -dist,
         )
         norm_name = re.sub(r"[^a-z0-9]+", "", name.lower())
+        core_name = _canonical_core_tokens(name)
         bucket = buckets.setdefault(mapped_type, [])
         if norm_name:
-            dedup_key = (mapped_type, norm_name)
-            candidates = seen_by_name.setdefault(dedup_key, [])
+            candidates = seen_by_type.setdefault(mapped_type, [])
             dup_pos = -1
-            for ci, (slat, slon, srich, bidx) in enumerate(candidates):
-                if _haversine_m(slat, slon, rlat, rlon) <= 150.0:
+            for ci, (slat, slon, snorm, score_key, srich, bidx) in enumerate(candidates):
+                if _haversine_m(slat, slon, rlat, rlon) <= 150.0 and _is_fuzzy_same_name(snorm, score_key, norm_name, core_name):
                     dup_pos = ci
                     if richness > srich:
                         bucket[bidx] = (dist, haven)
-                        candidates[ci] = (rlat, rlon, richness, bidx)
+                        candidates[ci] = (rlat, rlon, norm_name, core_name, richness, bidx)
                     break
             if dup_pos >= 0:
                 continue
-            candidates.append((rlat, rlon, richness, len(bucket)))
+            candidates.append((rlat, rlon, norm_name, core_name, richness, len(bucket)))
         bucket.append((dist, haven))
 
     results: List[Dict[str, Any]] = []

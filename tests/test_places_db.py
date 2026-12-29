@@ -151,6 +151,25 @@ class TestPlacesDbAdapter(unittest.TestCase):
             self.assertEqual(st["lit_known_pct"], 3.0)
             self.assertEqual(st["sidewalk_pct"], 4.0)
 
+    def test_cross_source_fuzzy_dedup_merges_spelling_variants_without_merging_distinct(self):
+        conn = sqlite3.connect(self.tmp.name)
+        conn.executescript(
+            """
+            INSERT INTO sources VALUES ('nic_health', 'GODL-India', 1);
+            INSERT INTO places VALUES (30, 'nic_health', 'health_taluk_hospital', 'PMC Kamala Nehru Hospital', 18.52254, 73.86268, 'Pune', 'Maharashtra', '', '', 'undoc', 1, NULL, 0);
+            INSERT INTO places VALUES (31, 'osm', 'hospital', 'KAMLA NEHRU HOSPITAL', 18.52294, 73.86203, 'Pune', 'Maharashtra', '24/7', '020-2605', '2026-12', 1, NULL, 0);
+            INSERT INTO places VALUES (32, 'osm', 'hospital', 'Surya Sahyadri Hospital', 18.52280, 73.86220, 'Pune', 'Maharashtra', '', '', '2026-12', 1, NULL, 0);
+            """
+        )
+        conn.commit()
+        conn.close()
+        with patch.dict(os.environ, {"LANTERN_PLACES_DB": self.tmp.name}):
+            res = query_places_db_havens(18.5228, 73.8622, radius_meters=500, haven_type="hospital")
+            names = [h["name"] for h in res]
+            kamla = [n for n in names if "nehru" in n.lower()]
+            self.assertEqual(len(kamla), 1)
+            self.assertIn("Surya Sahyadri Hospital", names)
+
 
 if __name__ == "__main__":
     unittest.main()

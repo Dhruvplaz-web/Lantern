@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { safetyText } from '../../i18n/safetyText';
 import { RouteOption, AppLanguage, CandidatePoolSummary } from '../../types/routing';
 import { getTranslation } from '../../services/localizationService';
@@ -7,6 +7,7 @@ import { analyzeRouteShelters } from '../../services/corridorShelterEngine';
 import { getKnownSafeHavensSync } from '../../services/liveShelterService';
 import { MapplsStatusResponse } from '../../services/mapplsRoutingService';
 import { isSameCorridor } from '../../engine/routing/routeHelpers';
+import { checkRouteNoWalkWays, hasHardNoWalkBan, type WalkCheckResult } from '../../services/walkCheckService';
 
 interface Props {
   routes: {
@@ -74,6 +75,28 @@ export const RouteComparisonCard: React.FC<Props> = ({
     }
     return out;
   }, [rawRouteList]);
+
+  // Pan-India OSM `no_walk_ways` exact-geometry check for the active displayed walking card (C2 / Phase 1).
+  const activeCardMatch = displayCards.find(c => c.mergedRoutes.some(m => m.id === activeRouteId));
+  const activeDisplayedRoute = (activeCardMatch ?? displayCards[0])?.primary;
+  const activeWalkRoute =
+    activeDisplayedRoute &&
+    activeDisplayedRoute.travelProfile === 'pedestrian' &&
+    !activeDisplayedRoute.isOfflineSynthetic
+      ? activeDisplayedRoute
+      : undefined;
+  const [walkCheckById, setWalkCheckById] = useState<Record<string, WalkCheckResult>>({});
+  useEffect(() => {
+    if (!activeWalkRoute || activeWalkRoute.coordinates.length < 2) return;
+    if (walkCheckById[activeWalkRoute.id]) return;
+    const ctrl = new AbortController();
+    checkRouteNoWalkWays(activeWalkRoute.coordinates, ctrl.signal).then(res => {
+      if (res && !ctrl.signal.aborted) {
+        setWalkCheckById(prev => ({ ...prev, [activeWalkRoute.id]: res }));
+      }
+    });
+    return () => ctrl.abort();
+  }, [activeWalkRoute?.id, activeWalkRoute?.coordinates]);
 
   const getScoreColor = (score: number) => {
     if (score >= 75) return 'var(--safe-emerald)';
@@ -638,6 +661,50 @@ export const RouteComparisonCard: React.FC<Props> = ({
                   <span>Includes flyover/bridge — verify footpath before walking</span>
                 </div>
               )}
+
+            {route.travelProfile === 'pedestrian' && isActive && walkCheckById[route.id] && (() => {
+              const wc = walkCheckById[route.id];
+              const flagged = wc.flaggedLengthM > 0;
+              const hardBan = flagged && hasHardNoWalkBan(wc.reasonsM);
+              const reasonText = Object.entries(wc.reasonsM)
+                .map(([k, m]) => `${k} (${m} m)`)
+                .join(', ');
+              return (
+                <div
+                  data-testid={`no-walk-check-${route.id}`}
+                  role="note"
+                  style={{
+                    marginBottom: '6px',
+                    padding: '6px 8px',
+                    borderRadius: '6px',
+                    backgroundColor: hardBan
+                      ? 'rgba(239, 68, 68, 0.14)'
+                      : flagged
+                        ? 'rgba(245, 158, 11, 0.12)'
+                        : 'rgba(16, 185, 129, 0.08)',
+                    border: hardBan
+                      ? '1px solid rgba(239, 68, 68, 0.45)'
+                      : flagged
+                        ? '1px solid rgba(245, 158, 11, 0.4)'
+                        : '1px solid rgba(16, 185, 129, 0.25)',
+                    color: hardBan ? '#fecaca' : flagged ? '#fde68a' : '#a7f3d0',
+                    fontSize: '10px',
+                    lineHeight: 1.35,
+                  }}
+                >
+                  {flagged ? (
+                    <>
+                      <strong>{hardBan ? 'Mapped no-walk segment:' : 'Possible private/gated stretch:'}</strong>{' '}
+                      {wc.flaggedLengthM} m ({wc.flaggedPct}%) — {reasonText}. Verify on ground before walking.
+                    </>
+                  ) : (
+                    <>
+                      OSM no-walk check: 0 m flagged across {wc.checkedLengthM} m (unmapped gates not detected).
+                    </>
+                  )}
+                </div>
+              );
+            })()}
 
             {route.travelProfile === 'pedestrian' && route.pedestrianAudit && route.pedestrianAudit.warnings.length > 0 && (
               <div
