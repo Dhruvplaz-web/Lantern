@@ -79,9 +79,38 @@ class TestPlacesDbAdapter(unittest.TestCase):
             self.assertEqual(kept_nearby["hoursConfidence"], "verified_24_7")
 
     def test_returns_empty_when_db_missing(self):
-        with patch.dict(os.environ, {"LANTERN_PLACES_DB": str(Path(self.tmp.name).parent / "does_not_exist.sqlite")}):
+        with patch.dict(
+            os.environ,
+            {
+                "LANTERN_PLACES_DB": str(Path(self.tmp.name).parent / "does_not_exist.sqlite"),
+                "SUPABASE_URL": "",
+                "SUPABASE_PUBLISHABLE_KEY": "",
+            },
+        ):
             self.assertEqual(query_places_db_havens(18.53, 73.85), [])
             self.assertFalse(places_db_status()["connected"])
+
+    def test_supabase_rest_fallback_uses_shared_dedup_and_honesty_rules(self):
+        sample = [
+            {"id": 100, "source": "osm", "category": "hospital", "name": "City Hospital", "lat": 18.52, "lon": 73.85, "district": "Pune", "state": "MH", "opening_hours": "", "phone": "", "source_date": "2026-12"},
+            {"id": 101, "source": "osm", "category": "hospital", "name": "CITY HOSPITAL", "lat": 18.52005, "lon": 73.85005, "district": "Pune", "state": "MH", "opening_hours": "24/7", "phone": "020-999", "source_date": "2026-12"},
+            {"id": 102, "source": "osm", "category": "health_sub_center", "name": "Sub Center", "lat": 18.52, "lon": 73.85, "district": "Pune", "state": "MH", "opening_hours": "", "phone": "", "source_date": "2026-12"},
+        ]
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "LANTERN_PLACES_DB": str(Path(self.tmp.name).parent / "missing.sqlite"),
+                    "SUPABASE_URL": "https://example.supabase.co",
+                    "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test",
+                },
+            ),
+            patch("api.places_db._query_supabase_rest", return_value=sample),
+        ):
+            res = query_places_db_havens(18.52, 73.85, radius_meters=5000)
+            self.assertEqual(len(res), 1)
+            self.assertEqual(res[0]["contact"], "020-999")
+            self.assertEqual(res[0]["hoursConfidence"], "verified_24_7")
 
 
 if __name__ == "__main__":

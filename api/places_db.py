@@ -13,12 +13,15 @@ Safety & honesty rules:
 from __future__ import annotations
 
 from contextlib import closing
+import json
 import math
 import os
 import re
 import sqlite3
+import urllib.parse
+import urllib.request
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _DEFAULT_DB_PATH = _REPO_ROOT / "data" / "lantern_places.sqlite"
@@ -77,73 +80,58 @@ def _haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * r * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
 
+def _supabase_rest_config() -> Optional[Tuple[str, str]]:
+    url = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+    key = os.getenv("SUPABASE_PUBLISHABLE_KEY", "").strip()
+    if url.startswith("https://") and key:
+        return url, key
+    return None
+
+
 def places_db_status() -> Dict[str, Any]:
     path = resolve_places_db_path()
-    if not path:
-        return {"connected": False, "path": None, "production_places": 0}
-    try:
-        with closing(_connect_ro(path)) as conn:
-            total = conn.execute(
-                """
-                SELECT COUNT(*) FROM places p
-                JOIN sources s ON s.source = p.source
-                WHERE p.in_production = 1 AND s.licence_cleared = 1
-                """
-            ).fetchone()[0]
-        return {"connected": True, "path": str(path.name), "production_places": int(total)}
-    except Exception as exc:
-        return {"connected": False, "error": type(exc).__name__, "production_places": 0}
+    if path:
+        try:
+            with closing(_connect_ro(path)) as conn:
+                total = conn.execute(
+                    """
+                    SELECT COUNT(*) FROM places p
+                    JOIN sources s ON s.source = p.source
+                    WHERE p.in_production = 1 AND s.licence_cleared = 1
+                    """
+                ).fetchone()[0]
+            return {"connected": True, "backend": "sqlite", "path": str(path.name), "production_places": int(total)}
+        except Exception as exc:
+            return {"connected": False, "backend": "sqlite", "error": type(exc).__name__, "production_places": 0}
+
+    sb = _supabase_rest_config()
+    if sb:
+        url, key = sb
+        try:
+            req = urllib.request.Request(
+                f"{url}/rest/v1/places?select=id&limit=1",
+                headers={"apikey": key, "Authorization": f"Bearer {key}", "Prefer": "count=exact"},
+            )
+            with urllib.request.urlopen(req, timeout=4.0) as resp:
+                cr = resp.headers.get("Content-Range", "")
+                total_str = cr.split("/")[-1] if "/" in cr else "0"
+                total = int(total_str) if total_str.isdigit() else 0
+            return {"connected": True, "backend": "supabase_rest", "path": None, "production_places": total}
+        except Exception as exc:
+            return {"connected": False, "backend": "supabase_rest", "error": type(exc).__name__, "production_places": 0}
+
+    return {"connected": False, "backend": None, "path": None, "production_places": 0}
 
 
-def query_places_db_havens(
+def _format_and_dedupe_rows(
+    rows: Iterable[Any],
     lat: float,
     lon: float,
-    radius_meters: int = 6500,
-    haven_type: Optional[str] = None,
-    max_total: int = 75,
+    radius_meters: int,
+    haven_type: Optional[str],
+    max_total: int,
 ) -> List[Dict[str, Any]]:
-    path = resolve_places_db_path()
-    if not path:
-        return []
-
-    categories = [
-        cat for cat, (mapped_type, _) in _CATEGORY_MAP.items()
-        if not haven_type or mapped_type == haven_type
-    ]
-    if not categories:
-        return []
-
-    lat_delta = radius_meters / 111_000.0
-    lon_scale = max(0.2, math.cos(math.radians(lat)))
-    lon_delta = radius_meters / (111_000.0 * lon_scale)
-    min_lat, max_lat = lat - lat_delta, lat + lat_delta
-    min_lon, max_lon = lon - lon_delta, lon + lon_delta
-
-    placeholders = ",".join("?" for _ in categories)
-    params: List[Any] = [*categories, min_lat, max_lat, min_lon, max_lon]
-
-    sql = f"""
-        SELECT p.id, p.source, p.category, p.name, p.lat, p.lon,
-               p.district, p.state, p.opening_hours, p.phone, p.source_date
-        FROM places p
-        JOIN sources s ON s.source = p.source
-        WHERE p.in_production = 1
-          AND s.licence_cleared = 1
-          AND p.category IN ({placeholders})
-          AND p.lat BETWEEN ? AND ?
-          AND p.lon BETWEEN ? AND ?
-        LIMIT 800
-    """
-
-    try:
-        with closing(_connect_ro(path)) as conn:
-            rows = conn.execute(sql, params).fetchall()
-    except Exception:
-        return []
-
     buckets: Dict[str, List[Tuple[float, Dict[str, Any]]]] = {}
-    # Dedup key: (mapped_type, normalized_name) -> list of (lat, lon, score_tuple, index_in_bucket)
-    # Prevents duplicate OSM node+way entries (e.g., Kamla Nehru Hospital x2 within ~10 m).
     seen_by_name: Dict[Tuple[str, str], List[Tuple[float, float, Tuple[int, int, int, float], int]]] = {}
     for row in rows:
         rlat = float(row["lat"])
@@ -151,7 +139,10 @@ def query_places_db_havens(
         dist = _haversine_m(lat, lon, rlat, rlon)
         if dist > radius_meters:
             continue
-        mapped_type, default_label = _CATEGORY_MAP[row["category"]]
+        mapped_info = _CATEGORY_MAP.get(row["category"])
+        if not mapped_info:
+            continue
+        mapped_type, default_label = mapped_info
         name = (row["name"] or "").strip() or f"{default_label} ({row['district'] or row['state'] or 'Nearby'})"
         hours = (row["opening_hours"] or "").strip()
         is_247 = hours == "24/7"
@@ -159,7 +150,7 @@ def query_places_db_havens(
         phone = raw_phone or ("112" if mapped_type == "police" else "")
         area = ", ".join(x for x in (row["district"], row["state"]) if x) or "India"
         src_label = _SOURCE_LABELS.get(row["source"], row["source"])
-        if row["source_date"]:
+        if row.get("source_date") if isinstance(row, dict) else row["source_date"]:
             src_label = f"{src_label} · {row['source_date']}"
 
         haven: Dict[str, Any] = {
@@ -207,3 +198,84 @@ def query_places_db_havens(
 
     results.sort(key=lambda h: h["distanceMeters"])
     return results[:max_total]
+
+
+def _query_supabase_rest(
+    categories: List[str],
+    min_lat: float,
+    max_lat: float,
+    min_lon: float,
+    max_lon: float,
+) -> List[Dict[str, Any]]:
+    sb = _supabase_rest_config()
+    if not sb:
+        return []
+    url, key = sb
+    cat_list = ",".join(categories)
+    params = [
+        ("select", "id,source,category,name,lat,lon,district,state,opening_hours,phone,source_date"),
+        ("category", f"in.({cat_list})"),
+        ("lat", f"gte.{min_lat}"),
+        ("lat", f"lte.{max_lat}"),
+        ("lon", f"gte.{min_lon}"),
+        ("lon", f"lte.{max_lon}"),
+        ("limit", "800"),
+    ]
+    qs = urllib.parse.urlencode(params)
+    req = urllib.request.Request(
+        f"{url}/rest/v1/places?{qs}",
+        headers={"apikey": key, "Authorization": f"Bearer {key}"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=5.0) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def query_places_db_havens(
+    lat: float,
+    lon: float,
+    radius_meters: int = 6500,
+    haven_type: Optional[str] = None,
+    max_total: int = 75,
+) -> List[Dict[str, Any]]:
+    categories = [
+        cat for cat, (mapped_type, _) in _CATEGORY_MAP.items()
+        if not haven_type or mapped_type == haven_type
+    ]
+    if not categories:
+        return []
+
+    lat_delta = radius_meters / 111_000.0
+    lon_scale = max(0.2, math.cos(math.radians(lat)))
+    lon_delta = radius_meters / (111_000.0 * lon_scale)
+    min_lat, max_lat = lat - lat_delta, lat + lat_delta
+    min_lon, max_lon = lon - lon_delta, lon + lon_delta
+
+    path = resolve_places_db_path()
+    if path:
+        placeholders = ",".join("?" for _ in categories)
+        params: List[Any] = [*categories, min_lat, max_lat, min_lon, max_lon]
+        sql = f"""
+            SELECT p.id, p.source, p.category, p.name, p.lat, p.lon,
+                   p.district, p.state, p.opening_hours, p.phone, p.source_date
+            FROM places p
+            JOIN sources s ON s.source = p.source
+            WHERE p.in_production = 1
+              AND s.licence_cleared = 1
+              AND p.category IN ({placeholders})
+              AND p.lat BETWEEN ? AND ?
+              AND p.lon BETWEEN ? AND ?
+            LIMIT 800
+        """
+        try:
+            with closing(_connect_ro(path)) as conn:
+                rows = conn.execute(sql, params).fetchall()
+        except Exception:
+            return []
+        return _format_and_dedupe_rows(rows, lat, lon, radius_meters, haven_type, max_total)
+
+    sb_rows = _query_supabase_rest(categories, min_lat, max_lat, min_lon, max_lon)
+    return _format_and_dedupe_rows(sb_rows, lat, lon, radius_meters, haven_type, max_total)
