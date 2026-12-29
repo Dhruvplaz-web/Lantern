@@ -5,11 +5,15 @@
  *         and how long to share. Nothing is sent before "Start sharing".
  * Step 2: the live link is ready; send it via WhatsApp / SMS / copy. Stop any time.
  */
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import { MapPin, ShieldCheck, X, AlertCircle, Loader2, CheckCircle, Copy, Check, MessageCircle, Send, StopCircle } from 'lucide-react';
 import { locationShareService, LocationShareSession } from '../../services/locationShareService';
 import { useAuth } from '../../context/AuthContext';
 import { useSafetyText } from '../../i18n/safetyText';
+import { FEATURES } from '../../config/features';
+import { ErrorBoundary } from '../Common/ErrorBoundary';
+
+const ShareQrCode = React.lazy(() => import('./ShareQrCode'));
 
 interface Props {
   isOpen: boolean;
@@ -206,6 +210,13 @@ export const LocationShareModal: React.FC<Props> = ({ isOpen, onClose, onSharing
             <div data-testid="live-share-link" style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', wordBreak: 'break-all', padding: '10px', borderRadius: '8px', backgroundColor: 'var(--surface-elevated)', border: '1px solid var(--border-subtle)', marginBottom: '10px', userSelect: 'all' }}>
               {session.shareUrl}
             </div>
+            {FEATURES.guardianQr && (
+              <ErrorBoundary fallback={null}>
+                <Suspense fallback={null}>
+                  <ShareQrCode value={session.shareUrl} />
+                </Suspense>
+              </ErrorBoundary>
+            )}
             <div style={{ display: 'grid', gridTemplateColumns: phone ? '1fr 1fr 1fr' : '1fr', gap: '8px', marginBottom: '12px' }}>
               {phone && (
                 <a href={whatsappHref} target="_blank" rel="noopener noreferrer" className="btn-civic" style={{ padding: '10px', justifyContent: 'center', textDecoration: 'none' }}>

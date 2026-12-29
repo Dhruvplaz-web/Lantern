@@ -42,6 +42,10 @@ interface ShareView {
 
 const POLL_MS = 10_000;
 
+export function isUsableAccuracyMeters(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 && value < 5000;
+}
+
 export function describeAge(seconds: number, lang: 'en' | 'hi' | 'mr' = 'en'): string {
   const s = Math.round(seconds), m = Math.round(seconds / 60), h = Math.floor(seconds / 3600), hm = Math.round((seconds % 3600) / 60);
   if (lang === 'hi') {
@@ -197,8 +201,15 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({ onExitTracking, hash 
     if (view.trail && view.trail.length > 1) {
       L.polyline(view.trail.map(p => [p[0], p[1]] as [number, number]), { color: '#60a5fa', weight: 3, opacity: 0.7 }).addTo(group);
     }
-    if (view.last.accuracy_m) {
-      L.circle(pos, { radius: view.last.accuracy_m, color: '#3b82f6', weight: 1, fillOpacity: 0.12 }).addTo(group);
+    if (isUsableAccuracyMeters(view.last.accuracy_m)) {
+      L.circle(pos, {
+        radius: view.last.accuracy_m,
+        color: '#3b82f6',
+        weight: 1.5,
+        dashArray: '4 4',
+        fillColor: '#3b82f6',
+        fillOpacity: 0.14,
+      }).addTo(group);
     }
     L.circleMarker(pos, { radius: 9, color: '#fff', weight: 2, fillColor: view.sos ? '#ef4444' : '#2563eb', fillOpacity: 1 }).addTo(group);
     if (!centeredOnce.current) {
@@ -288,8 +299,8 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({ onExitTracking, hash 
               <span className="btn-civic" style={{ padding: '6px 10px', cursor: 'default', borderColor: stale ? 'var(--accent-amber)' : undefined }}>
                 <Clock size={12} /> {view.last && ageSec !== null ? t.lastPosition(describeAge(ageSec, getSafetyLanguage())) : t.waitingFirst}
               </span>
-              {view.last?.accuracy_m ? (
-                <span className="btn-civic" style={{ padding: '6px 10px', cursor: 'default' }}><MapPin size={12} /> ±{Math.round(view.last.accuracy_m)} m</span>
+              {isUsableAccuracyMeters(view.last?.accuracy_m) ? (
+                <span className="btn-civic" data-testid="guardian-accuracy" style={{ padding: '6px 10px', cursor: 'default' }}><MapPin size={12} /> ±{Math.round(view.last.accuracy_m)} m</span>
               ) : null}
               {typeof view.battery === 'number' && (
                 <span className="btn-civic" data-testid="guardian-battery" style={{ padding: '6px 10px', cursor: 'default', borderColor: view.battery <= 15 ? 'var(--accent-amber)' : undefined, color: view.battery <= 15 ? '#fde68a' : undefined }}>
