@@ -1453,6 +1453,17 @@ body {
     align-items: center;
     gap: 8px;
     margin-left: auto;
+    min-width: 0;
+  }
+
+  /* Keep narrow phone headers (360px–420px) free of horizontal clipping so SOS + Menu stay unclipped */
+  @media (max-width: 420px) {
+    .mobile-header-cluster {
+      gap: 6px;
+    }
+    .mobile-header-cluster [data-testid="live-device-clock"] {
+      display: none !important;
+    }
   }
 
   /* High-Contrast 1-Tap SOS Emergency Trigger */

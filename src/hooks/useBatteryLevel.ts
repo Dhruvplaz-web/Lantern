@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { SafeHaven } from '../types/routing';
+import { isEligibleSafetyShelter } from '../services/liveShelterService';
 
 export interface BatteryStatus {
   supported: boolean;
@@ -83,6 +84,8 @@ export interface NearestHelpPoint {
   name: string;
   type: SafeHaven['type'];
   distanceMeters: number;
+  confirmationStatus?: SafeHaven['confirmationStatus'];
+  isEmergency?: boolean;
 }
 
 const EARTH_RADIUS_M = 6_371_000;
@@ -100,9 +103,11 @@ function haversineMeters(a: [number, number], b: [number, number]): number {
 }
 
 /**
- * Finds the closest already-loaded help point (zero extra network calls).
- * Returns null if no havens or position are available so the HUD falls back
- * honestly to "Emergency: Call 112".
+ * Finds the closest eligible mapped help point (zero extra network calls).
+ * Reuses `isEligibleSafetyShelter` so closed clinics, hostels, guest houses,
+ * and worship places are never suggested as late-night emergency stops.
+ * Returns null if no eligible havens or position are available so the HUD
+ * falls back honestly to "Emergency: Call 112".
  */
 export function findNearestHelpPoint(
   origin: [number, number] | undefined,
@@ -113,7 +118,7 @@ export function findNearestHelpPoint(
 
   let best: NearestHelpPoint | null = null;
   for (const h of havens) {
-    if (!h.coordinates) continue;
+    if (!h.coordinates || !isEligibleSafetyShelter(h)) continue;
     const [lat, lon] = h.coordinates;
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
     const dist = haversineMeters(origin, h.coordinates);
@@ -123,6 +128,8 @@ export function findNearestHelpPoint(
         name: h.name || h.type.replace(/_/g, ' '),
         type: h.type,
         distanceMeters: Math.round(dist),
+        confirmationStatus: h.confirmationStatus,
+        isEmergency: h.isEmergency,
       };
     }
   }

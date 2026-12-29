@@ -271,6 +271,12 @@ export const NavigationCockpitHud: React.FC<Props> = ({
                   ? `${nearestHelp.name} · ${formatShortDistance(nearestHelp.distanceMeters)}`
                   : 'Emergency: Call 112'}
               </div>
+              {nearestHelp && (nearestHelp.confirmationStatus === 'unconfirmed' || nearestHelp.isEmergency) && (
+                <div style={{ fontSize: '11px', color: nearestHelp.isEmergency ? '#6ee7b7' : '#fde68a', marginTop: '2px' }}>
+                  {nearestHelp.isEmergency ? 'OSM emergency=yes · ' : ''}
+                  {nearestHelp.confirmationStatus === 'unconfirmed' ? 'Hours/phone unconfirmed — call 112 in emergency' : 'Confirm hours before arrival'}
+                </div>
+              )}
             </div>
           </div>
 

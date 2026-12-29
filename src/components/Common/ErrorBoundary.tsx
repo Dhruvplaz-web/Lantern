@@ -52,13 +52,22 @@ export class ErrorBoundary extends Component<Props, State> {
           <p style={{ fontSize: '12px', color: '#9ca3af', marginBottom: '16px' }}>
             {this.state.error?.message || 'An unexpected error occurred while rendering this module.'}
           </p>
-          <button
-            onClick={this.handleRetry}
-            className="btn-civic"
-            style={{ fontSize: '12px', padding: '4px 12px' }}
-          >
-            <RefreshCw size={12} /> Retry Component
-          </button>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+            <button
+              onClick={this.handleRetry}
+              className="btn-civic"
+              style={{ fontSize: '12px', padding: '6px 12px' }}
+            >
+              <RefreshCw size={12} /> Retry Component
+            </button>
+            <a
+              href="tel:112"
+              className="btn-civic btn-danger-crimson"
+              style={{ fontSize: '12px', padding: '6px 12px', textDecoration: 'none', fontWeight: 700 }}
+            >
+              Call 112 (Emergency)
+            </a>
+          </div>
         </div>
       );
     }

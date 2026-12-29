@@ -28,6 +28,22 @@ describe('Phase 3: Battery-Aware Night-Walk HUD helpers & honesty rules', () => 
   it('finds the closest mapped help point with real haversine distance', () => {
     const havens: SafeHaven[] = [
       {
+        id: 'closer_clinic',
+        name: 'Smile Dental Clinic',
+        type: 'hospital',
+        coordinates: [18.5205, 73.8505],
+        address: '',
+        timing: '',
+      },
+      {
+        id: 'closer_hostel',
+        name: 'City Boys Hostel',
+        type: 'women_shelter',
+        coordinates: [18.5202, 73.8502],
+        address: '',
+        timing: '',
+      },
+      {
         id: 'far',
         name: 'Far Hospital',
         type: 'hospital',
@@ -46,7 +62,7 @@ describe('Phase 3: Battery-Aware Night-Walk HUD helpers & honesty rules', () => 
       {
         id: 'nullcoord',
         name: 'No Pin',
-        type: 'shelter',
+        type: 'women_shelter',
         coordinates: null,
         address: '',
         timing: '',
