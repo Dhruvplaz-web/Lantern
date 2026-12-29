@@ -154,6 +154,9 @@ async def route_via_valhalla(req: ValhallaRouteRequest):
         "costing_options": {
             "pedestrian": {
                 "use_lit": 1,
+                "sidewalk_factor": 0.5,
+                "walkway_factor": 0.5,
+                "private_access_penalty": 600,
             }
         },
         "alternates": 2,

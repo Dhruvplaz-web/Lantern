@@ -1125,6 +1125,7 @@ from api.accounts import router as accounts_router
 from api.civic import router as civic_router
 from api.safety_overpass import router as safety_overpass_router
 from api.valhalla import router as valhalla_router
+from api.walk_check import router as walk_check_router
 from api.sachet_alerts import router as sachet_router
 from api import state_store
 app.include_router(mappls_router)
@@ -1134,6 +1135,7 @@ app.include_router(accounts_router)
 app.include_router(civic_router)
 app.include_router(safety_overpass_router)
 app.include_router(valhalla_router)
+app.include_router(walk_check_router)
 app.include_router(sachet_router)
 
 if __name__ == "__main__":
