@@ -314,6 +314,17 @@ def _db_persistence_status() -> Dict[str, Any]:
     }
 
 
+@app.get("/api/data/coverage")
+async def area_data_coverage(
+    lat: float = Query(..., ge=6.0, le=38.0, allow_inf_nan=False),
+    lon: float = Query(..., ge=68.0, le=98.0, allow_inf_nan=False),
+    radius_meters: int = Query(5000, ge=1000, le=25000),
+):
+    """Real OpenStreetMap road lighting & sidewalk coverage from Lantern's pan-India road_cells table."""
+    from api.places_db import query_area_road_stats
+    return query_area_road_stats(lat=lat, lon=lon, radius_meters=radius_meters)
+
+
 @app.get("/api/health")
 async def health_check():
     from api.places_db import places_db_status

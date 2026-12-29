@@ -123,6 +123,40 @@ def places_db_status() -> Dict[str, Any]:
     return {"connected": False, "backend": None, "path": None, "production_places": 0}
 
 
+def _parse_tags(raw: Any) -> Dict[str, Any]:
+    if not raw:
+        return {}
+    if isinstance(raw, dict):
+        return raw
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, dict) else {}
+    except Exception:
+        return {}
+
+
+def _build_address(row: Any, tags: Dict[str, Any]) -> str:
+    district = (row["district"] or "").strip()
+    state = (row["state"] or "").strip()
+    if district or state:
+        return ", ".join(x for x in (district, state) if x)
+    parts: List[str] = []
+    for k in ("addr:street", "addr:suburb", "addr:city", "addr:district", "addr:state"):
+        val = str(tags.get(k) or "").strip()
+        if val and val.lower() not in {p.lower() for p in parts}:
+            parts.append(val)
+    return ", ".join(parts) if parts else "India"
+
+
+def _row_get(row: Any, key: str, default: Any = None) -> Any:
+    if isinstance(row, dict):
+        return row.get(key, default)
+    try:
+        return row[key]
+    except (KeyError, IndexError):
+        return default
+
+
 def _format_and_dedupe_rows(
     rows: Iterable[Any],
     lat: float,
@@ -132,7 +166,7 @@ def _format_and_dedupe_rows(
     max_total: int,
 ) -> List[Dict[str, Any]]:
     buckets: Dict[str, List[Tuple[float, Dict[str, Any]]]] = {}
-    seen_by_name: Dict[Tuple[str, str], List[Tuple[float, float, Tuple[int, int, int, float], int]]] = {}
+    seen_by_name: Dict[Tuple[str, str], List[Tuple[float, float, Tuple[int, int, int, int, float], int]]] = {}
     for row in rows:
         rlat = float(row["lat"])
         rlon = float(row["lon"])
@@ -143,15 +177,48 @@ def _format_and_dedupe_rows(
         if not mapped_info:
             continue
         mapped_type, default_label = mapped_info
-        name = (row["name"] or "").strip() or f"{default_label} ({row['district'] or row['state'] or 'Nearby'})"
-        hours = (row["opening_hours"] or "").strip()
+        tags = _parse_tags(_row_get(row, "tags"))
+        raw_name = (row["name"] or "").strip()
+        if raw_name:
+            name = raw_name
+        else:
+            fallback_hint = (
+                str(tags.get("brand") or "").strip()
+                or str(tags.get("operator") or "").strip()
+                or str(tags.get("addr:street") or "").strip()
+                or (row["district"] or "").strip()
+                or str(tags.get("addr:city") or "").strip()
+                or (row["state"] or "").strip()
+                or "Nearby"
+            )
+            name = f"{fallback_hint} {default_label}" if fallback_hint in (str(tags.get("brand") or "").strip(),) else f"{default_label} ({fallback_hint})"
+
+        hours = (row["opening_hours"] or "").strip() or str(tags.get("opening_hours") or "").strip()
         is_247 = hours == "24/7"
-        raw_phone = (row["phone"] or "").strip()
+        raw_phone = (
+            (row["phone"] or "").strip()
+            or str(tags.get("contact:phone") or "").strip()
+            or str(tags.get("contact:mobile") or "").strip()
+            or str(tags.get("phone") or "").strip()
+        )
         phone = raw_phone or ("112" if mapped_type == "police" else "")
-        area = ", ".join(x for x in (row["district"], row["state"]) if x) or "India"
+        area = _build_address(row, tags)
         src_label = _SOURCE_LABELS.get(row["source"], row["source"])
-        if row.get("source_date") if isinstance(row, dict) else row["source_date"]:
-            src_label = f"{src_label} · {row['source_date']}"
+        src_date = _row_get(row, "source_date")
+        if src_date:
+            src_label = f"{src_label} · {src_date}"
+
+        facilities: List[str] = []
+        if str(tags.get("emergency") or "").strip().lower() == "yes":
+            facilities.append("Emergency dept (OSM)")
+        wc = str(tags.get("wheelchair") or "").strip().lower()
+        if wc == "yes":
+            facilities.append("Wheelchair accessible")
+        elif wc == "limited":
+            facilities.append("Partial wheelchair access")
+        coord_shared = bool(_row_get(row, "coord_shared", 0))
+        if coord_shared:
+            facilities.append("Approximate pin (shared coord)")
 
         haven: Dict[str, Any] = {
             "id": f"places_{row['id']}",
@@ -166,9 +233,15 @@ def _format_and_dedupe_rows(
             "source": "places_db",
             "distanceMeters": round(dist),
         }
+        if facilities:
+            haven["facilities"] = facilities
+        if coord_shared:
+            haven["coordShared"] = True
+
         richness = (
             1 if raw_phone else 0,
             1 if hours else 0,
+            1 if area != "India" else 0,
             1 if row["source"] == "osm" else 0,
             -dist,
         )
@@ -198,6 +271,66 @@ def _format_and_dedupe_rows(
 
     results.sort(key=lambda h: h["distanceMeters"])
     return results[:max_total]
+
+
+def query_area_road_stats(lat: float, lon: float, radius_meters: int = 5000) -> Dict[str, Any]:
+    """Reads real OSM road lighting & sidewalk coverage from `road_cells` (strictly read-only)."""
+    path = resolve_places_db_path()
+    if not path:
+        return {"available": False, "source": None}
+
+    lat_delta = radius_meters / 111_000.0
+    lon_scale = max(0.2, math.cos(math.radians(lat)))
+    lon_delta = radius_meters / (111_000.0 * lon_scale)
+    min_lat, max_lat = lat - lat_delta, lat + lat_delta
+    min_lon, max_lon = lon - lon_delta, lon + lon_delta
+
+    # `cell` keys are formatted "lat.xx,lon.yy" (0.01 deg grid ~1.1 km).
+    lo_key = f"{min_lat:.2f},"
+    hi_key = f"{max_lat + 0.01:.2f},"
+    try:
+        with closing(_connect_ro(path)) as conn:
+            has_tbl = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='road_cells'"
+            ).fetchone()
+            if not has_tbl:
+                return {"available": False, "source": None}
+            rows = conn.execute(
+                "SELECT cell, total_m, lit_yes_m, lit_no_m, sidewalk_m FROM road_cells WHERE cell >= ? AND cell <= ?",
+                (lo_key, hi_key),
+            ).fetchall()
+    except Exception:
+        return {"available": False, "source": None}
+
+    total_m = lit_yes_m = lit_no_m = sidewalk_m = 0.0
+    cells = 0
+    for r in rows:
+        try:
+            clat_s, clon_s = str(r["cell"]).split(",", 1)
+            clat, clon = float(clat_s), float(clon_s)
+        except Exception:
+            continue
+        if min_lat <= clat <= max_lat and min_lon <= clon <= max_lon:
+            if _haversine_m(lat, lon, clat, clon) <= radius_meters + 800.0:
+                total_m += float(r["total_m"] or 0.0)
+                lit_yes_m += float(r["lit_yes_m"] or 0.0)
+                lit_no_m += float(r["lit_no_m"] or 0.0)
+                sidewalk_m += float(r["sidewalk_m"] or 0.0)
+                cells += 1
+
+    lit_known_m = lit_yes_m + lit_no_m
+    return {
+        "available": cells > 0 and total_m > 0,
+        "source": "OpenStreetMap (ODbL) via Lantern Places DB",
+        "cells_sampled": cells,
+        "radius_meters": int(radius_meters),
+        "total_km": round(total_m / 1000.0, 2),
+        "lit_yes_km": round(lit_yes_m / 1000.0, 2),
+        "lit_no_km": round(lit_no_m / 1000.0, 2),
+        "sidewalk_km": round(sidewalk_m / 1000.0, 2),
+        "lit_known_pct": round((lit_known_m * 100.0) / total_m, 2) if total_m > 0 else 0.0,
+        "sidewalk_pct": round((sidewalk_m * 100.0) / total_m, 2) if total_m > 0 else 0.0,
+    }
 
 
 def _query_supabase_rest(
@@ -260,7 +393,8 @@ def query_places_db_havens(
         params: List[Any] = [*categories, min_lat, max_lat, min_lon, max_lon]
         sql = f"""
             SELECT p.id, p.source, p.category, p.name, p.lat, p.lon,
-                   p.district, p.state, p.opening_hours, p.phone, p.source_date
+                   p.district, p.state, p.opening_hours, p.phone, p.source_date,
+                   p.tags, p.coord_shared
             FROM places p
             JOIN sources s ON s.source = p.source
             WHERE p.in_production = 1

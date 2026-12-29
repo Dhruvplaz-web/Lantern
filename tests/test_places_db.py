@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 from unittest.mock import patch
 
-from api.places_db import query_places_db_havens, places_db_status
+from api.places_db import query_places_db_havens, places_db_status, query_area_road_stats
 
 
 class TestPlacesDbAdapter(unittest.TestCase):
@@ -19,15 +19,20 @@ class TestPlacesDbAdapter(unittest.TestCase):
             CREATE TABLE places (
                 id INTEGER PRIMARY KEY, source TEXT, category TEXT, name TEXT,
                 lat REAL, lon REAL, district TEXT, state TEXT,
-                opening_hours TEXT, phone TEXT, source_date TEXT, in_production INTEGER
+                opening_hours TEXT, phone TEXT, source_date TEXT, in_production INTEGER,
+                tags TEXT, coord_shared INTEGER DEFAULT 0
+            );
+            CREATE TABLE road_cells (
+                cell TEXT PRIMARY KEY, total_m REAL, lit_yes_m REAL, lit_no_m REAL, sidewalk_m REAL
             );
             INSERT INTO sources VALUES ('osm', 'ODbL-1.0', 1);
             INSERT INTO sources VALUES ('bprd_police_2019', 'Unspecified', 0);
-            INSERT INTO places VALUES (1, 'osm', 'police', 'Shivajinagar PS', 18.531, 73.852, 'Pune', 'MH', '24/7', '020-123', '2026-01', 1);
-            INSERT INTO places VALUES (2, 'bprd_police_2019', 'police', 'Uncleared PS', 18.532, 73.853, 'Pune', 'MH', '', '', '2019', 1);
-            INSERT INTO places VALUES (3, 'osm', 'hospital', 'Sassoon Hospital', 18.528, 73.872, 'Pune', 'MH', '', '020-456', '2026-01', 1);
-            INSERT INTO places VALUES (4, 'osm', 'health_sub_center', 'Tiny Sub Center', 18.530, 73.851, 'Pune', 'MH', '', '', '2026-01', 1);
-            INSERT INTO places VALUES (5, 'osm', 'police', 'Not Prod PS', 18.530, 73.851, 'Pune', 'MH', '', '', '2026-01', 0);
+            INSERT INTO places VALUES (1, 'osm', 'police', 'Shivajinagar PS', 18.531, 73.852, 'Pune', 'MH', '24/7', '020-123', '2026-01', 1, NULL, 0);
+            INSERT INTO places VALUES (2, 'bprd_police_2019', 'police', 'Uncleared PS', 18.532, 73.853, 'Pune', 'MH', '', '', '2019', 1, NULL, 0);
+            INSERT INTO places VALUES (3, 'osm', 'hospital', 'Sassoon Hospital', 18.528, 73.872, 'Pune', 'MH', '', '020-456', '2026-01', 1, NULL, 0);
+            INSERT INTO places VALUES (4, 'osm', 'health_sub_center', 'Tiny Sub Center', 18.530, 73.851, 'Pune', 'MH', '', '', '2026-01', 1, NULL, 0);
+            INSERT INTO places VALUES (5, 'osm', 'police', 'Not Prod PS', 18.530, 73.851, 'Pune', 'MH', '', '', '2026-01', 0, NULL, 0);
+            INSERT INTO road_cells VALUES ('18.53,73.85', 10000.0, 250.0, 50.0, 400.0);
             """
         )
         conn.commit()
@@ -61,9 +66,9 @@ class TestPlacesDbAdapter(unittest.TestCase):
         conn = sqlite3.connect(self.tmp.name)
         conn.executescript(
             """
-            INSERT INTO places VALUES (10, 'osm', 'hospital', 'KAMLA NEHRU HOSPITAL', 18.52294, 73.86203, 'Pune', 'MH', '', '', '2026-01', 1);
-            INSERT INTO places VALUES (11, 'osm', 'hospital', 'Kamla Nehru Hospital', 18.52289, 73.86199, 'Pune', 'MH', '24/7', '020-26050600', '2026-01', 1);
-            INSERT INTO places VALUES (12, 'osm', 'hospital', 'Kamla Nehru Hospital', 18.53200, 73.87500, 'Pune', 'MH', '', '', '2026-01', 1);
+            INSERT INTO places VALUES (10, 'osm', 'hospital', 'KAMLA NEHRU HOSPITAL', 18.52294, 73.86203, 'Pune', 'MH', '', '', '2026-01', 1, NULL, 0);
+            INSERT INTO places VALUES (11, 'osm', 'hospital', 'Kamla Nehru Hospital', 18.52289, 73.86199, 'Pune', 'MH', '24/7', '020-26050600', '2026-01', 1, NULL, 0);
+            INSERT INTO places VALUES (12, 'osm', 'hospital', 'Kamla Nehru Hospital', 18.53200, 73.87500, 'Pune', 'MH', '', '', '2026-01', 1, NULL, 0);
             """
         )
         conn.commit()
@@ -111,6 +116,40 @@ class TestPlacesDbAdapter(unittest.TestCase):
             self.assertEqual(len(res), 1)
             self.assertEqual(res[0]["contact"], "020-999")
             self.assertEqual(res[0]["hoursConfidence"], "verified_24_7")
+
+    def test_enriches_missing_fields_from_osm_tags_and_flags_coord_shared(self):
+        conn = sqlite3.connect(self.tmp.name)
+        conn.execute(
+            "INSERT INTO places VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                20, "osm", "hospital", "", 18.525, 73.855, None, None, "", "", "2026-12", 1,
+                '{"addr:street":"FC Road","addr:city":"Pune","addr:state":"MH","contact:phone":"+91-20-55551234","emergency":"yes","wheelchair":"yes","operator":"PMC Care"}',
+                1,
+            ),
+        )
+        conn.commit()
+        conn.close()
+        with patch.dict(os.environ, {"LANTERN_PLACES_DB": self.tmp.name}):
+            res = query_places_db_havens(18.525, 73.855, radius_meters=1000, haven_type="hospital")
+            h = next(x for x in res if x["id"] == "places_20")
+            self.assertEqual(h["name"], "Hospital (PMC Care)")
+            self.assertEqual(h["address"], "FC Road, Pune, MH")
+            self.assertEqual(h["contact"], "+91-20-55551234")
+            self.assertTrue(h["coordShared"])
+            self.assertIn("Emergency dept (OSM)", h["facilities"])
+            self.assertIn("Wheelchair accessible", h["facilities"])
+            self.assertIn("Approximate pin (shared coord)", h["facilities"])
+
+    def test_query_area_road_stats_reads_real_coverage(self):
+        with patch.dict(os.environ, {"LANTERN_PLACES_DB": self.tmp.name}):
+            st = query_area_road_stats(18.53, 73.85, radius_meters=3000)
+            self.assertTrue(st["available"])
+            self.assertEqual(st["total_km"], 10.0)
+            self.assertEqual(st["lit_yes_km"], 0.25)
+            self.assertEqual(st["lit_no_km"], 0.05)
+            self.assertEqual(st["sidewalk_km"], 0.4)
+            self.assertEqual(st["lit_known_pct"], 3.0)
+            self.assertEqual(st["sidewalk_pct"], 4.0)
 
 
 if __name__ == "__main__":
