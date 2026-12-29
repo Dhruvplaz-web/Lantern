@@ -171,6 +171,7 @@ def check_walking_polyline(points: List[Tuple[float, float]]) -> Dict[str, Any]:
         "access=private": 2,
     }
     segs: List[Tuple[float, float, float, float, float, float, float, float, str, int]] = []
+    coords_by_osm: Dict[int, Tuple[str, List[List[float]]]] = {}
     for row in rows:
         reason = str(row["reason"])
         osm_id = int(row["osm_id"])
@@ -178,6 +179,8 @@ def check_walking_polyline(points: List[Tuple[float, float]]) -> Dict[str, Any]:
             coords = json.loads(row["coords_json"])
         except Exception:
             continue
+        if isinstance(coords, list) and len(coords) >= 2 and osm_id not in coords_by_osm:
+            coords_by_osm[osm_id] = (reason, coords)
         for i in range(len(coords) - 1):
             ax, ay = proj(float(coords[i][0]), float(coords[i][1]))
             bx, by = proj(float(coords[i + 1][0]), float(coords[i + 1][1]))
@@ -228,6 +231,24 @@ def check_walking_polyline(points: List[Tuple[float, float]]) -> Dict[str, Any]:
                     "distance_m": round(best_dist, 1),
                 })
 
+    # Additive field for map dashed overlays (capped at <=15 ways, <=40 pts each).
+    flagged_polylines: List[Dict[str, Any]] = []
+    for ex in flagged_examples[:15]:
+        info = coords_by_osm.get(ex["osm_id"])
+        if not info:
+            continue
+        wreason, raw_pts = info
+        if len(raw_pts) > 40:
+            step = (len(raw_pts) - 1) / 39.0
+            pts_out = [raw_pts[int(round(i * step))] for i in range(40)]
+        else:
+            pts_out = raw_pts
+        flagged_polylines.append({
+            "osm_id": ex["osm_id"],
+            "reason": ex["reason"] or wreason,
+            "coordinates": [[round(float(p[0]), 6), round(float(p[1]), 6)] for p in pts_out],
+        })
+
     return {
         "available": True,
         "source": "OpenStreetMap (ODbL-1.0) via Lantern no_walk_rtree",
@@ -237,6 +258,7 @@ def check_walking_polyline(points: List[Tuple[float, float]]) -> Dict[str, Any]:
         "flagged_pct": round((flagged_m * 100.0) / total_len, 2) if total_len > 0 else 0.0,
         "reasons_m": {k: round(v) for k, v in sorted(reasons_m.items(), key=lambda kv: -kv[1])},
         "flagged_segments": flagged_examples,
+        "flagged_polylines": flagged_polylines,
         "match_params": {
             "sample_step_m": _SAMPLE_STEP_M,
             "max_distance_m": _MATCH_DIST_M,

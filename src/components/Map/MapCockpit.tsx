@@ -16,6 +16,8 @@ import {
 import { Layers, ChevronDown, Check, Compass, Navigation, X } from 'lucide-react';
 import { NavigationCockpitHud } from '../Navigation/NavigationCockpitHud';
 import { getRouteVisualStyle } from '../../utils/routeVisuals';
+import { FEATURES } from '../../config/features';
+import { checkRouteNoWalkWays, hasHardNoWalkBan } from '../../services/walkCheckService';
 
 interface Props {
   userRole: UserRole;
@@ -96,6 +98,7 @@ export const MapCockpit: React.FC<Props> = ({
   const boundariesLayerGroupRef = useRef<L.LayerGroup | null>(null);
   const citiesLayerGroupRef = useRef<L.LayerGroup | null>(null);
   const routesLayerGroupRef = useRef<L.LayerGroup | null>(null);
+  const noWalkLayerGroupRef = useRef<L.LayerGroup | null>(null);
   const havensLayerGroupRef = useRef<L.LayerGroup | null>(null);
   const eventsLayerGroupRef = useRef<L.LayerGroup | null>(null);
   const markersLayerGroupRef = useRef<L.LayerGroup | null>(null);
@@ -158,6 +161,7 @@ export const MapCockpit: React.FC<Props> = ({
     havensLayerGroupRef.current = L.layerGroup().addTo(map);
     eventsLayerGroupRef.current = L.layerGroup().addTo(map);
     maneuversLayerGroupRef.current = L.layerGroup().addTo(map);
+    noWalkLayerGroupRef.current = L.layerGroup().addTo(map);
     markersLayerGroupRef.current = L.layerGroup().addTo(map);
 
     mapInstanceRef.current = map;
@@ -187,6 +191,43 @@ export const MapCockpit: React.FC<Props> = ({
       mapInstanceRef.current = null;
     };
   }, []);
+
+  // Phase 1 (D5): Draw flagged OSM `no_walk_ways` segments as dashed red/amber overlays
+  // on a dedicated layer group (never mutates router polylines; clears on unmount/route switch).
+  useEffect(() => {
+    const group = noWalkLayerGroupRef.current;
+    if (!group) return;
+    group.clearLayers();
+    if (!FEATURES.noWalkOverlay || activeRoute.travelProfile !== 'pedestrian' || activeRoute.isOfflineSynthetic) return;
+    if (!activeRoute.coordinates || activeRoute.coordinates.length < 2) return;
+
+    const ctrl = new AbortController();
+    checkRouteNoWalkWays(activeRoute.coordinates, ctrl.signal).then(res => {
+      if (ctrl.signal.aborted || !res || !res.available || !noWalkLayerGroupRef.current) return;
+      noWalkLayerGroupRef.current.clearLayers();
+      for (const fp of res.flaggedPolylines) {
+        const isHard = hasHardNoWalkBan({ [fp.reason]: 1 });
+        const color = isHard ? '#ef4444' : '#f59e0b';
+        const line = L.polyline(fp.coordinates, {
+          color,
+          weight: 5,
+          opacity: 0.9,
+          dashArray: '8, 8',
+          interactive: true,
+        });
+        const label = isHard ? 'Mapped no-walk ban' : 'Possible private/gated stretch';
+        line.bindTooltip(
+          `<div style="font-size:11px;line-height:1.35;"><strong>${escapeHtml(label)}</strong><br/>OSM: <code>${escapeHtml(fp.reason)}</code><br/>Verify on ground before walking.</div>`,
+          { sticky: true, direction: 'top', className: 'safe-route-tooltip' }
+        );
+        noWalkLayerGroupRef.current.addLayer(line);
+      }
+    });
+    return () => {
+      ctrl.abort();
+      noWalkLayerGroupRef.current?.clearLayers();
+    };
+  }, [activeRoute.id, activeRoute.travelProfile, activeRoute.isOfflineSynthetic, activeRoute.coordinates]);
 
   // Base tile layer for the selected style. Street and night styles have an ordered list of
   // free sources; if the current one keeps failing, switch to the next (see shouldFailOver).

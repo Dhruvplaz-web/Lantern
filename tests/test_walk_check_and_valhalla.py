@@ -50,6 +50,12 @@ class TestWalkCheckAndValhalla(unittest.TestCase):
             self.assertTrue(along["available"])
             self.assertGreater(along["flagged_length_m"], 250)
             self.assertIn("foot=no", along["reasons_m"])
+            # Additive flagged_polylines field for map overlays
+            self.assertIn("flagged_polylines", along)
+            self.assertGreaterEqual(len(along["flagged_polylines"]), 1)
+            self.assertEqual(along["flagged_polylines"][0]["reason"], "foot=no")
+            self.assertGreaterEqual(len(along["flagged_polylines"][0]["coordinates"]), 2)
+            self.assertLessEqual(len(along["flagged_polylines"]), 15)
 
             # Walking perpendicularly north-south across the east-west motorway
             cross = check_walking_polyline([(18.5190, 73.8525), (18.5210, 73.8525)])

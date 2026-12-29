@@ -1,5 +1,11 @@
 import { apiUrl } from '../config/apiBase';
 
+export interface FlaggedPolyline {
+  osm_id: number;
+  reason: string;
+  coordinates: [number, number][];
+}
+
 export interface WalkCheckResult {
   available: boolean;
   source: string | null;
@@ -8,6 +14,7 @@ export interface WalkCheckResult {
   flaggedLengthM: number;
   flaggedPct: number;
   reasonsM: Record<string, number>;
+  flaggedPolylines: FlaggedPolyline[];
   note?: string;
 }
 
@@ -58,16 +65,34 @@ export async function checkRouteNoWalkWays(
     return cached;
   }
 
+  const timeoutCtrl = new AbortController();
+  const timer = setTimeout(() => timeoutCtrl.abort(), 5000);
+  const onOuterAbort = () => timeoutCtrl.abort();
+  signal?.addEventListener('abort', onOuterAbort, { once: true });
+
   try {
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ points: downsample(coordinates) }),
-      signal,
+      signal: timeoutCtrl.signal,
     });
     if (!res.ok) return null;
     const raw = await res.json();
     if (!raw || !raw.available) return null;
+    const polylines: FlaggedPolyline[] = Array.isArray(raw.flagged_polylines)
+      ? raw.flagged_polylines
+          .filter((fp: any) => fp && Array.isArray(fp.coordinates) && fp.coordinates.length >= 2)
+          .slice(0, 15)
+          .map((fp: any) => ({
+            osm_id: Number(fp.osm_id) || 0,
+            reason: String(fp.reason || 'restricted'),
+            coordinates: fp.coordinates.filter(
+              (c: any) => Array.isArray(c) && c.length === 2 && Number.isFinite(c[0]) && Number.isFinite(c[1])
+            ),
+          }))
+          .filter((fp: FlaggedPolyline) => fp.coordinates.length >= 2)
+      : [];
     const result: WalkCheckResult = {
       available: true,
       source: raw.source || null,
@@ -76,6 +101,7 @@ export async function checkRouteNoWalkWays(
       flaggedLengthM: Number(raw.flagged_length_m) || 0,
       flaggedPct: Number(raw.flagged_pct) || 0,
       reasonsM: raw.reasons_m && typeof raw.reasons_m === 'object' ? raw.reasons_m : {},
+      flaggedPolylines: polylines,
       note: typeof raw.note === 'string' ? raw.note : undefined,
     };
     if (_cache.size >= MAX_CACHE) {
@@ -86,6 +112,9 @@ export async function checkRouteNoWalkWays(
     return result;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onOuterAbort);
   }
 }
 

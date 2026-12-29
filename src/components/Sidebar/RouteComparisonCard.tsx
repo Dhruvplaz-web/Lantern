@@ -8,6 +8,9 @@ import { getKnownSafeHavensSync } from '../../services/liveShelterService';
 import { MapplsStatusResponse } from '../../services/mapplsRoutingService';
 import { isSameCorridor, disambiguateRouteLabel } from '../../engine/routing/routeHelpers';
 import { checkRouteNoWalkWays, hasHardNoWalkBan, type WalkCheckResult } from '../../services/walkCheckService';
+import { FEATURES } from '../../config/features';
+import { ErrorBoundary } from '../Common/ErrorBoundary';
+import { EvidenceCard } from './EvidenceCard';
 
 interface Props {
   routes: {
@@ -712,6 +715,12 @@ export const RouteComparisonCard: React.FC<Props> = ({
                 </div>
               );
             })()}
+
+            {FEATURES.evidenceCard && isActive && !route.isOfflineSynthetic && (
+              <ErrorBoundary fallback={null}>
+                <EvidenceCard route={route} walkCheck={walkCheckById[route.id]} />
+              </ErrorBoundary>
+            )}
 
             {route.travelProfile === 'pedestrian' && route.pedestrianAudit && route.pedestrianAudit.warnings.length > 0 && (
               <div
