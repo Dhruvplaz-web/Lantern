@@ -145,8 +145,7 @@ export const AccessibilityStatementModal: React.FC<Props> = ({ isOpen, onClose }
               Feedback &amp; Accessibility Assistance
             </h3>
             <p style={{ margin: 0, fontSize: '12px' }}>
-              If you experience any accessibility barriers while using SurakshitPath, please contact our team at{' '}
-              <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--accent-amber)' }}>accessibility@surakshitpath.org</span>. We endeavor to resolve issues within 3 business days.
+              No contact email is set up yet for accessibility feedback.
             </p>
           </section>
         </div>

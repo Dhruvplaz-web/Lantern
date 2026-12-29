@@ -177,14 +177,10 @@ export const PrivacyPolicyModal: React.FC<Props> = ({ isOpen, onClose }) => {
 
           <section>
             <h3 style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '6px' }}>
-              5. Grievance Contact / Data Protection Officer (DPO)
+              5. Privacy Contact
             </h3>
             <p style={{ margin: 0 }}>
-              For privacy inquiries or data removal requests, contact the Grievance / Data Protection Officer contact listed below (pending operator confirmation):
-              <br />
-              <span style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', color: 'var(--accent-amber)' }}>
-                privacy-officer@surakshitpath.org · Pune Civic Innovation Cell, Shivaji Nagar, Pune 411005
-              </span>
+              No contact email is set up yet for privacy or data-removal inquiries.
             </p>
           </section>
         </div>

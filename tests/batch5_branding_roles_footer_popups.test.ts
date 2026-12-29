@@ -377,8 +377,21 @@ describe('Batch 5 — SurakshitPath branding, Civic Admin label, and DPDPA/SDG p
     });
     expect(container.textContent).not.toContain('Compliant');
     expect(container.textContent).not.toContain('Zero Track Retention');
+    expect(container.textContent).not.toContain('@surakshitpath.org');
+    expect(container.textContent).not.toContain('Data Protection Officer');
+    expect(container.textContent).not.toContain('Pune Civic Innovation Cell');
     expect(container.textContent).toContain('navigator.geolocation');
-    expect(container.textContent).toContain('privacy-officer@surakshitpath.org');
+    expect(container.textContent).toContain('No contact email is set up yet');
+
+    const repo = process.cwd();
+    for (const rel of [
+      'src/components/Legal/PrivacyPolicyModal.tsx',
+      'src/components/Pages/ContactUsModal.tsx',
+      'src/components/Legal/AccessibilityStatementModal.tsx'
+    ]) {
+      const txt = fs.readFileSync(path.join(repo, rel), 'utf8');
+      expect(txt, `${rel} must not contain @surakshitpath.org`).not.toContain('@surakshitpath.org');
+    }
 
     await act(async () => {
       root!.render(

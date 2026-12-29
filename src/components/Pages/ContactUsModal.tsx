@@ -146,8 +146,8 @@ export const ContactUsModal: React.FC<Props> = ({ isOpen, onClose }) => {
               <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
                 Pune Municipal Corporation (PMC) &amp; PCMC Smart City Desk
               </div>
-              <div style={{ fontSize: '12px', color: 'var(--accent-amber)', fontFamily: 'var(--font-mono)', marginTop: '4px' }}>
-                civic-desk@surakshitpath.org
+              <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                No contact email is set up yet.
               </div>
             </div>
 
@@ -158,8 +158,8 @@ export const ContactUsModal: React.FC<Props> = ({ isOpen, onClose }) => {
               <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
                 Algorithm Audit, Data Partnerships &amp; University Inquiries
               </div>
-              <div style={{ fontSize: '12px', color: 'var(--safe-emerald)', fontFamily: 'var(--font-mono)', marginTop: '4px' }}>
-                research@surakshitpath.org
+              <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                No contact email is set up yet.
               </div>
             </div>
           </div>
