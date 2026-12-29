@@ -189,7 +189,7 @@ export const EnterpriseCockpit: React.FC<EnterpriseCockpitProps> = ({
   };
 
   return (
-    <div style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '14px', maxWidth: '100%', boxSizing: 'border-box' }}>
+    <div className="enterprise-root" data-testid="enterprise-cockpit">
       {/* Enterprise Header */}
       <div className="enterprise-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: '1 1 240px' }}>
@@ -418,13 +418,16 @@ export const EnterpriseCockpit: React.FC<EnterpriseCockpitProps> = ({
           onFilterChange={setFilterStatus}
           onSearchChange={setSearchQuery}
           onSelectEmp={setSelectedEmp}
+          onCenterMap={handleCenterMap}
           onResetFilters={() => {
             setFilterStatus('all');
             setSearchQuery('');
           }}
         />
 
-        <EnterpriseInspectorPanel selectedEmp={selectedEmp} onCenterMap={handleCenterMap} />
+        <div className="enterprise-desktop-inspector">
+          <EnterpriseInspectorPanel selectedEmp={selectedEmp} onCenterMap={handleCenterMap} />
+        </div>
       </div>
 
       {/* Fleet Trip Summary Modal (Not a Legal Certificate) */}

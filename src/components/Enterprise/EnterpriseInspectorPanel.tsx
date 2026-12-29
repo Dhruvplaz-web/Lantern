@@ -120,13 +120,13 @@ export const EnterpriseInspectorPanel: React.FC<Props> = ({ selectedEmp, onCente
         </div>
       </div>
 
-      {/* Metrics Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '8px' }}>
-        <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.03)', padding: '10px', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
-          <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>CROSS-TRACK DEVIATION</div>
+      {/* Compact 2-Column Details Grid: Cross-track, Escort Flag, Pickup & Destination */}
+      <div className="enterprise-details-grid">
+        <div className="enterprise-details-cell">
+          <div style={{ fontSize: '9.5px', color: 'var(--text-muted)', fontWeight: 700 }}>CROSS-TRACK</div>
           <div
             style={{
-              fontSize: '15px',
+              fontSize: '14px',
               fontWeight: 800,
               fontFamily: 'monospace',
               marginTop: '2px',
@@ -140,16 +140,16 @@ export const EnterpriseInspectorPanel: React.FC<Props> = ({ selectedEmp, onCente
           >
             {selectedEmp.crossTrackMeters === null ? 'Not provided' : `${selectedEmp.crossTrackMeters} meters`}
           </div>
-          <div style={{ fontSize: '9px', color: 'var(--text-muted)', marginTop: '2px' }}>
+          <div style={{ fontSize: '9px', color: 'var(--text-muted)', marginTop: '2px', overflowWrap: 'anywhere' }}>
             {selectedEmp.lastPing}
           </div>
         </div>
 
-        <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.03)', padding: '10px', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
-          <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>ESCORT FLAG (ROSTER)</div>
+        <div className="enterprise-details-cell">
+          <div style={{ fontSize: '9.5px', color: 'var(--text-muted)', fontWeight: 700 }}>ESCORT FLAG</div>
           <div
             style={{
-              fontSize: '15px',
+              fontSize: '14px',
               fontWeight: 800,
               marginTop: '2px',
               color:
@@ -163,26 +163,27 @@ export const EnterpriseInspectorPanel: React.FC<Props> = ({ selectedEmp, onCente
             {selectedEmp.escortVerified === null ? 'Not provided' : selectedEmp.escortVerified ? 'RECORDED' : 'UNCONFIRMED'}
           </div>
           <div style={{ fontSize: '9px', color: 'var(--text-muted)', marginTop: '2px' }}>
-            From sample or uploaded CSV
-          </div>
-        </div>
-      </div>
-
-      {/* Route Addresses */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '11px' }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
-          <MapPin size={14} color="#60a5fa" style={{ marginTop: '2px', flexShrink: 0 }} />
-          <div>
-            <div style={{ fontSize: '9px', color: 'var(--text-muted)', fontWeight: 700 }}>PICKUP FACILITY</div>
-            <div style={{ color: 'var(--text-primary)' }}>{formatDisplayValue(selectedEmp.pickupAddress)}</div>
+            From sample / CSV
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
-          <MapPin size={14} color="var(--safe-emerald)" style={{ marginTop: '2px', flexShrink: 0 }} />
-          <div>
-            <div style={{ fontSize: '9px', color: 'var(--text-muted)', fontWeight: 700 }}>DESTINATION</div>
-            <div style={{ color: 'var(--text-primary)' }}>{formatDisplayValue(selectedEmp.dropAddress)}</div>
+        <div className="enterprise-details-cell">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '9.5px', color: 'var(--text-muted)', fontWeight: 700 }}>
+            <MapPin size={11} color="#60a5fa" style={{ flexShrink: 0 }} />
+            <span>PICKUP</span>
+          </div>
+          <div style={{ fontSize: '11px', color: 'var(--text-primary)', marginTop: '3px', overflowWrap: 'anywhere' }}>
+            {formatDisplayValue(selectedEmp.pickupAddress)}
+          </div>
+        </div>
+
+        <div className="enterprise-details-cell">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '9.5px', color: 'var(--text-muted)', fontWeight: 700 }}>
+            <MapPin size={11} color="var(--safe-emerald)" style={{ flexShrink: 0 }} />
+            <span>DESTINATION</span>
+          </div>
+          <div style={{ fontSize: '11px', color: 'var(--text-primary)', marginTop: '3px', overflowWrap: 'anywhere' }}>
+            {formatDisplayValue(selectedEmp.dropAddress)}
           </div>
         </div>
       </div>
@@ -229,7 +230,7 @@ export const EnterpriseInspectorPanel: React.FC<Props> = ({ selectedEmp, onCente
         </div>
       )}
 
-      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+      <div className="enterprise-details-actions">
         <button
           type="button"
           onClick={() =>
@@ -238,15 +239,16 @@ export const EnterpriseInspectorPanel: React.FC<Props> = ({ selectedEmp, onCente
             )
           }
           style={{
-            flex: '1 1 140px',
-            padding: '8px',
+            minWidth: 0,
+            padding: '8px 6px',
             borderRadius: '6px',
             backgroundColor: 'rgba(239, 68, 68, 0.15)',
             color: '#fca5a5',
             border: '1px solid rgba(239, 68, 68, 0.35)',
             fontSize: '11px',
             fontWeight: 700,
-            cursor: 'pointer'
+            cursor: 'pointer',
+            textAlign: 'center'
           }}
         >
           Safety Protocol Status
@@ -265,8 +267,8 @@ export const EnterpriseInspectorPanel: React.FC<Props> = ({ selectedEmp, onCente
             }
           }}
           style={{
-            flex: '1 1 140px',
-            padding: '8px',
+            minWidth: 0,
+            padding: '8px 6px',
             borderRadius: '6px',
             backgroundColor: 'rgba(255, 255, 255, 0.06)',
             color: 'var(--text-primary)',
@@ -280,7 +282,7 @@ export const EnterpriseInspectorPanel: React.FC<Props> = ({ selectedEmp, onCente
             gap: '4px'
           }}
         >
-          <ExternalLink size={12} />
+          <ExternalLink size={12} style={{ flexShrink: 0 }} />
           <span>Center on Map</span>
         </button>
       </div>

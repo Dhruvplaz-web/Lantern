@@ -1349,7 +1349,7 @@ export const App: React.FC = () => {
         />
       )}
 
-      <main className={`workspace-grid ${isSidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+      <main className={`workspace-grid ${isSidebarCollapsed ? 'sidebar-collapsed' : ''} ${userRole === 'enterprise' ? 'enterprise-workspace-active' : ''}`}>
         {/* Left Sidebar Drawer */}
         <aside className="sidebar-panel">
           {/* Mobile Bottom Sheet Grabber & Minimize Bar */}
@@ -1391,7 +1391,7 @@ export const App: React.FC = () => {
           )}
 
           {userRole === 'enterprise' && (
-            <section className="sidebar-section">
+            <section className="sidebar-section enterprise-section">
               <div role="note" data-testid="demo-data-banner" style={{ margin: '0 0 8px', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--accent-amber)', backgroundColor: 'rgba(245,158,11,0.12)', fontSize: '11px', color: '#fde68a' }}>
                 Local workspace: roster rows and status updates are saved in this browser (no live fleet GPS connected).
               </div>
