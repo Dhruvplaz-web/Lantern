@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { PhoneCall, ShieldCheck, AlertTriangle, Radio, Share2, X, RefreshCw } from 'lucide-react';
 import { kavachSosController, KavachSosState } from '../../services/kavachSosController';
+import { locationShareService, LocationShareSession } from '../../services/locationShareService';
 
 interface Props {
   onStartSharing: () => void;
@@ -14,8 +15,25 @@ interface Props {
  */
 export const KavachSosOverlay: React.FC<Props> = ({ onStartSharing }) => {
   const [state, setState] = useState<KavachSosState>(() => kavachSosController.getState());
+  const [share, setShare] = useState<LocationShareSession>(() => locationShareService.getSession());
+  const [minimized, setMinimized] = useState(false);
 
   useEffect(() => kavachSosController.subscribe(setState), []);
+  useEffect(() => locationShareService.subscribe(setShare), []);
+
+  useEffect(() => {
+    if (state.phase === 'idle') setMinimized(false);
+  }, [state.phase]);
+
+  // Poll for guardian "I'm responding" reply while SOS is active on the server.
+  useEffect(() => {
+    if (state.phase !== 'sent' || !share.isActive) return;
+    void locationShareService.pollGuardianReply();
+    const timer = setInterval(() => {
+      void locationShareService.pollGuardianReply();
+    }, 10_000);
+    return () => clearInterval(timer);
+  }, [state.phase, share.isActive]);
 
   if (state.phase === 'idle') return null;
 
@@ -27,6 +45,44 @@ export const KavachSosOverlay: React.FC<Props> = ({ onStartSharing }) => {
     kavachSosController.cancel();
     onStartSharing();
   };
+
+  const handleShareLinkClick = () => {
+    setMinimized(true);
+    onStartSharing();
+  };
+
+  const pushAccepted = share.lastPushAccepted;
+  const guardianReplyTime = share.guardianRespondingAt > 0
+    ? new Date(share.guardianRespondingAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+    : null;
+
+  if (minimized && isSent) {
+    return (
+      <button
+        type="button"
+        onClick={() => setMinimized(false)}
+        data-testid="kavach-sos-minimized"
+        style={{
+          position: 'fixed',
+          top: '12px',
+          left: '50%',
+          transform: 'translateX(-50%)',
+          zIndex: 10000,
+          padding: '8px 14px',
+          borderRadius: '999px',
+          border: '1px solid #10b981',
+          backgroundColor: 'rgba(16, 40, 30, 0.96)',
+          color: '#6ee7b7',
+          fontSize: '12px',
+          fontWeight: 800,
+          cursor: 'pointer',
+          boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
+        }}
+      >
+        SOS active · Tap to reopen{guardianReplyTime ? ' · Guardian responding' : ''}
+      </button>
+    );
+  }
 
   return (
     <div
@@ -156,7 +212,11 @@ export const KavachSosOverlay: React.FC<Props> = ({ onStartSharing }) => {
             {state.phase === 'sending' &&
               'Waiting for the Surakshit Path server to confirm your SOS flag.'}
             {state.phase === 'sent' &&
-              'The server confirmed SOS is active on your live share. Police are not messaged automatically — use Call 112 if you need emergency services.'}
+              (typeof pushAccepted === 'number'
+                ? pushAccepted > 0
+                  ? `Alert sent to ${pushAccepted} guardian phone${pushAccepted === 1 ? '' : 's'} (accepted by the push service, not confirmed read). Police are not messaged automatically — use Call 112 if you need emergency services.`
+                  : 'Alert sent to 0 guardian phones. No guardian phone has push alerts turned on for this link — share the link below or call 112.'
+                : 'The server confirmed SOS is active on your live share. Police are not messaged automatically — use Call 112 if you need emergency services.')}
             {state.phase === 'retrying' &&
               `The server has not confirmed your SOS alert yet (attempt ${state.attempts}). Retrying every 5 seconds. Use Call 112 if you need urgent help.`}
             {state.phase === 'no_active_share' &&
@@ -179,6 +239,25 @@ export const KavachSosOverlay: React.FC<Props> = ({ onStartSharing }) => {
               }}
             >
               {state.clearError}
+            </div>
+          )}
+
+          {isSent && guardianReplyTime && (
+            <div
+              role="status"
+              data-testid="kavach-guardian-responding"
+              style={{
+                marginTop: '6px',
+                padding: '10px 12px',
+                borderRadius: '10px',
+                backgroundColor: 'rgba(16, 185, 129, 0.22)',
+                border: '1px solid #10b981',
+                fontSize: '13px',
+                fontWeight: 700,
+                color: '#a7f3d0',
+              }}
+            >
+              {share.guardianRespondingLabel || 'A guardian'} tapped &quot;I&apos;m responding&quot; ({guardianReplyTime}).
             </div>
           )}
         </div>
@@ -208,6 +287,32 @@ export const KavachSosOverlay: React.FC<Props> = ({ onStartSharing }) => {
             >
               <X size={22} aria-hidden="true" />
               <span>Cancel</span>
+            </button>
+          )}
+
+          {isSent && pushAccepted === 0 && (
+            <button
+              type="button"
+              data-testid="kavach-share-link-btn"
+              onClick={handleShareLinkClick}
+              style={{
+                width: '100%',
+                minHeight: '50px',
+                borderRadius: '12px',
+                border: '1px solid #f59e0b',
+                backgroundColor: '#f59e0b',
+                color: '#0f172a',
+                fontSize: '15px',
+                fontWeight: 800,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px',
+              }}
+            >
+              <Share2 size={18} aria-hidden="true" />
+              <span>Share the tracking link</span>
             </button>
           )}
 
@@ -309,6 +414,32 @@ export const KavachSosOverlay: React.FC<Props> = ({ onStartSharing }) => {
             >
               <ShieldCheck size={18} aria-hidden="true" />
               <span>I&apos;m safe</span>
+            </button>
+          )}
+
+          {isSent && pushAccepted === 0 && (
+            <button
+              type="button"
+              data-testid="kavach-share-link-btn"
+              onClick={handleShareLinkClick}
+              style={{
+                width: '100%',
+                minHeight: '50px',
+                borderRadius: '12px',
+                border: '1px solid #f59e0b',
+                backgroundColor: '#f59e0b',
+                color: '#0f172a',
+                fontSize: '15px',
+                fontWeight: 800,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px',
+              }}
+            >
+              <Share2 size={18} aria-hidden="true" />
+              <span>Share the tracking link</span>
             </button>
           )}
 

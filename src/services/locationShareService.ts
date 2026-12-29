@@ -43,6 +43,12 @@ export interface LocationShareSession {
   lowBattery: boolean;
   /** Set when the person confirmed arrival (ms). */
   arrivedAt: number;
+  /** Number of subscribed guardian devices whose push service accepted the latest SOS push (null if not reported). */
+  lastPushAccepted: number | null;
+  /** Timestamp (ms) when a guardian last tapped "I'm responding" (0 if none). */
+  guardianRespondingAt: number;
+  /** Optional short label sent by the responding guardian. */
+  guardianRespondingLabel: string;
 }
 
 interface StoredShare {
@@ -83,7 +89,10 @@ const EMPTY: LocationShareSession = {
   checkInDue: false,
   batteryLevel: null,
   lowBattery: false,
-  arrivedAt: 0
+  arrivedAt: 0,
+  lastPushAccepted: null,
+  guardianRespondingAt: 0,
+  guardianRespondingLabel: ''
 };
 
 export function buildTrackingUrl(shareId: string, viewKey: string, origin?: string, lang?: string): string {
@@ -306,8 +315,32 @@ class LocationShareService {
         return;
       }
       if (res.ok) {
+        const data = await res.json().catch(() => ({})) as {
+          push_accepted?: number | null;
+          guardian_responding_at?: number | null;
+          guardian_responding_label?: string | null;
+        };
         this.lastSentCoords = coords;
-        this.set({ lastSentAt: Date.now(), sendStatus: 'ok', error: null, ...(sos !== undefined ? { sos } : {}) });
+        const patch: Partial<LocationShareSession> = {
+          lastSentAt: Date.now(),
+          sendStatus: 'ok',
+          error: null,
+          ...(sos !== undefined ? { sos } : {}),
+        };
+        if (sos === false) {
+          patch.lastPushAccepted = null;
+          patch.guardianRespondingAt = 0;
+          patch.guardianRespondingLabel = '';
+        } else {
+          if (typeof data.push_accepted === 'number') {
+            patch.lastPushAccepted = data.push_accepted;
+          }
+          if (typeof data.guardian_responding_at === 'number') {
+            patch.guardianRespondingAt = data.guardian_responding_at * 1000;
+            patch.guardianRespondingLabel = typeof data.guardian_responding_label === 'string' ? data.guardian_responding_label : '';
+          }
+        }
+        this.set(patch);
       } else if (res.status !== 429) {
         this.set({ sendStatus: 'retrying' });
       }
@@ -323,6 +356,32 @@ class LocationShareService {
     if (!this.share || !this.session.coordinates) return false;
     await this.send(this.session.coordinates, this.session.accuracyMeters ?? 0, active);
     return this.session.sos === active && this.session.sendStatus === 'ok';
+  }
+
+  /** Polls the existing share view endpoint using viewKey so the wearer sees "I'm responding" replies even while stationary. */
+  public async pollGuardianReply(): Promise<void> {
+    if (!this.share) return;
+    const url = apiUrl(`/api/live-share/${encodeURIComponent(this.share.shareId)}`);
+    if (!url) return;
+    try {
+      const res = await fetch(url, {
+        headers: { 'X-View-Key': this.share.viewKey, Accept: 'application/json' },
+        cache: 'no-store',
+      });
+      if (!res.ok) return;
+      const data = await res.json() as {
+        guardian_responding_at?: number | null;
+        guardian_responding_label?: string | null;
+      };
+      if (typeof data.guardian_responding_at === 'number') {
+        this.set({
+          guardianRespondingAt: data.guardian_responding_at * 1000,
+          guardianRespondingLabel: typeof data.guardian_responding_label === 'string' ? data.guardian_responding_label : '',
+        });
+      }
+    } catch {
+      // transient network failure — next poll will retry
+    }
   }
 
   private armCheckIn() {
@@ -404,7 +463,17 @@ class LocationShareService {
     this.expiryTimer = null;
     this.share = null;
     writeStored(null);
-    this.session = { ...this.session, isActive: false, sendStatus: 'idle', sos: false, checkInDue: false, error: message };
+    this.session = {
+      ...this.session,
+      isActive: false,
+      sendStatus: 'idle',
+      sos: false,
+      checkInDue: false,
+      lastPushAccepted: null,
+      guardianRespondingAt: 0,
+      guardianRespondingLabel: '',
+      error: message
+    };
     this.notify();
   }
 
