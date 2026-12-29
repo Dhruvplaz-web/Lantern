@@ -1,0 +1,52 @@
+# Production stack for AWS EC2 (ap-south-1 Mumbai) — 24/7 no-sleep API + auto-HTTPS
+# Usage on EC2:
+#   1. Copy .env.prod (never commit!) next to this file.
+#   2. Copy data/enriched_havens.sqlite (and optional data/lantern_places.sqlite) into ./data/
+#   3. Set API_DOMAIN=api.yourdomain.com (or server IP with http://) in .env.prod
+#   4. Run: docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: ./api/Dockerfile
+    container_name: surakshit_api_prod
+    restart: unless-stopped
+    env_file:
+      - .env.prod
+    environment:
+      PORT: 8000
+      LANTERN_PLACES_DB: /app/data/enriched_havens.sqlite
+    volumes:
+      - ./data:/app/data:ro
+      - api_state:/app/api_state
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: surakshit_caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      API_DOMAIN: ${API_DOMAIN:-:80}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  api_state:
+  caddy_data:
+  caddy_config:
