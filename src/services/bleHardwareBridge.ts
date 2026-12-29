@@ -77,6 +77,7 @@ class BleHardwareBridge {
       });
       const server = await device.gatt?.connect();
       if (server) {
+        await this.subscribe(server);
         this.telemetry.isConnected = true;
         this.telemetry.isSimulated = false;
         this.telemetry.isHostileDecoupled = false;
@@ -96,6 +97,30 @@ class BleHardwareBridge {
         err instanceof Error ? `Not connected: ${err.message}` : 'Not connected: Bluetooth pairing failed or was cancelled.';
       return false;
     }
+  }
+
+  /** Listen to the charm. Throws if a characteristic is missing, so pairing fails visibly. */
+  private async subscribe(server: any): Promise<void> {
+    const service = await server.getPrimaryService(KAVACH_SERVICE_UUID);
+    const listen = async (uuid: string, onValue: (v: DataView) => void) => {
+      const c = await service.getCharacteristic(uuid);
+      c.addEventListener('characteristicvaluechanged', (e: any) => {
+        if (this.telemetry.isConnected) onValue(e.target.value);
+      });
+      await c.startNotifications();
+    };
+    await listen(KAVACH_CHAR_HEARTBEAT_UUID, () => { this.telemetry.lastHeartbeatTime = Date.now(); });
+    await listen(KAVACH_CHAR_PANIC_UUID, v => {
+      if (v.getUint8(0) === 1) this.dispatchAlert('hardware_squeeze_sos', { timestamp: Date.now() });
+    });
+    await listen(KAVACH_CHAR_DECOUPLING_UUID, v => {
+      if (v.getUint8(0) !== 1 || this.telemetry.isHostileDecoupled) return;
+      this.telemetry.isHostileDecoupled = true;
+      this.dispatchAlert('hostile_decoupling', {
+        source: 'clasp_opened',
+        reason: 'Breakaway clasp opened'
+      });
+    });
   }
 
   /**
@@ -135,15 +160,16 @@ class BleHardwareBridge {
 
     // 1. Periodic rolling heartbeat received from Kavach micro-controller (nRF52840)
     this.heartbeatInterval = setInterval(() => {
-      if (this.telemetry.isConnected) {
+      // A real charm's heartbeat comes only from its notifications
+      if (this.telemetry.isConnected && this.telemetry.isSimulated) {
         this.telemetry.lastHeartbeatTime = Date.now();
         // Fluctuate RSSI slightly to reflect real physical RF propagation
         this.telemetry.rssiDbm = -50 + Math.floor(Math.random() * 8) - 4;
       }
     }, 1000);
 
-    // 2. Watchdog Interlock: If heartbeat halts for > 5000ms while user is in active transit,
-    // declare HOSTILE DECOUPLING (physical charm snapped/torn from commuter or jammer activated)
+    // 2. Watchdog Interlock: If heartbeat halts for > 5000ms (out of range or flat battery),
+    // report connection lost so the app asks "Are you safe?" before raising SOS.
     this.watchdogCheckInterval = setInterval(() => {
       if (this.telemetry.isConnected && !this.telemetry.isHostileDecoupled) {
         const elapsedSinceHeartbeat = Date.now() - this.telemetry.lastHeartbeatTime;
@@ -151,6 +177,8 @@ class BleHardwareBridge {
           this.telemetry.isHostileDecoupled = true;
           this.telemetry.isConnected = false;
           this.dispatchAlert('hostile_decoupling', {
+            source: 'connection_lost',
+            reason: 'Connection to your Kavach was lost',
             lastHeartbeat: this.telemetry.lastHeartbeatTime,
             rssi: this.telemetry.rssiDbm
           });
@@ -160,14 +188,15 @@ class BleHardwareBridge {
   }
 
   /**
-   * Simulate a physical hostile detachment (for testing & demonstration)
+   * Simulate a breakaway clasp opening (for testing & demonstration)
    */
   public simulateHostileDecoupling(): void {
     this.telemetry.isHostileDecoupled = true;
     this.telemetry.isConnected = false;
     this.dispatchAlert('hostile_decoupling', {
+      source: 'clasp_opened',
       lastHeartbeat: this.telemetry.lastHeartbeatTime,
-      reason: 'Physical breakaway circuit opened'
+      reason: 'Breakaway clasp opened'
     });
   }
 

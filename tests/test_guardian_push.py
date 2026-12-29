@@ -118,6 +118,62 @@ class TestGuardianPush(unittest.TestCase):
         self.assertEqual(conn.execute("SELECT COUNT(*) FROM push_subscriptions").fetchone()[0], 0)
         conn.close()
 
+    def test_update_reports_push_accepted_count(self):
+        s = self.start()
+        self.subscribe(s, {**SUB, "endpoint": "https://fcm.googleapis.com/fcm/send/phone1"})
+        self.subscribe(s, {**SUB, "endpoint": "https://fcm.googleapis.com/fcm/send/phone2"})
+        r = self.c.post(f"/api/live-share/{s['share_id']}/update", json={**POS, "sos": True}, headers=self.owner(s))
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["push_accepted"], 2)
+
+        # When zero guardians are subscribed, reports 0
+        s2 = self.start()
+        r2 = self.c.post(f"/api/live-share/{s2['share_id']}/update", json={**POS, "sos": True}, headers=self.owner(s2))
+        self.assertEqual(r2.status_code, 200, r2.text)
+        self.assertEqual(r2.json()["push_accepted"], 0)
+
+    def test_guardian_respond_requires_view_key_and_rate_limits_and_syncs_to_wearer(self):
+        s = self.start()
+        self.c.post(f"/api/live-share/{s['share_id']}/update", json={**POS, "sos": True}, headers=self.owner(s))
+
+        # Wrong or missing view key is rejected with 404
+        self.assertEqual(self.c.post(f"/api/live-share/{s['share_id']}/respond", json={"label": "Mom"}).status_code, 404)
+        self.assertEqual(
+            self.c.post(f"/api/live-share/{s['share_id']}/respond", json={"label": "Mom"}, headers={"X-View-Key": "wrong-key-123456"}).status_code,
+            404,
+        )
+
+        # Valid view key saves reply and appears on both GET view and owner POST update
+        r = self.c.post(
+            f"/api/live-share/{s['share_id']}/respond",
+            json={"label": "Mom"},
+            headers={"X-View-Key": s["view_key"]},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["label"], "Mom")
+        self.assertIsNotNone(r.json()["responding_at"])
+
+        view = self.c.get(f"/api/live-share/{s['share_id']}", headers={"X-View-Key": s["view_key"]}).json()
+        self.assertEqual(view["guardian_responding_label"], "Mom")
+        self.assertIsNotNone(view["guardian_responding_at"])
+
+        time.sleep(3.1)
+        upd = self.c.post(f"/api/live-share/{s['share_id']}/update", json={**POS, "sos": True}, headers=self.owner(s)).json()
+        self.assertEqual(upd["guardian_responding_label"], "Mom")
+        self.assertIsNotNone(upd["guardian_responding_at"])
+
+        # Clearing SOS clears the previous reply
+        cleared = self.c.post(f"/api/live-share/{s['share_id']}/update", json={**POS, "sos": False}, headers=self.owner(s)).json()
+        self.assertIsNone(cleared["guardian_responding_at"])
+
+        # Rate limit (10/min per IP) returns 429 on 11th request
+        statuses = [
+            self.c.post(f"/api/live-share/{s['share_id']}/respond", json={"label": "Mom"}, headers={"X-View-Key": s["view_key"]}).status_code
+            for _ in range(11)
+        ]
+        self.assertIn(429, statuses)
+
+
     def test_real_sender_builds_a_valid_request(self):
         """The real pywebpush call (network replaced) accepts our keys and payload."""
         captured = {}

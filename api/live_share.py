@@ -61,7 +61,9 @@ CREATE TABLE IF NOT EXISTS live_shares (
     sos INTEGER NOT NULL DEFAULT 0,
     trail TEXT NOT NULL DEFAULT '[]',
     expected_by REAL,
-    arrived INTEGER NOT NULL DEFAULT 0
+    arrived INTEGER NOT NULL DEFAULT 0,
+    guardian_responding_at REAL,
+    guardian_responding_label TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_live_shares_expires ON live_shares (expires_at);
 """
@@ -81,6 +83,10 @@ def _conn() -> sqlite3.Connection:
             c.execute("ALTER TABLE live_shares ADD COLUMN arrived INTEGER NOT NULL DEFAULT 0")
         if "late_notified" not in cols:
             c.execute("ALTER TABLE live_shares ADD COLUMN late_notified INTEGER NOT NULL DEFAULT 0")
+        if "guardian_responding_at" not in cols:
+            c.execute("ALTER TABLE live_shares ADD COLUMN guardian_responding_at REAL")
+        if "guardian_responding_label" not in cols:
+            c.execute("ALTER TABLE live_shares ADD COLUMN guardian_responding_label TEXT")
         push.ensure_schema(c)
         c.commit()
         c.close()
@@ -143,6 +149,10 @@ class PushKeys(BaseModel):
 class SubscribeRequest(BaseModel):
     endpoint: str = Field(..., min_length=10, max_length=1000)
     keys: PushKeys
+
+
+class RespondRequest(BaseModel):
+    label: Optional[str] = Field(default=None, max_length=40)
 
 
 class UpdateRequest(BaseModel):
@@ -316,24 +326,65 @@ async def update_share(share_id: str, req: UpdateRequest, authorization: Optiona
         row = _owner_row(conn, share_id, authorization)
         if row["stopped_at"] is not None or row["expires_at"] < now:
             raise HTTPException(status_code=410, detail="This share has ended.")
-        if row["last_at"] is not None and now - row["last_at"] < MIN_UPDATE_INTERVAL_SEC and not req.sos:
+        if row["last_at"] is not None and now - row["last_at"] < MIN_UPDATE_INTERVAL_SEC and req.sos is None:
             raise HTTPException(status_code=429, detail="Updates are limited to one every few seconds.")
         trail: List[List[float]] = json.loads(row["trail"] or "[]")
         trail.append([round(req.lat, 6), round(req.lon, 6), round(now, 1)])
         trail = trail[-TRAIL_MAX_POINTS:]
         sos = row["sos"] if req.sos is None else int(bool(req.sos))
         sos_started = bool(sos) and not row["sos"]
+        responding_at = None if req.sos is False else row["guardian_responding_at"]
+        responding_label = None if req.sos is False else row["guardian_responding_label"]
         conn.execute(
-            "UPDATE live_shares SET last_lat=?, last_lon=?, last_accuracy=?, last_at=?, battery=?, route_name=?, sos=?, trail=? WHERE share_id=?",
-            (req.lat, req.lon, req.accuracy_m, now, req.battery, req.route_name, sos, json.dumps(trail), share_id),
+            "UPDATE live_shares SET last_lat=?, last_lon=?, last_accuracy=?, last_at=?, battery=?, route_name=?, sos=?, trail=?, "
+            "guardian_responding_at=?, guardian_responding_label=? WHERE share_id=?",
+            (req.lat, req.lon, req.accuracy_m, now, req.battery, req.route_name, sos, json.dumps(trail),
+             responding_at, responding_label, share_id),
         )
         conn.commit()
         name = row["display_name"]
     finally:
         conn.close()
+    push_accepted: Optional[int] = None
     if sos_started:
-        await push.notify_async(_database.db_path(), share_id, push.payload_for("sos", share_id, name))
-    return {"ok": True, "received_at": now}
+        push_accepted = await push.notify_async(_database.db_path(), share_id, push.payload_for("sos", share_id, name))
+    return {
+        "ok": True,
+        "received_at": now,
+        "push_accepted": push_accepted,
+        "guardian_responding_at": responding_at,
+        "guardian_responding_label": responding_label,
+    }
+
+
+@router.post("/{share_id}/respond")
+async def guardian_respond(
+    share_id: str,
+    request: Request,
+    req: Optional[RespondRequest] = None,
+    x_view_key: Optional[str] = Header(default=None),
+) -> Dict[str, Any]:
+    """A guardian taps 'I'm responding'. Protected by the share view key and rate limiting."""
+    ip = state_store.get_client_ip(request)
+    if not state_store.rate_limit_hit("live_share_respond", ip, 60.0, 10):
+        raise HTTPException(status_code=429, detail="Too many requests. Slow down.")
+    now = time.time()
+    clean_label = (req.label.strip()[:40] if (req and req.label and req.label.strip()) else None)
+    conn = _conn()
+    try:
+        row = conn.execute("SELECT * FROM live_shares WHERE share_id = ?", (share_id,)).fetchone()
+        if row is None or not x_view_key or not hmac.compare_digest(row["view_hash"], _h(x_view_key)):
+            raise HTTPException(status_code=404, detail="Share not found or link is incomplete.")
+        if row["stopped_at"] is not None or row["expires_at"] < now:
+            raise HTTPException(status_code=410, detail="This share has ended.")
+        conn.execute(
+            "UPDATE live_shares SET guardian_responding_at=?, guardian_responding_label=? WHERE share_id=?",
+            (now, clean_label, share_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return {"ok": True, "responding_at": now, "label": clean_label}
 
 
 @router.post("/{share_id}/stop")
@@ -398,5 +449,7 @@ async def view_share(share_id: str, request: Request, x_view_key: Optional[str] 
                 "lat": row["last_lat"], "lon": row["last_lon"], "accuracy_m": row["last_accuracy"], "at": row["last_at"],
             },
             "trail": json.loads(row["trail"] or "[]"),
+            "guardian_responding_at": row["guardian_responding_at"],
+            "guardian_responding_label": row["guardian_responding_label"],
         })
     return body

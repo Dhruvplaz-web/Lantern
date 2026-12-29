@@ -38,6 +38,8 @@ interface ShareView {
   battery?: number | null;
   last?: { lat: number; lon: number; accuracy_m: number | null; at: number } | null;
   trail?: [number, number, number][];
+  guardian_responding_at?: number | null;
+  guardian_responding_label?: string | null;
 }
 
 const POLL_MS = 10_000;
@@ -80,6 +82,9 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({ onExitTracking, hash 
   const [mapReady, setMapReady] = useState(0);
   const centeredOnce = useRef(false);
   const [alertMode, setAlertMode] = useState<AlertMode | null>(null);
+  const [respondingBusy, setRespondingBusy] = useState(false);
+  const [respondingError, setRespondingError] = useState<string | null>(null);
+  const [respondingAt, setRespondingAt] = useState<number | null>(null);
   const t = useSafetyText();
   const alertsOn = alertMode === 'push' || alertMode === 'page_open';
   const alerted = useRef<{ overdue: boolean; sos: boolean }>({ overdue: false, sos: false });
@@ -154,6 +159,36 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({ onExitTracking, hash 
   const enableAlerts = async () => {
     if (!link) return;
     setAlertMode(await enableGuardianAlerts(link.shareId, link.viewKey, window.location.href));
+  };
+
+  const handleImResponding = async () => {
+    if (!link || respondingBusy) return;
+    setRespondingBusy(true);
+    setRespondingError(null);
+    const url = apiUrl(`/api/live-share/${encodeURIComponent(link.shareId)}/respond`);
+    if (!url) {
+      setRespondingError('Could not reach the Surakshit Path server.');
+      setRespondingBusy(false);
+      return;
+    }
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-View-Key': link.viewKey },
+        body: JSON.stringify({ label: 'Guardian' }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        setRespondingError(body?.detail || 'Could not send your reply. Try again.');
+        return;
+      }
+      const data = await res.json() as { responding_at?: number };
+      setRespondingAt(typeof data.responding_at === 'number' ? data.responding_at : Date.now() / 1000);
+    } catch {
+      setRespondingError('No connection. Your reply was not sent.');
+    } finally {
+      setRespondingBusy(false);
+    }
   };
 
   // Clock for "x min ago"
@@ -286,6 +321,37 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({ onExitTracking, hash 
           <button type="button" onClick={enableAlerts} className="btn-civic" data-testid="guardian-enable-alerts" style={{ padding: '10px', justifyContent: 'center', fontWeight: 700 }}>
             <Bell size={14} /> {t.alertMe(view.display_name, Boolean(view.expected_by))}
           </button>
+        )}
+        {view?.status === 'active' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <button
+              type="button"
+              onClick={handleImResponding}
+              disabled={respondingBusy}
+              className="btn-civic"
+              data-testid="guardian-responding-btn"
+              style={{
+                padding: '12px',
+                justifyContent: 'center',
+                fontWeight: 800,
+                backgroundColor: view.sos ? 'rgba(16, 185, 129, 0.22)' : undefined,
+                borderColor: '#10b981',
+                color: '#6ee7b7',
+              }}
+            >
+              <CheckCircle size={15} /> {respondingBusy ? 'Sending reply…' : "I'm responding"}
+            </button>
+            {(respondingAt || view.guardian_responding_at) && (
+              <div role="status" data-testid="guardian-responding-status" style={{ fontSize: '12px', color: '#6ee7b7' }}>
+                You marked that you&apos;re responding ({time((respondingAt ?? view.guardian_responding_at) as number)}).
+              </div>
+            )}
+            {respondingError && (
+              <div role="alert" style={{ fontSize: '12px', color: '#fca5a5' }}>
+                {respondingError}
+              </div>
+            )}
+          </div>
         )}
         {alertMode && (
           <div data-testid="guardian-alert-mode" style={{ fontSize: '12px', color: alertMode === 'unavailable' ? '#fde68a' : 'var(--text-secondary)' }}>

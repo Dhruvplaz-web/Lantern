@@ -42,6 +42,15 @@
 #define BT_UUID_KAVACH_DECOUPLING_VAL \
     BT_UUID_128_ENCODE(0x0000fa13, 0x0000, 0x1000, 0x8000, 0x00805f9b34fb)
 
+#define BT_UUID_KAVACH_PANIC_VAL \
+    BT_UUID_128_ENCODE(0x0000fa14, 0x0000, 0x1000, 0x8000, 0x00805f9b34fb)
+
+#define PANIC_HOLD_MS  2000
+#define CLASP_DEBOUNCE_MS 50
+
+static struct bt_uuid_128 kavach_panic_uuid = BT_UUID_INIT_128(BT_UUID_KAVACH_PANIC_VAL);
+static uint8_t panic_flag = 0;
+
 static struct bt_uuid_128 kavach_svc_uuid = BT_UUID_INIT_128(BT_UUID_KAVACH_SERVICE_VAL);
 static struct bt_uuid_128 kavach_hb_uuid  = BT_UUID_INIT_128(BT_UUID_KAVACH_HEARTBEAT_VAL);
 static struct bt_uuid_128 kavach_lux_uuid = BT_UUID_INIT_128(BT_UUID_KAVACH_LUX_VAL);
@@ -94,31 +103,54 @@ BT_GATT_SERVICE_DEFINE(kavach_svc,
                            BT_GATT_CHRC_READ | BT_GATT_CHRC_NOTIFY,
                            BT_GATT_PERM_READ, read_decoupling, NULL, NULL),
     BT_GATT_CCC(NULL, BT_GATT_PERM_READ | BT_GATT_PERM_WRITE),
+    BT_GATT_CHARACTERISTIC(&kavach_panic_uuid.uuid, BT_GATT_CHRC_NOTIFY,
+                           BT_GATT_PERM_NONE, NULL, NULL, NULL),
+    BT_GATT_CCC(NULL, BT_GATT_PERM_READ | BT_GATT_PERM_WRITE),
 );
 
 /* Advertisement Data */
 static const struct bt_data ad[] = {
     BT_DATA_BYTES(BT_DATA_FLAGS, (BT_LE_AD_GENERAL | BT_LE_AD_NO_BREDR)),
-    BT_DATA(BT_DATA_NAME_COMPLETE, "KAVACH-01", 9),
     BT_DATA_BYTES(BT_DATA_UUID128_ALL, BT_UUID_KAVACH_SERVICE_VAL),
 };
 
-/* ISR 1: Physical Hostile Decoupling (Breakaway Clasp Interlock Severed) */
-void breakaway_clasp_isr(const struct device *dev, struct gpio_callback *cb, uint32_t pins)
+/* Name goes in the scan response: it does not fit in the 31-byte advertisement */
+static const struct bt_data sd[] = {
+    BT_DATA(BT_DATA_NAME_COMPLETE, "KAVACH-01", 9),
+};
+
+/* Buttons are handled in the system work queue, not inside the interrupt */
+static void panic_work_handler(struct k_work *work)
 {
+    if (gpio_pin_get(gpio0_dev, PIN_SQUEEZE_PANIC) != 0) {
+        return; /* released before the hold time */
+    }
+    panic_flag = 1;
+    printk("[KAVACH] Panic button held.\n");
+    bt_gatt_notify(NULL, &kavach_svc.attrs[11], &panic_flag, sizeof(panic_flag));
+}
+static K_WORK_DELAYABLE_DEFINE(panic_work, panic_work_handler);
+
+static void clasp_work_handler(struct k_work *work)
+{
+    if (gpio_pin_get(gpio0_dev, PIN_MAGNETIC_BREAKAWAY) != 1) {
+        return; /* clasp still closed */
+    }
     hostile_decoupling_flag = 1;
-    printk("[KAVACH CRITICAL] HOSTILE DECOUPLING DETECTED! Breakaway circuit opened.\n");
-    // Broadcast emergency notification immediately to paired phone (attrs[8] = Decoupling Value)
+    printk("[KAVACH] Breakaway clasp opened.\n");
     bt_gatt_notify(NULL, &kavach_svc.attrs[8], &hostile_decoupling_flag, sizeof(hostile_decoupling_flag));
 }
+static K_WORK_DELAYABLE_DEFINE(clasp_work, clasp_work_handler);
 
-/* ISR 2: Silent Concealed Squeeze Panic Switch Pressed */
-void squeeze_panic_isr(const struct device *dev, struct gpio_callback *cb, uint32_t pins)
+static void breakaway_clasp_isr(const struct device *dev, struct gpio_callback *cb, uint32_t pins)
 {
-    printk("[KAVACH PANIC] 3-second squeeze switch triggered in concealment.\n");
-    uint8_t panic_code = 0xFF;
-    // Broadcast emergency panic notification (attrs[8] = Decoupling / Alarm Value)
-    bt_gatt_notify(NULL, &kavach_svc.attrs[8], &panic_code, sizeof(panic_code));
+    k_work_reschedule(&clasp_work, K_MSEC(CLASP_DEBOUNCE_MS));
+}
+
+static void squeeze_panic_isr(const struct device *dev, struct gpio_callback *cb, uint32_t pins)
+{
+    /* Every edge restarts the timer, which also debounces the switch */
+    k_work_reschedule(&panic_work, K_MSEC(PANIC_HOLD_MS));
 }
 
 int main(void)
@@ -141,7 +173,7 @@ int main(void)
     gpio_pin_configure(gpio0_dev, PIN_SQUEEZE_PANIC, GPIO_INPUT | GPIO_PULL_UP);
     gpio_init_callback(&squeeze_cb_data, squeeze_panic_isr, BIT(PIN_SQUEEZE_PANIC));
     gpio_add_callback(gpio0_dev, &squeeze_cb_data);
-    gpio_pin_interrupt_configure(gpio0_dev, PIN_SQUEEZE_PANIC, GPIO_INT_EDGE_FALLING);
+    gpio_pin_interrupt_configure(gpio0_dev, PIN_SQUEEZE_PANIC, GPIO_INT_EDGE_BOTH);
 
     /* Initialize Bluetooth Low Energy Subsystem */
     int err = bt_enable(NULL);
@@ -150,7 +182,7 @@ int main(void)
         return -1;
     }
 
-    err = bt_le_adv_start(BT_LE_ADV_CONN_NAME, ad, ARRAY_SIZE(ad), NULL, 0);
+    err = bt_le_adv_start(BT_LE_ADV_CONN, ad, ARRAY_SIZE(ad), sd, ARRAY_SIZE(sd));
     if (err) {
         printk("BLE advertising start failed (err %d)\n", err);
         return -1;
