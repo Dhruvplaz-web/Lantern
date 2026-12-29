@@ -38,6 +38,8 @@ export const KavachSosOverlay: React.FC<Props> = ({ onStartSharing }) => {
   if (state.phase === 'idle') return null;
 
   const isDanger = state.phase === 'countdown' || state.phase === 'retrying' || state.phase === 'sending';
+  const isConnectionLost = state.phase === 'countdown' && state.triggerKind === 'connection_lost';
+  const isClaspOpened = state.phase === 'countdown' && state.triggerKind === 'clasp_opened';
   const isSent = state.phase === 'sent';
   const isInactive = state.phase === 'no_active_share';
 
@@ -101,7 +103,7 @@ export const KavachSosOverlay: React.FC<Props> = ({ onStartSharing }) => {
         padding: '24px 20px',
         background: isSent
           ? 'rgba(16, 40, 30, 0.96)'
-          : isInactive
+          : isInactive || isConnectionLost
           ? 'rgba(30, 24, 14, 0.96)'
           : 'rgba(42, 10, 14, 0.96)',
         backdropFilter: 'blur(10px)',
@@ -127,14 +129,14 @@ export const KavachSosOverlay: React.FC<Props> = ({ onStartSharing }) => {
               width: '116px',
               height: '116px',
               borderRadius: '50%',
-              border: '6px solid #ef4444',
-              backgroundColor: 'rgba(239, 68, 68, 0.2)',
+              border: `6px solid ${isConnectionLost ? '#f59e0b' : '#ef4444'}`,
+              backgroundColor: isConnectionLost ? 'rgba(245, 158, 11, 0.18)' : 'rgba(239, 68, 68, 0.2)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               fontSize: '52px',
               fontWeight: 900,
-              color: '#fecaca',
+              color: isConnectionLost ? '#fde68a' : '#fecaca',
               lineHeight: 1,
             }}
           >
@@ -196,7 +198,9 @@ export const KavachSosOverlay: React.FC<Props> = ({ onStartSharing }) => {
         {/* Headline + Copy */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <h2 style={{ margin: 0, fontSize: '24px', fontWeight: 800, letterSpacing: '-0.02em' }}>
-            {state.phase === 'countdown' && 'Kavach SOS triggered'}
+            {isConnectionLost && 'Are you safe?'}
+            {isClaspOpened && 'Breakaway clasp opened'}
+            {state.phase === 'countdown' && !isConnectionLost && !isClaspOpened && 'Kavach SOS triggered'}
             {state.phase === 'sending' && 'Sending alert…'}
             {state.phase === 'sent' && 'SOS flagged on your live share'}
             {state.phase === 'retrying' && 'Not sent yet'}
@@ -205,7 +209,11 @@ export const KavachSosOverlay: React.FC<Props> = ({ onStartSharing }) => {
           </h2>
 
           <p style={{ margin: 0, fontSize: '14px', lineHeight: 1.5, color: '#cbd5e1' }}>
-            {state.phase === 'countdown' &&
+            {isConnectionLost &&
+              (state.isSharingActive
+                ? `Connection to your Kavach was lost (it may be out of range or have a flat battery). Flagging SOS on your live share in ${state.secondsLeft} second${state.secondsLeft === 1 ? '' : 's'} unless you cancel.`
+                : `Connection to your Kavach was lost (it may be out of range or have a flat battery). Live sharing is not active — in ${state.secondsLeft} second${state.secondsLeft === 1 ? '' : 's'} you will be prompted to start sharing or call 112.`)}
+            {state.phase === 'countdown' && !isConnectionLost &&
               (state.isSharingActive
                 ? `Flagging SOS on your active live share in ${state.secondsLeft} second${state.secondsLeft === 1 ? '' : 's'}. Tap Cancel if this was accidental.`
                 : `Live sharing is not active. In ${state.secondsLeft} second${state.secondsLeft === 1 ? '' : 's'} you will be prompted to start sharing or call 112.`)}
@@ -286,7 +294,7 @@ export const KavachSosOverlay: React.FC<Props> = ({ onStartSharing }) => {
               }}
             >
               <X size={22} aria-hidden="true" />
-              <span>Cancel</span>
+              <span>{isConnectionLost ? "Cancel — I'm safe" : 'Cancel'}</span>
             </button>
           )}
 

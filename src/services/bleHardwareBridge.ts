@@ -116,7 +116,10 @@ class BleHardwareBridge {
     await listen(KAVACH_CHAR_DECOUPLING_UUID, v => {
       if (v.getUint8(0) !== 1 || this.telemetry.isHostileDecoupled) return;
       this.telemetry.isHostileDecoupled = true;
-      this.dispatchAlert('hostile_decoupling', { reason: 'Breakaway clasp opened' });
+      this.dispatchAlert('hostile_decoupling', {
+        source: 'clasp_opened',
+        reason: 'Breakaway clasp opened'
+      });
     });
   }
 
@@ -165,8 +168,8 @@ class BleHardwareBridge {
       }
     }, 1000);
 
-    // 2. Watchdog Interlock: If heartbeat halts for > 5000ms while user is in active transit,
-    // declare HOSTILE DECOUPLING (physical charm snapped/torn from commuter or jammer activated)
+    // 2. Watchdog Interlock: If heartbeat halts for > 5000ms (out of range or flat battery),
+    // report connection lost so the app asks "Are you safe?" before raising SOS.
     this.watchdogCheckInterval = setInterval(() => {
       if (this.telemetry.isConnected && !this.telemetry.isHostileDecoupled) {
         const elapsedSinceHeartbeat = Date.now() - this.telemetry.lastHeartbeatTime;
@@ -174,6 +177,8 @@ class BleHardwareBridge {
           this.telemetry.isHostileDecoupled = true;
           this.telemetry.isConnected = false;
           this.dispatchAlert('hostile_decoupling', {
+            source: 'connection_lost',
+            reason: 'Connection to your Kavach was lost',
             lastHeartbeat: this.telemetry.lastHeartbeatTime,
             rssi: this.telemetry.rssiDbm
           });
@@ -183,14 +188,15 @@ class BleHardwareBridge {
   }
 
   /**
-   * Simulate a physical hostile detachment (for testing & demonstration)
+   * Simulate a breakaway clasp opening (for testing & demonstration)
    */
   public simulateHostileDecoupling(): void {
     this.telemetry.isHostileDecoupled = true;
     this.telemetry.isConnected = false;
     this.dispatchAlert('hostile_decoupling', {
+      source: 'clasp_opened',
       lastHeartbeat: this.telemetry.lastHeartbeatTime,
-      reason: 'Physical breakaway circuit opened'
+      reason: 'Breakaway clasp opened'
     });
   }
 

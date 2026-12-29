@@ -37,8 +37,12 @@ export const LanternHardwareCockpit: React.FC<Props> = ({
     const unsubscribe = bleHardwareBridge.addAlertListener((type, data) => {
       setTelemetry(bleHardwareBridge.getTelemetry());
       if (type === 'hostile_decoupling') {
-        showToast('⚠️ HOSTILE DECOUPLING: Charm disconnected without user authorization!');
-        onTriggerSos('Hostile Decoupling: Lantern Kavach charm forcibly separated from user');
+        const source = (data as { source?: string } | undefined)?.source;
+        if (source === 'clasp_opened') {
+          showToast('Breakaway clasp opened — 5-second SOS countdown started.');
+        } else {
+          showToast('Connection to your Kavach was lost — 15-second check-in started.');
+        }
       } else if (type === 'hardware_squeeze_sos') {
         showToast('Kavach panic button held for 2 seconds — SOS countdown started.');
       } else if (type === 'dark_corridor_detected') {

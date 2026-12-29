@@ -24,6 +24,8 @@ export type KavachSosPhase =
   | 'no_active_share'
   | 'clearing';
 
+export type KavachTriggerKind = 'panic' | 'clasp_opened' | 'connection_lost';
+
 export interface KavachSosState {
   phase: KavachSosPhase;
   secondsLeft: number;
@@ -31,6 +33,7 @@ export interface KavachSosState {
   isSharingActive: boolean;
   clearError: string | null;
   triggerReason: string | null;
+  triggerKind: KavachTriggerKind | null;
 }
 
 export interface KavachShareAdapter {
@@ -45,6 +48,7 @@ export interface KavachBleAdapter {
 }
 
 export const KAVACH_COUNTDOWN_SECONDS = 5;
+export const KAVACH_CONNECTION_LOST_SECONDS = 15;
 export const KAVACH_RETRY_INTERVAL_MS = 5000;
 
 type Listener = (state: KavachSosState) => void;
@@ -56,6 +60,7 @@ const INITIAL_STATE: KavachSosState = {
   isSharingActive: false,
   clearError: null,
   triggerReason: null,
+  triggerKind: null,
 };
 
 const defaultShareAdapter: KavachShareAdapter = {
@@ -114,10 +119,10 @@ export class KavachSosController {
   }
 
   /**
-   * Starts the 5-second panic countdown.
-   * Ignored if an alert flow is already active so repeated presses never duplicate countdowns or alerts.
+   * Starts the countdown for a Kavach event.
+   * Ignored if an alert flow is already active so repeated events never duplicate countdowns or alerts.
    */
-  public triggerPanic(reason = 'Kavach panic button pressed'): boolean {
+  private startCountdown(seconds: number, kind: KavachTriggerKind, reason: string): boolean {
     if (this.state.phase !== 'idle') {
       return false;
     }
@@ -128,11 +133,12 @@ export class KavachSosController {
 
     this.update({
       phase: 'countdown',
-      secondsLeft: KAVACH_COUNTDOWN_SECONDS,
+      secondsLeft: seconds,
       attempts: 0,
       isSharingActive: this.share.isActive(),
       clearError: null,
       triggerReason: reason,
+      triggerKind: kind,
     });
 
     this.vibrate([300, 150, 300]);
@@ -157,6 +163,21 @@ export class KavachSosController {
     }, 1000);
 
     return true;
+  }
+
+  /** Panic button held for 2s -> 5-second countdown. */
+  public triggerPanic(reason = 'Kavach panic button pressed'): boolean {
+    return this.startCountdown(KAVACH_COUNTDOWN_SECONDS, 'panic', reason);
+  }
+
+  /** Breakaway clasp physically opened -> 5-second countdown. */
+  public triggerClaspOpened(reason = 'Breakaway clasp opened'): boolean {
+    return this.startCountdown(KAVACH_COUNTDOWN_SECONDS, 'clasp_opened', reason);
+  }
+
+  /** Device went silent (out of range or flat battery) -> 15-second "Are you safe?" countdown. */
+  public triggerConnectionLost(reason = 'Connection to your Kavach was lost'): boolean {
+    return this.startCountdown(KAVACH_CONNECTION_LOST_SECONDS, 'connection_lost', reason);
   }
 
   /** Cancels the countdown or dismisses the inactive-share prompt without sending any alert. */
@@ -278,11 +299,18 @@ export class KavachSosController {
     return false;
   }
 
-  /** Subscribes to the BLE bridge so panic presses work even when the hardware screen is closed. */
+  /** Subscribes to the BLE bridge so panic presses, clasp opens, and lost connections work even when the hardware screen is closed. */
   public attachToBleBridge(bridge: KavachBleAdapter): () => void {
-    return bridge.addAlertListener((type) => {
+    return bridge.addAlertListener((type, data) => {
       if (type === 'hardware_squeeze_sos') {
         this.triggerPanic('Kavach panic button pressed');
+      } else if (type === 'hostile_decoupling') {
+        const source = (data as { source?: string } | undefined)?.source;
+        if (source === 'clasp_opened') {
+          this.triggerClaspOpened('Breakaway clasp opened');
+        } else {
+          this.triggerConnectionLost('Connection to your Kavach was lost');
+        }
       }
     });
   }
