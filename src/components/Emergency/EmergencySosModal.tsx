@@ -465,7 +465,15 @@ export const EmergencySosModal: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => {
-                if (isSirenActive) sirenService.stopSiren();
+                if (isSirenActive) {
+                  sirenService.stopSiren();
+                  setIsSirenActive(false);
+                }
+                if (isStrobeActive) {
+                  strobeService.stopStrobe();
+                  setIsStrobeActive(false);
+                  setIsFullscreenStrobe(false);
+                }
                 onClose();
               }}
               style={{

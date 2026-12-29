@@ -91,7 +91,7 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
         }}
       >
         <div style={{ fontSize: '12px', fontWeight: 700, color: '#fecaca' }}>
-          {currentCoordinates ? 'No verified havens nearby. Call 112' : 'Set a starting point to search nearby havens. Emergency: 112'}
+          {currentCoordinates ? 'No mapped havens nearby. Call 112' : 'Set a starting point to search nearby havens. Emergency: 112'}
         </div>
         <a
           href="tel:112"
@@ -211,7 +211,7 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
               borderRadius: '4px',
               transition: 'background-color 0.15s ease'
             }}
-            title="Browse all 24/7 verified women shelters, police outposts, and emergency refuges"
+            title="Browse mapped police stations, hospitals, and shelters (hours may be unconfirmed)"
           >
             <span>{currentLanguage === 'mr' ? 'सर्व पहा' : currentLanguage === 'hi' ? 'सभी देखें' : 'View All'}</span>
             <ChevronRight size={13} />

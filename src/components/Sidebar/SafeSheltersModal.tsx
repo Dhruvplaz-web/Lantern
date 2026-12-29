@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useLiveShelters } from '../../services/liveShelterService';
+import { useLiveShelters, isValidRealHospital, isEligibleSafetyShelter, isOpenPlaceNearby } from '../../services/liveShelterService';
 import { SafeHaven, SafeHavenType, RouteOption } from '../../types/routing';
 import { getMinDistanceToRoute } from '../../services/corridorShelterEngine';
 import {
@@ -122,9 +122,17 @@ export const SafeSheltersModal: React.FC<Props> = ({
       // Category filter
       let matchesCategory = true;
       if (activeFilter === 'on_route') {
-        matchesCategory = Boolean(haven.isNearbyRoute || haven.isOnRoute);
+        matchesCategory = Boolean((haven.isNearbyRoute || haven.isOnRoute) && isEligibleSafetyShelter(haven));
+      } else if (activeFilter === 'all') {
+        matchesCategory = isEligibleSafetyShelter(haven);
       } else if (activeFilter === 'hospital') {
-        matchesCategory = haven.type === 'hospital';
+        matchesCategory = isValidRealHospital(haven);
+      } else if (activeFilter === 'pharmacy' || activeFilter === 'supermart') {
+        matchesCategory = isOpenPlaceNearby(haven) && (
+          activeFilter === 'pharmacy'
+            ? (haven.type === 'pharmacy' || haven.type === 'pharmacy_247')
+            : (haven.type === 'supermart_247' || haven.type === 'commercial_refuge')
+        );
       } else if (activeFilter === 'temple') {
         matchesCategory = haven.type === 'temple_sanctuary' || haven.type === 'community_sanctuary';
       } else if (activeFilter === 'police') {
@@ -592,19 +600,28 @@ export const SafeSheltersModal: React.FC<Props> = ({
                       </div>
                     </div>
 
-                    {/* Verification and Facilities */}
+                    {/* Source & Confirmation Status */}
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
-                      {haven.verifiedBy && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '10px', color: 'var(--haven-blue, #60a5fa)' }}>
-                          <ShieldCheck size={12} />
-                          <span>{haven.verifiedBy}</span>
-                          {haven.source === 'mappls' && (
-                            <span style={{ fontSize: '9px', color: 'var(--text-muted, #94a3b8)', marginLeft: '4px' }}>
-                              · Powered by Mappls (MapmyIndia)
-                            </span>
-                          )}
-                        </div>
-                      )}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '10px', color: 'var(--haven-blue, #60a5fa)', flexWrap: 'wrap' }}>
+                        <ShieldCheck size={12} />
+                        {haven.sourceUrl ? (
+                          <a href={haven.sourceUrl} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--haven-blue, #60a5fa)', textDecoration: 'underline' }}>
+                            {haven.sourceLabel || haven.verifiedBy || 'Official source'}
+                          </a>
+                        ) : (
+                          <span>{haven.sourceLabel || haven.verifiedBy || (haven.source === 'places_db' ? 'Places DB (OSM)' : haven.source === 'overpass' ? 'OpenStreetMap' : 'Local entry')}</span>
+                        )}
+                        {haven.confirmationStatus === 'unconfirmed' && (
+                          <span style={{ fontSize: '9px', fontWeight: 700, padding: '1px 5px', borderRadius: '4px', color: '#fde68a', backgroundColor: 'rgba(245, 158, 11, 0.16)', border: '1px solid rgba(245, 158, 11, 0.35)' }}>
+                            Unconfirmed
+                          </span>
+                        )}
+                        {haven.source === 'mappls' && (
+                          <span style={{ fontSize: '9px', color: 'var(--text-muted, #94a3b8)', marginLeft: '2px' }}>
+                            · Powered by Mappls (MapmyIndia)
+                          </span>
+                        )}
+                      </div>
 
                       {haven.facilities && (
                         <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>

@@ -37,11 +37,11 @@ describe('Phased fixes: SOS ErrorBoundary, Civic Admin label, Footer info popove
     expect(html).toContain('<button');
   });
 
-  it('NocturnalWeatherCard refreshes automatically every 5 min and on visibilitychange/online', () => {
+  it('NocturnalWeatherCard refreshes automatically every 10 min and on visibilitychange/online', () => {
     const src = fs.readFileSync('src/components/Commuter/NocturnalWeatherCard.tsx', 'utf8');
-    expect(src).toContain('5 * 60 * 1000');
+    expect(src).toContain('WEATHER_REFRESH_INTERVAL_MS');
     expect(src).toContain('visibilitychange');
-    expect(src).toContain("window.addEventListener('online', syncWeather)");
+    expect(src).toContain("window.addEventListener('online', onOnline)");
   });
 
   it('NearestPoliceCard ranks top 3 police and top 3 hospitals honestly with no fake directory flags', () => {

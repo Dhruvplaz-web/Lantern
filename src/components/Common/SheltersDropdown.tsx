@@ -94,8 +94,8 @@ export const SheltersDropdown: React.FC<Props> = ({
   const categories: CategoryCardMeta[] = [
     {
       id: 'hospital',
-      label: 'Hospitals & Clinics',
-      subtitle: 'Mapped medical centres — confirm ER hours',
+      label: 'Hospitals (Emergency & General)',
+      subtitle: 'Mapped amenity=hospital only — clinics excluded',
       icon: <HeartPulse size={15} color="#ef4444" />,
       accentColor: '#ef4444',
       badgeBg: 'rgba(239, 68, 68, 0.15)',
@@ -245,7 +245,7 @@ export const SheltersDropdown: React.FC<Props> = ({
                 )}
               </div>
               <div style={{ fontSize: '10px', color: 'var(--text-secondary, #94a3b8)', marginTop: '2px' }}>
-                Select a trusted category for live directions & emergency shelter
+                Select a category for mapped locations &amp; directions (hours may be unconfirmed)
               </div>
             </div>
             <span
@@ -277,7 +277,7 @@ export const SheltersDropdown: React.FC<Props> = ({
             {havensWithDistance.length === 0 ? (
               <div style={{ padding: '16px 12px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
                 <div style={{ fontSize: '12px', fontWeight: 700, color: '#f8fafc' }}>
-                  No verified havens nearby. Call 112
+                  No mapped havens nearby. Call 112
                 </div>
                 <a
                   href="tel:112"

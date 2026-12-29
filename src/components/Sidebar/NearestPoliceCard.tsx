@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { useLiveShelters } from '../../services/liveShelterService';
+import { useLiveShelters, isValidRealHospital } from '../../services/liveShelterService';
 import { SafeHaven, AppLanguage } from '../../types/routing';
 import { getTranslation } from '../../services/localizationService';
 import { initiateDirectCall, sanitizePhoneNumber } from '../../services/directActionService';
@@ -30,13 +30,14 @@ function rankByType(
   havens: SafeHaven[],
   coords: [number, number] | null,
   type: 'police' | 'hospital',
-  limit: number = 3
+  limit: number = 5
 ): RankedHaven[] {
   if (!coords) return [];
   const seen = new Set<string>();
   const out: RankedHaven[] = [];
   for (const h of havens) {
     if (h.type !== type || !h.coordinates) continue;
+    if (type === 'hospital' && !isValidRealHospital(h)) continue;
     const key = `${h.name.toLowerCase().trim()}|${h.coordinates[0].toFixed(3)},${h.coordinates[1].toFixed(3)}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -44,7 +45,15 @@ function rankByType(
     if (distanceMeters > 25000) continue;
     out.push({ haven: h, distanceMeters });
   }
-  out.sort((a, b) => a.distanceMeters - b.distanceMeters);
+  out.sort((a, b) => {
+    // Rank OSM emergency=yes hospitals first, then nearest distance
+    if (type === 'hospital') {
+      const aEm = a.haven.isEmergency ? 1 : 0;
+      const bEm = b.haven.isEmergency ? 1 : 0;
+      if (aEm !== bEm) return bEm - aEm;
+    }
+    return a.distanceMeters - b.distanceMeters;
+  });
   return out.slice(0, limit);
 }
 
@@ -59,11 +68,11 @@ export const NearestPoliceCard: React.FC<Props> = ({
   const [callFeedback, setCallFeedback] = useState<string | null>(null);
 
   const topPolice = useMemo(
-    () => rankByType(liveHavens, currentCoordinates, 'police', 3),
+    () => rankByType(liveHavens, currentCoordinates, 'police', 5),
     [liveHavens, currentCoordinates?.[0], currentCoordinates?.[1]]
   );
   const topHospitals = useMemo(
-    () => rankByType(liveHavens, currentCoordinates, 'hospital', 3),
+    () => rankByType(liveHavens, currentCoordinates, 'hospital', 5),
     [liveHavens, currentCoordinates?.[0], currentCoordinates?.[1]]
   );
 
@@ -128,7 +137,9 @@ export const NearestPoliceCard: React.FC<Props> = ({
 
   const station = primary.haven;
   const distanceMeters = primary.distanceMeters;
-  const cleanStationPhone = sanitizePhoneNumber(station.contact || '112');
+  const hasRealStationPhone = Boolean(station.contact && !station.isPhoneFallback);
+  const cleanStationPhone = sanitizePhoneNumber(hasRealStationPhone ? station.contact! : '112');
+  const isSparseOrFar = distanceMeters > 3000;
   const walkingEtaMinutes = Math.max(1, Math.ceil(distanceMeters / 75));
   const extraPolice = topPolice.slice(1);
   const hasExtras = extraPolice.length > 0 || topHospitals.length > 0;
@@ -140,14 +151,27 @@ export const NearestPoliceCard: React.FC<Props> = ({
       ? 'निकटतम पुलिस थाना · आपातकालीन 112'
       : 'Mapped Police Station · ERSS 112';
 
-  const callStationLabel =
-    currentLanguage === 'mr' ? 'कॉल करा' : currentLanguage === 'hi' ? 'कॉल करें' : 'Call';
+  const callStationLabel = hasRealStationPhone
+    ? (currentLanguage === 'mr' ? 'कॉल करा' : currentLanguage === 'hi' ? 'कॉल करें' : 'Call')
+    : 'Call 112 (Emergency)';
   const rerouteLabel =
     currentLanguage === 'mr' ? 'मार्ग वळवा' : currentLanguage === 'hi' ? 'मार्ग बदलें' : 'Reroute';
 
   const renderCompactRow = (item: RankedHaven, icon: 'police' | 'hospital') => {
     const h = item.haven;
-    const phone = sanitizePhoneNumber(h.contact || (icon === 'police' ? '112' : '108'));
+    const hasPhone = Boolean(h.contact && !h.isPhoneFallback);
+    const phone = sanitizePhoneNumber(hasPhone ? h.contact! : '112');
+    const sourceBadge = h.confirmationStatus === 'unconfirmed'
+      ? 'Unconfirmed'
+      : h.source === 'overpass'
+        ? 'OSM'
+        : h.source === 'places_db'
+          ? 'Places DB'
+          : h.source === 'mappls'
+            ? 'Mappls'
+            : h.sourceLabel
+              ? 'Sourced'
+              : 'Local';
     return (
       <div
         key={h.id}
@@ -174,15 +198,17 @@ export const NearestPoliceCard: React.FC<Props> = ({
               {h.name}
             </div>
             <div style={{ fontSize: '9.5px', color: 'var(--text-muted)' }}>
-              {formatDist(item.distanceMeters)} · {h.hoursConfidence === 'verified_24_7' ? '24/7 (OSM)' : 'Hours unknown'}
+              {formatDist(item.distanceMeters)} · {h.hoursConfidence === 'verified_24_7' ? '24/7 (OSM)' : 'Hours unknown'} · {sourceBadge}
+              {!hasPhone ? ' · Emergency line: 112' : ''}
             </div>
           </div>
         </div>
         <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
           <a
             href={`tel:${phone}`}
-            onClick={(e) => handleCall(e, phone, h.name)}
-            aria-label={`Call ${h.name}`}
+            onClick={(e) => handleCall(e, phone, hasPhone ? h.name : `${h.name} (Emergency line 112)`)}
+            aria-label={hasPhone ? `Call ${h.name}` : `Call emergency line 112 (no number listed for ${h.name})`}
+            title={hasPhone ? `Call ${phone}` : 'Emergency line 112 (station number not listed)'}
             className="btn-civic"
             style={{ padding: '4px 6px', fontSize: '10px', textDecoration: 'none', color: icon === 'police' ? '#60a5fa' : '#fca5a5' }}
           >
@@ -264,7 +290,19 @@ export const NearestPoliceCard: React.FC<Props> = ({
         <span style={{ color: station.hoursConfidence === 'verified_24_7' ? 'var(--safe-emerald)' : 'var(--text-muted)' }}>
           {station.hoursConfidence === 'verified_24_7' ? '24/7 (OSM)' : 'Hours unknown'}
         </span>
+        {station.confirmationStatus === 'unconfirmed' && (
+          <span style={{ marginLeft: '6px', color: '#fde68a', fontWeight: 700 }}>(Unconfirmed)</span>
+        )}
       </div>
+
+      {isSparseOrFar && (
+        <div
+          data-testid="nearest-incomplete-warning"
+          style={{ fontSize: '10px', color: '#fde68a', backgroundColor: 'rgba(245, 158, 11, 0.14)', border: '1px solid rgba(245, 158, 11, 0.35)', padding: '5px 8px', borderRadius: '6px' }}
+        >
+          Nearest mapped police station is {formatDist(distanceMeters)} away — list may be incomplete. Call 112 in an emergency.
+        </div>
+      )}
 
       {callFeedback && (
         <div style={{ fontSize: '10px', color: 'var(--safe-emerald)', backgroundColor: 'rgba(16,185,129,0.15)', padding: '3px 8px', borderRadius: '4px', display: 'flex', alignItems: 'center', gap: '4px', fontWeight: 700 }}>
@@ -323,7 +361,7 @@ export const NearestPoliceCard: React.FC<Props> = ({
             }}
           >
             <span>
-              More nearby ({topPolice.length} police · {topHospitals.length} hospitals)
+              More nearby ({topPolice.length}/5 police · {topHospitals.length}/5 hospitals)
             </span>
             {showMore ? <ChevronUp size={13} aria-hidden="true" /> : <ChevronDown size={13} aria-hidden="true" />}
           </button>
@@ -332,6 +370,11 @@ export const NearestPoliceCard: React.FC<Props> = ({
             <div data-testid="more-help-list" style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
               {extraPolice.map(item => renderCompactRow(item, 'police'))}
               {topHospitals.map(item => renderCompactRow(item, 'hospital'))}
+              {(topPolice.length < 5 || topHospitals.length < 5) && (
+                <div style={{ fontSize: '9.5px', color: 'var(--text-muted)', padding: '2px 4px' }}>
+                  Fewer than 5 mapped results found nearby; showing what exists without inventing places.
+                </div>
+              )}
             </div>
           )}
         </>

@@ -198,6 +198,11 @@ export interface SafeHaven {
   timing: string;
   hoursConfidence?: 'verified_24_7' | 'likely' | 'unknown';
   source?: 'mappls' | 'spatial_store' | 'overpass' | 'places_db' | 'curated';
+  sourceLabel?: string;
+  sourceUrl?: string;
+  confirmationStatus?: 'confirmed' | 'unconfirmed';
+  isEmergency?: boolean;
+  isPhoneFallback?: boolean;
   eLoc?: string;
   distanceMeters?: number;
   contact?: string;

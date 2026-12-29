@@ -7,7 +7,7 @@
  * - Auto-close on click-outside & ESC key
  */
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   CloudMoon,
   Droplets,
@@ -20,10 +20,18 @@ import {
   X,
   CloudRain,
   CloudFog,
-  Sun
+  Sun,
+  WifiOff,
+  AlertTriangle
 } from 'lucide-react';
 
-import { fetchLiveIndiaWeather, WeatherTelemetry } from '../../services/weatherService';
+import {
+  fetchLiveIndiaWeather,
+  WeatherTelemetry,
+  WEATHER_REFRESH_INTERVAL_MS,
+  WEATHER_MOVEMENT_THRESHOLD_METERS
+} from '../../services/weatherService';
+import { hasMovedBeyondMeters } from '../../utils/movementThreshold';
 
 export type WeatherMode = 'clear' | 'rain' | 'fog';
 
@@ -71,51 +79,115 @@ export const NocturnalWeatherCard: React.FC<NocturnalWeatherCardProps> = ({
   const [isExpanded, setIsExpanded] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [currentMode, setCurrentMode] = useState<WeatherMode>(activeWeatherMode);
-  const [lastRefreshed, setLastRefreshed] = useState<string>('Live');
+  const [liveWeather, setLiveWeather] = useState<WeatherTelemetry | null>(null);
+  const [isOffline, setIsOffline] = useState<boolean>(
+    typeof navigator !== 'undefined' && navigator.onLine === false
+  );
   const containerRef = useRef<HTMLDivElement>(null);
+  const isMountedRef = useRef<boolean>(true);
+  const anchorRef = useRef<[number, number] | null>(currentCoordinates ? [currentCoordinates[0], currentCoordinates[1]] : null);
+  const [anchoredCoords, setAnchoredCoords] = useState<[number, number] | null>(
+    currentCoordinates ? [currentCoordinates[0], currentCoordinates[1]] : null
+  );
+  const anchoredCoordsRef = useRef<[number, number] | null>(anchoredCoords);
+  anchoredCoordsRef.current = anchoredCoords;
+  const lastForegroundTriggerRef = useRef<number>(0);
 
-  const [weather, setWeather] = useState<WeatherTelemetry>({
-    tempCelsius: 22,
-    feelsLikeCelsius: 21,
-    conditionText: 'Clear Sky · Optimal Visibility',
-    visibilityKm: 8.5,
-    roadGripPercent: 96,
-    precipitationRiskPercent: 5,
-    humidityPercent: 58,
-    windSpeedKmh: 8,
-    lunarPhase: 'Waxing Crescent (शुक्ल पक्ष)',
-    lunarIlluminationPercent: 38,
-    advisoryText: 'High ambient clarity along safe urban transit corridors. No fog or waterlogging obstructions.',
-    lastUpdated: 'Loading live data...',
-    isLive: true
-  });
-
-  // Load real-time live weather on mount, coordinate change, every 5 min, and when tab returns online/visible
+  // Only re-anchor coordinates after moving strictly > 500 m
   useEffect(() => {
-    let isMounted = true;
-    const syncWeather = () => {
-      if (!currentCoordinates) return;
-      fetchLiveIndiaWeather(currentCoordinates).then(data => {
-        if (isMounted) {
-          setWeather(data);
-          setLastRefreshed(data.lastUpdated || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
-        }
-      });
-    };
-    syncWeather();
-    const interval = setInterval(syncWeather, 5 * 60 * 1000);
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') syncWeather();
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    window.addEventListener('online', syncWeather);
+    if (!currentCoordinates) {
+      anchorRef.current = null;
+      setAnchoredCoords(null);
+      return;
+    }
+    if (!anchorRef.current || hasMovedBeyondMeters(anchorRef.current, currentCoordinates, WEATHER_MOVEMENT_THRESHOLD_METERS)) {
+      const next: [number, number] = [currentCoordinates[0], currentCoordinates[1]];
+      anchorRef.current = next;
+      setAnchoredCoords(next);
+    }
+  }, [currentCoordinates?.[0], currentCoordinates?.[1]]);
+
+  const syncWeather = useCallback(async (coords: [number, number] | null, force: boolean) => {
+    if (!coords) return;
+    setIsRefreshing(true);
+    try {
+      const data = await fetchLiveIndiaWeather(coords, { force });
+      if (!isMountedRef.current) return;
+      setLiveWeather(data);
+      setIsOffline(Boolean(data.isOffline));
+    } finally {
+      if (isMountedRef.current) setIsRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    isMountedRef.current = true;
     return () => {
-      isMounted = false;
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  // Load initial weather & refresh after > 500 m movement (respects in-flight dedup & 429 backoff)
+  useEffect(() => {
+    if (!anchoredCoords) {
+      setLiveWeather(null);
+      return;
+    }
+    void syncWeather(anchoredCoords, true);
+  }, [anchoredCoords?.[0], anchoredCoords?.[1], syncWeather]);
+
+  // 10-minute refresh + foreground return + online/offline listeners with cleanup
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (anchoredCoordsRef.current) {
+        void syncWeather(anchoredCoordsRef.current, true);
+      }
+    }, WEATHER_REFRESH_INTERVAL_MS);
+
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastForegroundTriggerRef.current < 1500) return;
+      lastForegroundTriggerRef.current = now;
+      if (anchoredCoordsRef.current) {
+        void syncWeather(anchoredCoordsRef.current, true);
+      }
+    };
+    const onFocus = () => {
+      const now = Date.now();
+      if (now - lastForegroundTriggerRef.current < 1500) return;
+      lastForegroundTriggerRef.current = now;
+      if (anchoredCoordsRef.current) {
+        void syncWeather(anchoredCoordsRef.current, true);
+      }
+    };
+    const onOffline = () => {
+      if (!isMountedRef.current) return;
+      setIsOffline(true);
+      setLiveWeather(prev =>
+        prev ? { ...prev, isLive: false, isStale: true, isOffline: true, errorReason: 'Offline' } : prev
+      );
+    };
+    const onOnline = () => {
+      if (!isMountedRef.current) return;
+      setIsOffline(false);
+      if (anchoredCoordsRef.current) {
+        void syncWeather(anchoredCoordsRef.current, true);
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisible);
-      window.removeEventListener('online', syncWeather);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
     };
-  }, [currentCoordinates?.[0], currentCoordinates?.[1]]);
+  }, [syncWeather]);
 
   // Handle ESC key and outside click to dismiss popup
   useEffect(() => {
@@ -142,61 +214,50 @@ export const NocturnalWeatherCard: React.FC<NocturnalWeatherCardProps> = ({
 
   const handleRefresh = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    setIsRefreshing(true);
-    try {
-      const data = await fetchLiveIndiaWeather(currentCoordinates);
-      setWeather(data);
-      setLastRefreshed(data.lastUpdated || 'Just now');
-      setCurrentMode('clear');
-    } finally {
-      setIsRefreshing(false);
-    }
+    setCurrentMode('clear');
+    await syncWeather(anchoredCoordsRef.current, true);
   };
 
   const handleSetWeatherMode = (mode: WeatherMode) => {
     setCurrentMode(mode);
     const profile = WEATHER_PROFILES[mode];
-
-    if (mode === 'rain') {
-      setWeather(prev => ({
-        ...prev,
-        conditionText: 'Monsoon Downpour · Wet Asphalt',
-        tempCelsius: 20,
-        feelsLikeCelsius: 19,
-        visibilityKm: 2.2,
-        roadGripPercent: 62,
-        precipitationRiskPercent: 88,
-        advisoryText: 'Monsoon downpour: Illumination reduced by 25%. Road grip drops to 62%. Prioritize well-lit arterial corridors.',
-        lastUpdated: 'Monsoon Active'
-      }));
-    } else if (mode === 'fog') {
-      setWeather(prev => ({
-        ...prev,
-        conditionText: 'Dense Winter Fog · Low Visibility',
-        tempCelsius: 17,
-        feelsLikeCelsius: 16,
-        visibilityKm: 1.2,
-        roadGripPercent: 82,
-        precipitationRiskPercent: 20,
-        advisoryText: 'Dense fog along riverbanks and underpasses: Streetlight visibility degraded by 35%. Use balanced transit corridor.',
-        lastUpdated: 'Fog Active'
-      }));
-    } else {
-      setWeather(prev => ({
-        ...prev,
-        conditionText: 'Clear Sky · Optimal Visibility',
-        tempCelsius: 22,
-        feelsLikeCelsius: 21,
-        visibilityKm: 8.5,
-        roadGripPercent: 96,
-        precipitationRiskPercent: 5,
-        advisoryText: 'High ambient clarity along Baner, FC Road & Kothrud. No fog or waterlogging obstructions.',
-        lastUpdated: 'Live Sensors Active'
-      }));
-    }
-
     onWeatherModeChange?.(mode, profile);
   };
+
+  const isSimulated = currentMode !== 'clear';
+  const hasRealReading = Boolean(liveWeather && (liveWeather.isLive || (liveWeather.isStale && liveWeather.fetchedAt)));
+  const isDataOld = Boolean(!isSimulated && (isOffline || liveWeather?.isStale || liveWeather?.isOffline));
+  const weather: WeatherTelemetry = liveWeather || {
+    tempCelsius: 0,
+    feelsLikeCelsius: 0,
+    conditionText: isOffline ? 'Offline · Weather unavailable' : 'Weather unavailable',
+    visibilityKm: 0,
+    roadGripPercent: 0,
+    precipitationRiskPercent: 0,
+    humidityPercent: 0,
+    windSpeedKmh: 0,
+    lunarPhase: 'Unknown',
+    lunarIlluminationPercent: 0,
+    advisoryText: isOffline
+      ? 'Offline — no cached weather reading available.'
+      : anchoredCoords
+        ? 'Waiting for live weather reading.'
+        : 'Select a location to check current weather conditions.',
+    lastUpdated: isOffline ? 'Offline' : 'Unavailable',
+    fetchedAt: null,
+    isLive: false,
+    isStale: true,
+    isOffline,
+  };
+  const lastRefreshed = isSimulated
+    ? `Simulated scenario (${currentMode === 'rain' ? 'Monsoon' : 'Winter Fog'})`
+    : isDataOld
+      ? hasRealReading
+        ? `${isOffline || weather.isOffline ? 'Offline' : 'Request failed'} · Old data (Last updated ${weather.lastUpdated})`
+        : `${isOffline || weather.isOffline ? 'Offline' : 'Request failed'} · Weather unavailable`
+      : weather.isLive
+        ? `Last updated ${weather.lastUpdated}`
+        : weather.lastUpdated;
 
   return (
     <div ref={containerRef} style={{ position: 'relative', display: 'inline-block' }}>
@@ -220,12 +281,23 @@ export const NocturnalWeatherCard: React.FC<NocturnalWeatherCardProps> = ({
             cursor: 'pointer',
             transition: 'all 0.15s ease'
           }}
-          title={weather.isLive ? `Weather: ${weather.tempCelsius}°C ${weather.conditionText}, ${weather.visibilityKm}km Visibility` : 'Weather unavailable'}
+          title={hasRealReading ? `Weather: ${weather.tempCelsius}°C ${weather.conditionText}${isDataOld ? ' (Old data)' : ''}` : 'Weather unavailable'}
           aria-expanded={isExpanded}
           aria-label="Live Weather Telemetry"
         >
-          <CloudMoon size={14} color="var(--haven-blue, #60a5fa)" />
-          <span>{weather.isLive ? `${weather.tempCelsius}°C` : '--°C'}</span>
+          {isOffline ? (
+            <WifiOff size={13} color="#fca5a5" />
+          ) : isDataOld && hasRealReading ? (
+            <AlertTriangle size={13} color="#fbbf24" />
+          ) : (
+            <CloudMoon size={14} color="var(--haven-blue, #60a5fa)" />
+          )}
+          <span>{hasRealReading ? `${weather.tempCelsius}°C` : '--°C'}</span>
+          {isDataOld && (
+            <span style={{ fontSize: '9px', color: isOffline ? '#fca5a5' : '#fde68a', fontWeight: 800 }}>
+              {isOffline ? 'OFFLINE' : 'OLD'}
+            </span>
+          )}
         </button>
       ) : (
         <button
@@ -253,23 +325,23 @@ export const NocturnalWeatherCard: React.FC<NocturnalWeatherCardProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <CloudMoon size={16} color="var(--haven-blue, #60a5fa)" />
             <span style={{ fontWeight: 800, fontSize: '13px', color: '#ffffff' }}>
-              {weather.isLive ? `${weather.tempCelsius}°C` : '--°C'}
+              {hasRealReading ? `${weather.tempCelsius}°C` : '--°C'}
             </span>
             <span style={{ fontSize: '11px', color: 'rgba(255, 255, 255, 0.75)', fontWeight: 600 }}>
-              {weather.isLive ? weather.conditionText : 'Unavailable'}
+              {hasRealReading ? weather.conditionText : (isOffline ? 'Offline' : 'Unavailable')}
             </span>
           </div>
 
           <span style={{ width: '3px', height: '3px', borderRadius: '50%', backgroundColor: 'rgba(255, 255, 255, 0.3)' }} />
 
           <span style={{ fontSize: '11px', color: 'var(--safe-emerald, #34d399)', fontWeight: 700 }}>
-            {weather.visibilityKm}km Vis
+            {hasRealReading ? `${weather.visibilityKm}km Vis` : '-- Vis'}
           </span>
 
           <span style={{ width: '3px', height: '3px', borderRadius: '50%', backgroundColor: 'rgba(255, 255, 255, 0.3)' }} />
 
           <span style={{ fontSize: '11px', color: 'var(--accent-amber, #fbbf24)', fontWeight: 700 }}>
-            {weather.roadGripPercent}% Grip
+            {hasRealReading ? `${weather.roadGripPercent}% Grip` : '-- Grip'}
           </span>
 
           <ChevronDown
@@ -460,10 +532,10 @@ export const NocturnalWeatherCard: React.FC<NocturnalWeatherCardProps> = ({
                 NIGHT TEMP
               </div>
               <div style={{ fontSize: '15px', fontWeight: 800, color: '#ffffff', marginTop: '2px' }}>
-                {weather.isLive ? `${weather.tempCelsius}°C` : '--°C'}
+                {hasRealReading ? `${weather.tempCelsius}°C` : '--°C'}
               </div>
               <div style={{ fontSize: '9px', color: 'rgba(255, 255, 255, 0.5)' }}>
-                {weather.isLive ? `Feels ${weather.feelsLikeCelsius}°C` : 'Weather unavailable'}
+                {hasRealReading ? `Feels ${weather.feelsLikeCelsius}°C` : 'Unavailable'}
               </div>
             </div>
 
@@ -480,10 +552,10 @@ export const NocturnalWeatherCard: React.FC<NocturnalWeatherCardProps> = ({
                 VISIBILITY
               </div>
               <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--safe-emerald, #34d399)', marginTop: '2px' }}>
-                {weather.visibilityKm} km
+                {hasRealReading ? `${weather.visibilityKm} km` : '--'}
               </div>
-              <div style={{ fontSize: '9px', color: 'var(--safe-emerald, #34d399)' }}>
-                High Clarity
+              <div style={{ fontSize: '9px', color: hasRealReading ? 'var(--safe-emerald, #34d399)' : 'rgba(255, 255, 255, 0.5)' }}>
+                {hasRealReading ? (weather.visibilityKm < 5 ? 'Reduced' : 'Clear') : 'Unavailable'}
               </div>
             </div>
 
@@ -500,10 +572,10 @@ export const NocturnalWeatherCard: React.FC<NocturnalWeatherCardProps> = ({
                 ROAD GRIP
               </div>
               <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--accent-amber, #fbbf24)', marginTop: '2px' }}>
-                {weather.roadGripPercent}%
+                {hasRealReading ? `${weather.roadGripPercent}%` : '--'}
               </div>
               <div style={{ fontSize: '9px', color: 'rgba(255, 255, 255, 0.5)' }}>
-                Dry Surface
+                {hasRealReading ? (weather.roadGripPercent < 70 ? 'Wet / Low' : 'Est. Grip') : 'Unavailable'}
               </div>
             </div>
           </div>
@@ -512,19 +584,19 @@ export const NocturnalWeatherCard: React.FC<NocturnalWeatherCardProps> = ({
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', fontSize: '11px', marginBottom: '10px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'rgba(255, 255, 255, 0.8)' }}>
               <Droplets size={13} color="var(--haven-blue, #60a5fa)" />
-              <span>Humidity: <strong>{weather.humidityPercent}%</strong></span>
+              <span>Humidity: <strong>{hasRealReading ? `${weather.humidityPercent}%` : '--'}</strong></span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'rgba(255, 255, 255, 0.8)' }}>
               <Wind size={13} color="var(--safe-emerald, #34d399)" />
-              <span>Wind: <strong>{weather.windSpeedKmh} km/h</strong></span>
+              <span>Wind: <strong>{hasRealReading ? `${weather.windSpeedKmh} km/h` : '--'}</strong></span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'rgba(255, 255, 255, 0.8)' }}>
               <Sparkles size={13} color="var(--accent-amber, #fbbf24)" />
-              <span>Moonlight: <strong>{weather.lunarIlluminationPercent}%</strong></span>
+              <span>Moonlight: <strong>{hasRealReading ? `${weather.lunarIlluminationPercent}%` : '--'}</strong></span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'rgba(255, 255, 255, 0.8)' }}>
               <Gauge size={13} color="var(--safe-emerald, #34d399)" />
-              <span>Precip: <strong>{weather.precipitationRiskPercent}% (Dry)</strong></span>
+              <span>Precip: <strong>{hasRealReading ? `${weather.precipitationRiskPercent}%` : '--'}</strong></span>
             </div>
           </div>
 

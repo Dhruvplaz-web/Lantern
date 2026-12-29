@@ -541,6 +541,41 @@ export const RouteComparisonCard: React.FC<Props> = ({
                 </span>
               )}
 
+              {route.routeType === 'fastest' &&
+                hasScore &&
+                !routes.safe.isOfflineSynthetic &&
+                routes.safe.hasSafetyScore !== false &&
+                !routes.safe.noSafetySelection &&
+                !route.isIdenticalToOtherRoutes &&
+                Math.abs(routes.safe.safetyScore - route.safetyScore) < 3 && (
+                  <span
+                    data-testid="similar-safety-pill"
+                    style={{
+                      fontSize: '9px',
+                      fontWeight: 700,
+                      padding: '2px 6px',
+                      borderRadius: '4px',
+                      backgroundColor: 'rgba(59, 130, 246, 0.14)',
+                      color: '#93c5fd',
+                      border: '1px solid rgba(59, 130, 246, 0.35)',
+                      whiteSpace: 'nowrap'
+                    }}
+                    title="Within 3 safety points of the safety-weighted route — treat as similar estimated safety."
+                  >
+                    {pick(
+                      routes.safe.safetyScore === route.safetyScore
+                        ? `Equal safety (${route.safetyScore}/100)`
+                        : `Similar safety (${route.safetyScore} vs ${routes.safe.safetyScore})`,
+                      routes.safe.safetyScore === route.safetyScore
+                        ? `समान सुरक्षा (${route.safetyScore}/100)`
+                        : `लगभग समान सुरक्षा (${route.safetyScore} बनाम ${routes.safe.safetyScore})`,
+                      routes.safe.safetyScore === route.safetyScore
+                        ? `समान सुरक्षा (${route.safetyScore}/100)`
+                        : `सारखीच सुरक्षा (${route.safetyScore} विरुद्ध ${routes.safe.safetyScore})`
+                    )}
+                  </span>
+                )}
+
               {route.routeType === 'fastest' && safeScoreGap >= 10 && (
                 <span
                   data-testid="fastest-score-gap-pill"

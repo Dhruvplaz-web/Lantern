@@ -54,6 +54,29 @@ interface Props {
 
 export type MapTileStyle = 'osm' | 'osm_dark' | 'nasa_night';
 
+export const MAP_STYLE_STORAGE_KEY = 'surakshit_map_style';
+const VALID_MAP_TILE_STYLES: ReadonlySet<MapTileStyle> = new Set(['osm', 'osm_dark', 'nasa_night']);
+
+export function resolveMapTileStyle(candidate: string | null | undefined, fallback: MapTileStyle = 'osm'): MapTileStyle {
+  if (candidate && VALID_MAP_TILE_STYLES.has(candidate as MapTileStyle)) {
+    return candidate as MapTileStyle;
+  }
+  return fallback;
+}
+
+function readInitialMapStyle(): MapTileStyle {
+  try {
+    const saved = typeof window !== 'undefined' ? window.localStorage.getItem(MAP_STYLE_STORAGE_KEY) : null;
+    const resolved = resolveMapTileStyle(saved, 'osm');
+    if (saved && saved !== resolved && typeof window !== 'undefined') {
+      window.localStorage.setItem(MAP_STYLE_STORAGE_KEY, resolved);
+    }
+    return resolved;
+  } catch {
+    return 'osm';
+  }
+}
+
 export const MapCockpit: React.FC<Props> = ({
   userRole,
   origin,
@@ -87,7 +110,7 @@ export const MapCockpit: React.FC<Props> = ({
   onOpenSos
 }) => {
   const t = getTranslation(currentLanguage);
-  const [mapStyle, setMapStyle] = useState<MapTileStyle>('osm');
+  const [mapStyle, setMapStyle] = useState<MapTileStyle>(() => readInitialMapStyle());
   const [showBoundaries, setShowBoundaries] = useState<boolean>(false);
   const [showCityLabels, setShowCityLabels] = useState<boolean>(false);
   const [isLayerMenuOpen, setIsLayerMenuOpen] = useState(false);
@@ -1272,7 +1295,13 @@ export const MapCockpit: React.FC<Props> = ({
                   aria-checked={mapStyle === opt.id}
                   key={opt.id}
                   onClick={() => {
-                    setMapStyle(opt.id as MapTileStyle);
+                    const nextStyle = resolveMapTileStyle(opt.id, 'osm');
+                    setMapStyle(nextStyle);
+                    try {
+                      window.localStorage.setItem(MAP_STYLE_STORAGE_KEY, nextStyle);
+                    } catch {
+                      // ignore storage quota errors
+                    }
                     setIsLayerMenuOpen(false);
                   }}
                   style={{

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { SafeHaven, SafeHavenType } from '../types/routing';
 import { PUNE_SAFE_HAVENS } from '../data/safeHavens';
 import PAN_INDIA_OPEN_DATA from '../data/panIndiaOpenData.json';
@@ -7,6 +7,7 @@ import { apiUrl } from '../config/apiBase';
 import { overpassQuery } from './overpassClient';
 import { BoundedTtlCache } from '../utils/boundedCache';
 import { isOsmOpeningHoursOpenAt } from '../engine/routing/safetyScoring';
+import { hasMovedBeyondMeters, DEFAULT_MOVEMENT_THRESHOLD_METERS } from '../utils/movementThreshold';
 
 interface OsmElement {
   id: number;
@@ -77,8 +78,67 @@ function getDistanceMeters(c1: [number, number], c2: [number, number]): number {
   return Math.round(Math.sqrt(dLat * dLat + dLng * dLng));
 }
 
+const DOUBTFUL_HOSPITAL_RE =
+  /\b(clinic|clinics|polyclinic|polyclinics|dent|dental|dentist|orthodont|endodont|skin|hair|derma|dermatology|cosmetic|trichology|laser|aesthetic|beauty|physiotherapy|physio|pathology|sonography|laboratory|optician|optical|homeopathy|homeopathic|ayurved|ayurvedic|unani|ivf|fertility|dispensary|chemist|medicals|nephrocare|nutrition|wellness|eye\s+care|eye\s+clinic|eye\s+hospital|eye\s+institute|cardiac\s+clinic|kidney|joint\s+replacement|orthopaedic|orthopedic|fracture|ent\s+hospital|ent\s+clinic|rehabilitation|specialist\s+surgeon|liver\s+transplant)\b/i;
+
+const NON_SHELTER_NAME_RE =
+  /\b(slum|katta|gazebo|guest\s*house|guest\s*houe|hostel|pg|paying\s*guest|vruddhashram|old[\s-]*age|senior|balsangopan|orphanage|bhavan|nivara|athashree|unclassified)\b|वसतिगृह|वृद्धाश्रम/i;
+
+export function isDoubtfulHospitalName(name: string, speciality?: string): boolean {
+  const low = (name || '').trim().toLowerCase();
+  if (!low || low === 'xyz hospital') return true;
+  if (low.includes('ruby hall clinic')) return false;
+  if (DOUBTFUL_HOSPITAL_RE.test(low)) {
+    const isExplicitGeneralHospital =
+      low.includes('general hospital') &&
+      !/(dent|skin|hair|clinic|eye|laser)/i.test(low);
+    if (!isExplicitGeneralHospital) return true;
+  }
+  if (/(diagnostic|diagnostics)/i.test(low) && !low.includes('hospital')) return true;
+  if (/^dr\.?\s/i.test(low) && !/(hospital|memorial|medical college|institute)/i.test(low)) return true;
+  if (low.endsWith(' medical') && !low.includes('hospital')) return true;
+  if (speciality) {
+    const spec = speciality.toLowerCase();
+    if (/(dental|dermatology|ophthalmology|cosmetic|ayurveda|homeopathy)/.test(spec) && !/(general|emergency)/.test(spec)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function isValidRealHospital(haven: SafeHaven): boolean {
+  if (haven.type !== 'hospital') return false;
+  return !isDoubtfulHospitalName(haven.name);
+}
+
+export function isEligibleSafetyShelter(haven: SafeHaven): boolean {
+  if (!haven?.name) return false;
+  if (NON_SHELTER_NAME_RE.test(haven.name)) return false;
+  if (haven.type === 'police') return true;
+  if (haven.type === 'hospital') return isValidRealHospital(haven);
+  if (haven.type === 'women_shelter' || haven.type === 'helpline_centre') return true;
+  return false;
+}
+
+export function isOpenPlaceNearby(haven: SafeHaven): boolean {
+  if (!haven?.name) return false;
+  if (NON_SHELTER_NAME_RE.test(haven.name)) return false;
+  const isRetailOrFuel =
+    haven.type === 'pharmacy' ||
+    haven.type === 'pharmacy_247' ||
+    haven.type === 'supermart_247' ||
+    haven.type === 'commercial_refuge' ||
+    (haven.type as string) === 'fuel';
+  if (!isRetailOrFuel) return false;
+  const hasConfirmed24 = haven.hoursConfidence === 'verified_24_7' || haven.is24x7 === true;
+  const hasSource = Boolean(haven.sourceUrl || haven.sourceLabel || haven.source);
+  return hasConfirmed24 && hasSource;
+}
+
 /**
- * Maps OSM tags to our internal SafeHavenType with pan-India taxonomy
+ * Maps OSM tags to our internal SafeHavenType with strict quality filtering:
+ * - Only real hospitals (amenity=hospital or emergency=ambulance_station), never clinics/doctors
+ * - Never treats place_of_worship or bus_station as walk-in emergency shelters
  */
 function mapOsmAmenityToSafeHavenType(tags?: OsmElement['tags']): SafeHavenType | null {
   if (!tags) return null;
@@ -89,18 +149,16 @@ function mapOsmAmenityToSafeHavenType(tags?: OsmElement['tags']): SafeHavenType 
   if (amenity === 'police') return 'police';
   if (social === 'shelter' || social === 'crisis_centre' || social === 'women_shelter') return 'women_shelter';
   if (emergency === 'ambulance_station') return 'hospital';
-  if (amenity === 'hospital' || amenity === 'clinic' || amenity === 'doctors') return 'hospital';
+  if (amenity === 'hospital') return 'hospital';
   if (amenity === 'pharmacy') return 'pharmacy';
-  if (amenity === 'place_of_worship') return 'temple_sanctuary';
-  if (amenity === 'bus_station') return 'transit_hub';
-  if (amenity === 'fuel' && tags.opening_hours === '24/7') return 'supermart_247';
+  if (amenity === 'fuel' && /24\/7/i.test(tags.opening_hours || '')) return 'supermart_247';
 
   return null;
 }
 
 /**
- * Normalizes an OSM node or way into a verified SafeHaven record with honest hours confidence.
- * Never fabricates "24/7" timing when OpenStreetMap lacks an opening_hours tag.
+ * Normalizes an OSM node or way into a SafeHaven record with honest hours confidence and source labeling.
+ * Never fabricates "24/7" timing or station phone numbers when OpenStreetMap lacks them.
  */
 export function normalizeOsmNodeToSafeHaven(node: OsmElement, atTime: Date = new Date()): SafeHaven | null {
   const type = mapOsmAmenityToSafeHavenType(node.tags);
@@ -114,19 +172,20 @@ export function normalizeOsmNodeToSafeHaven(node: OsmElement, atTime: Date = new
   const suburb = node.tags?.['addr:suburb'];
   const city = node.tags?.['addr:city'] || node.tags?.['addr:district'] || node.tags?.['addr:state'] || 'Local Area';
 
-  const rawName = node.tags?.name || node.tags?.['name:en'] || (
+  const rawName = (node.tags?.name || node.tags?.['name:en'] || '').trim() || (
     type === 'police'
-      ? (node.tags?.operator || `${suburb || city} Police Post`)
+      ? (node.tags?.operator?.trim() || 'Unnamed police point')
       : type === 'hospital'
-        ? (node.tags?.healthcare ? `Healthcare (${node.tags.healthcare})` : `${suburb || city} Hospital`)
+        ? 'Unnamed hospital'
         : type === 'pharmacy'
-          ? `Pharmacy (${suburb || city})`
+          ? 'Unnamed 24h pharmacy'
           : type === 'women_shelter'
-            ? 'Women Shelter / Crisis Centre'
-            : type === 'supermart_247'
-              ? (node.tags?.brand ? `${node.tags.brand} Fuel Station` : 'Fuel Station')
-              : 'Community Place'
+            ? 'Unnamed shelter'
+            : 'Unnamed 24h open place'
   );
+
+  if (NON_SHELTER_NAME_RE.test(rawName)) return null;
+  if (type === 'hospital' && isDoubtfulHospitalName(rawName, node.tags?.healthcare)) return null;
 
   const addressParts = [street, suburb, city].filter(Boolean);
   const address = addressParts.length > 0
@@ -160,13 +219,13 @@ export function normalizeOsmNodeToSafeHaven(node: OsmElement, atTime: Date = new
     timing = 'Hours unverified (likely open)';
   }
 
-  const contact = node.tags?.phone || node.tags?.['contact:phone'] || (
-    type === 'police' ? '112' : type === 'hospital' ? '108' : type === 'women_shelter' ? '181' : undefined
-  );
+  const realPhone = (node.tags?.phone || node.tags?.['contact:phone'] || '').trim() || undefined;
+  const isEmergency = type === 'hospital' && node.tags?.emergency?.toLowerCase() === 'yes';
 
   const facilities: string[] = ['OpenStreetMap Node'];
   if (node.tags?.wheelchair === 'yes') facilities.push('Wheelchair Accessible');
   if (is24x7) facilities.push('OSM opening_hours=24/7');
+  if (isEmergency) facilities.push('OSM emergency=yes');
 
   return {
     id: `osm_${node.id}`,
@@ -177,8 +236,11 @@ export function normalizeOsmNodeToSafeHaven(node: OsmElement, atTime: Date = new
     timing,
     hoursConfidence,
     source: 'overpass',
+    sourceLabel: 'OpenStreetMap (Overpass)',
     is24x7,
-    contact,
+    isEmergency,
+    contact: realPhone,
+    isPhoneFallback: !realPhone,
     verifiedBy: 'OpenStreetMap (Overpass)',
     facilities
   };
@@ -273,7 +335,7 @@ function normalizeMapplsHaven(raw: {
   };
 }
 
-function dedupeHavens(primary: SafeHaven[], secondary: SafeHaven[]): SafeHaven[] {
+export function dedupeHavens(primary: SafeHaven[], secondary: SafeHaven[]): SafeHaven[] {
   const merged: SafeHaven[] = [...primary];
   for (const item of secondary) {
     if (!merged.some(existing => isDuplicateHaven(existing, item))) {
@@ -414,11 +476,10 @@ export async function fetchLiveSafeHavens(
         way["amenity"="police"](around:${radiusMeters},${center[0]},${center[1]});
         node["amenity"="hospital"](around:${radiusMeters},${center[0]},${center[1]});
         way["amenity"="hospital"](around:${radiusMeters},${center[0]},${center[1]});
-        node["amenity"="pharmacy"](around:${radiusMeters},${center[0]},${center[1]});
+        node["amenity"="pharmacy"]["opening_hours"~"24/7"](around:${radiusMeters},${center[0]},${center[1]});
         node["social_facility"="shelter"](around:${radiusMeters},${center[0]},${center[1]});
         node["social_facility"="women_shelter"](around:${radiusMeters},${center[0]},${center[1]});
-        node["amenity"="bus_station"](around:${radiusMeters},${center[0]},${center[1]});
-        node["amenity"="place_of_worship"](around:${radiusMeters},${center[0]},${center[1]});
+        node["social_facility"="crisis_centre"](around:${radiusMeters},${center[0]},${center[1]});
       );
       out center 120;
     `.trim();
@@ -509,41 +570,88 @@ export function subscribeToLiveShelters(cb: ShelterSubscriber): () => void {
 }
 
 /**
- * Custom React Hook to consume live safe havens with automatic background refresh
+ * Fetches live safe havens with progressive radius widening when police or hospital results are sparse.
+ */
+export const RADIUS_WIDEN_STEPS = [6500, 12000, 20000] as const;
+
+export function countEligibleByType(havens: SafeHaven[], type: 'police' | 'hospital'): number {
+  return havens.filter(h => (type === 'hospital' ? isValidRealHospital(h) : h.type === 'police')).length;
+}
+
+/**
+ * Custom React Hook to consume live safe havens with >500m movement gating,
+ * progressive radius widening, and automatic foreground refresh.
  */
 export function useLiveShelters(centerCoords?: [number, number] | null, radiusMeters: number = 6500) {
   const [havens, setHavens] = useState<SafeHaven[]>(() => (centerCoords ? getKnownSafeHavensSync(centerCoords) : []));
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isLiveOverpass, setIsLiveOverpass] = useState<boolean>(false);
+  const [effectiveRadius, setEffectiveRadius] = useState<number>(radiusMeters);
+  const anchorRef = useRef<[number, number] | null>(centerCoords ? [centerCoords[0], centerCoords[1]] : null);
+  const [anchoredCoords, setAnchoredCoords] = useState<[number, number] | null>(
+    centerCoords ? [centerCoords[0], centerCoords[1]] : null
+  );
 
+  // Only re-anchor coordinates when moving strictly beyond 500 m (or transitioning null <-> non-null)
   useEffect(() => {
     if (!centerCoords) {
+      anchorRef.current = null;
+      setAnchoredCoords(null);
+      return;
+    }
+    if (!anchorRef.current || hasMovedBeyondMeters(anchorRef.current, centerCoords, DEFAULT_MOVEMENT_THRESHOLD_METERS)) {
+      const next: [number, number] = [centerCoords[0], centerCoords[1]];
+      anchorRef.current = next;
+      setAnchoredCoords(next);
+    }
+  }, [centerCoords?.[0], centerCoords?.[1]]);
+
+  useEffect(() => {
+    if (!anchoredCoords) {
       setHavens([]);
       setIsLoading(false);
       setIsLiveOverpass(false);
+      setEffectiveRadius(radiusMeters);
       return;
     }
 
     let isMounted = true;
-    const center: [number, number] = centerCoords;
+    const center: [number, number] = anchoredCoords;
 
     // Immediate sync check
     const current = getKnownSafeHavensSync(center);
     setHavens(current);
 
-    // Fetch live from Overpass
-    setIsLoading(true);
-    fetchLiveSafeHavens(center, radiusMeters)
-      .then(liveList => {
-        if (isMounted) {
-          setHavens(liveList);
-          setIsLoading(false);
-          setIsLiveOverpass(liveList.some(h => h.id.startsWith('osm_')));
+    const runFetchWithWidening = async () => {
+      setIsLoading(true);
+      const steps = Array.from(new Set([radiusMeters, ...RADIUS_WIDEN_STEPS.filter(r => r >= radiusMeters)])).sort((a, b) => a - b);
+      let best: SafeHaven[] = [];
+      let usedRadius = radiusMeters;
+      try {
+        for (const stepRadius of steps) {
+          if (!isMounted) return;
+          const liveList = await fetchLiveSafeHavens(center, stepRadius);
+          best = liveList;
+          usedRadius = stepRadius;
+          const policeCount = countEligibleByType(liveList, 'police');
+          const hospCount = countEligibleByType(liveList, 'hospital');
+          if (policeCount >= 5 && hospCount >= 5) break;
+          // Stop widening if Overpass/backend returned nothing extra beyond 12km and offline
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) break;
         }
-      })
-      .catch(() => {
+        if (isMounted) {
+          setHavens(best);
+          setEffectiveRadius(usedRadius);
+          setIsLiveOverpass(best.some(h => h.id.startsWith('osm_')));
+        }
+      } catch {
+        // Keep last known list without clearing
+      } finally {
         if (isMounted) setIsLoading(false);
-      });
+      }
+    };
+
+    runFetchWithWidening();
 
     // Subscribe to external updates
     const unsubscribe = subscribeToLiveShelters(updatedHavens => {
@@ -557,7 +665,7 @@ export function useLiveShelters(centerCoords?: [number, number] | null, radiusMe
       isMounted = false;
       unsubscribe();
     };
-  }, [centerCoords?.[0], centerCoords?.[1], radiusMeters]);
+  }, [anchoredCoords?.[0], anchoredCoords?.[1], radiusMeters]);
 
-  return { havens, isLoading, isLiveOverpass };
+  return { havens, isLoading, isLiveOverpass, effectiveRadius };
 }

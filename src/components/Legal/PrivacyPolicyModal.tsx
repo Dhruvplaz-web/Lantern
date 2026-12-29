@@ -183,7 +183,7 @@ export const PrivacyPolicyModal: React.FC<Props> = ({ isOpen, onClose }) => {
 
           <section>
             <h3 style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '6px' }}>
-              5. Grievance Redressal &amp; Data Protection Officer (DPO)
+              5. Privacy Contact
             </h3>
             <p style={{ margin: 0 }}>
               For data requests or privacy grievances, contact:
