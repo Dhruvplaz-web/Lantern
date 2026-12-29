@@ -11,8 +11,13 @@
  * Lantern never alerts police or anyone else automatically, and says so.
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { FEATURES } from '../../config/features';
+import { ErrorBoundary } from '../Common/ErrorBoundary';
+
+const HoldToSafeCard = React.lazy(() => import('./HoldToSafeCard'));
+const EvidenceClipCard = React.lazy(() => import('./EvidenceClipCard'));
 import { sirenService } from '../../services/sirenService';
 import { strobeService } from '../../services/strobeService';
 import { realtimeTelemetry } from '../../services/realtimeTelemetryBridge';
@@ -1125,6 +1130,22 @@ export const EmergencySosModal: React.FC<Props> = ({
                   </form>
                 )}
               </div>
+            )}
+
+            {/* Phase 4 pilot-flagged safety tools (default OFF until real-phone night QA passes) */}
+            {FEATURES.holdToSafe && (
+              <ErrorBoundary fallback={null}>
+                <Suspense fallback={null}>
+                  <HoldToSafeCard />
+                </Suspense>
+              </ErrorBoundary>
+            )}
+            {FEATURES.evidenceLocker && (
+              <ErrorBoundary fallback={null}>
+                <Suspense fallback={null}>
+                  <EvidenceClipCard coordinates={freshGps ? freshGps.coords : null} />
+                </Suspense>
+              </ErrorBoundary>
             )}
           </div>
         </div>

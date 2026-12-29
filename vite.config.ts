@@ -72,6 +72,8 @@ function offlinePlugin(siteUrlRaw: string | undefined): Plugin {
 // https://vitejs.dev/config/
 export default defineConfig(({ command, mode }) => ({
   ...(command === 'build' ? { root: realRoot } : {}),
+  // Keep Vitest hermetic: never load local .env secrets/Firebase config into unit tests.
+  ...(mode === 'test' ? { envDir: false as const } : {}),
   plugins: [
     react(),
     siteUrlPlugin(loadEnv(mode, process.cwd(), 'VITE_').VITE_SITE_URL),
