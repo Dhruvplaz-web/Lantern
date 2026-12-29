@@ -1,5 +1,12 @@
-import React, { useState, useEffect } from 'react';
-import { RouteOption, RouteManeuver, TravelProfile } from '../../types/routing';
+import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
+import { RouteOption, RouteManeuver, SafeHaven, TravelProfile } from '../../types/routing';
+import { FEATURES } from '../../config/features';
+import {
+  useBatteryLevel,
+  findNearestHelpPoint,
+  formatShortDistance,
+} from '../../hooks/useBatteryLevel';
 import {
   Volume2,
   VolumeX,
@@ -17,7 +24,14 @@ import {
   CornerUpLeft,
   CornerUpRight,
   ArrowUp,
-  RotateCcw
+  RotateCcw,
+  Moon,
+  Sun,
+  PhoneCall,
+  Share2,
+  Siren,
+  BatteryLow,
+  MapPin
 } from 'lucide-react';
 
 interface Props {
@@ -29,6 +43,10 @@ interface Props {
   onToggleSimulation: () => void;
   onRecenterCloseUp: () => void;
   travelProfile: TravelProfile;
+  safeHavens?: SafeHaven[];
+  currentPosition?: [number, number];
+  onOpenShareLive?: () => void;
+  onOpenSos?: () => void;
 }
 
 export const NavigationCockpitHud: React.FC<Props> = ({
@@ -39,9 +57,33 @@ export const NavigationCockpitHud: React.FC<Props> = ({
   isSimulating,
   onToggleSimulation,
   onRecenterCloseUp,
-  travelProfile
+  travelProfile,
+  safeHavens,
+  currentPosition,
+  onOpenShareLive,
+  onOpenSos
 }) => {
   const [isVoiceEnabled, setIsVoiceEnabled] = useState(true);
+  const [isNightHud, setIsNightHud] = useState(false);
+  const [lowBatteryDismissed, setLowBatteryDismissed] = useState(false);
+  const battery = useBatteryLevel(0.2);
+
+  const refOrigin = currentPosition ?? route.coordinates?.[0];
+  const nearestHelp = useMemo(
+    () => findNearestHelpPoint(refOrigin, safeHavens),
+    [refOrigin?.[0], refOrigin?.[1], safeHavens]
+  );
+
+  // Allow Escape to return from Night HUD to standard navigation view
+  useEffect(() => {
+    if (!isNightHud) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsNightHud(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isNightHud]);
+
   const maneuvers = route.maneuvers && route.maneuvers.length > 0
     ? route.maneuvers
     : [
@@ -103,6 +145,224 @@ export const NavigationCockpitHud: React.FC<Props> = ({
     hour: '2-digit',
     minute: '2-digit'
   });
+
+  if (FEATURES.nightHud && isNightHud) {
+    const hudOverlay = (
+      <div
+        role="region"
+        aria-label="Low-power Night Walk HUD"
+        data-testid="night-walk-hud"
+        style={{
+          pointerEvents: 'auto',
+          position: 'fixed',
+          inset: 0,
+          zIndex: 9000,
+          backgroundColor: '#000000',
+          color: '#f8fafc',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'space-between',
+          padding: 'max(20px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom))',
+          boxSizing: 'border-box',
+        }}
+      >
+        {/* Top bar: mode label, battery (only when supported), exit */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+            <Moon size={18} color="#f59e0b" />
+            <span style={{ fontSize: '13px', fontWeight: 800, letterSpacing: '0.04em', textTransform: 'uppercase', color: '#fde68a' }}>
+              Night-Walk HUD
+            </span>
+            {battery.supported && battery.level !== null && (
+              <span
+                data-testid="night-hud-battery"
+                style={{
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  color: battery.isLow ? '#fca5a5' : '#94a3b8',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                {Math.round(battery.level * 100)}%
+              </span>
+            )}
+          </div>
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button
+              type="button"
+              onClick={() => setIsNightHud(false)}
+              className="btn-civic"
+              style={{
+                minHeight: '44px',
+                padding: '0 12px',
+                backgroundColor: '#18181b',
+                border: '1px solid #3f3f46',
+                color: '#f8fafc',
+                fontWeight: 700,
+                fontSize: '12px',
+              }}
+            >
+              <Sun size={14} /> Map view
+            </button>
+            <button
+              type="button"
+              onClick={onExitNavigation}
+              aria-label="Exit navigation"
+              className="btn-civic"
+              style={{
+                minHeight: '44px',
+                minWidth: '44px',
+                justifyContent: 'center',
+                backgroundColor: '#18181b',
+                border: '1px solid #3f3f46',
+                color: '#f8fafc',
+              }}
+            >
+              <X size={18} />
+            </button>
+          </div>
+        </div>
+
+        {/* Center: Giant ETA + Next Help Point */}
+        <div style={{ textAlign: 'center', padding: '16px 0' }}>
+          <div style={{ fontSize: '12px', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+            Remaining ({travelProfile.replace('_', ' ')})
+          </div>
+          <div
+            data-testid="night-hud-eta"
+            style={{
+              fontSize: '56px',
+              fontWeight: 900,
+              lineHeight: 1.05,
+              color: '#f8fafc',
+              fontVariantNumeric: 'tabular-nums',
+              marginTop: '6px',
+            }}
+          >
+            {route.durationMinutes} min
+          </div>
+          <div style={{ fontSize: '15px', color: '#cbd5e1', marginTop: '6px', fontVariantNumeric: 'tabular-nums' }}>
+            ETA {arrivalTime} · {(route.distanceMeters / 1000).toFixed(1)} km
+          </div>
+
+          <div
+            data-testid="night-hud-next-help"
+            style={{
+              marginTop: '24px',
+              padding: '16px',
+              borderRadius: '14px',
+              backgroundColor: '#0f172a',
+              border: '1px solid #334155',
+              maxWidth: '440px',
+              marginInline: 'auto',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '12px',
+              textAlign: 'left',
+            }}
+          >
+            <MapPin size={22} color={nearestHelp ? '#38bdf8' : '#f87171'} style={{ flexShrink: 0 }} />
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: '11px', fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase' }}>
+                {nearestHelp ? 'Next help point' : 'No mapped help points loaded'}
+              </div>
+              <div style={{ fontSize: '16px', fontWeight: 800, color: '#f8fafc', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {nearestHelp
+                  ? `${nearestHelp.name} · ${formatShortDistance(nearestHelp.distanceMeters)}`
+                  : 'Emergency: Call 112'}
+              </div>
+            </div>
+          </div>
+
+          {currentManeuver?.instruction && (
+            <div style={{ marginTop: '14px', fontSize: '14px', color: '#a7f3d0', maxWidth: '440px', marginInline: 'auto' }}>
+              Next: {currentManeuver.instruction}
+            </div>
+          )}
+        </div>
+
+        {/* Single-thumb bottom bar (>= 52px tall touch targets) */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px', maxWidth: '520px', width: '100%', marginInline: 'auto' }}>
+          <a
+            href="tel:112"
+            data-testid="night-hud-sos-112"
+            style={{
+              minHeight: '56px',
+              borderRadius: '14px',
+              backgroundColor: '#dc2626',
+              color: '#ffffff',
+              fontWeight: 900,
+              fontSize: '14px',
+              textDecoration: 'none',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '2px',
+            }}
+          >
+            <PhoneCall size={18} />
+            <span>SOS 112</span>
+          </a>
+
+          <button
+            type="button"
+            data-testid="night-hud-sos-tools"
+            onClick={() => {
+              setIsNightHud(false);
+              onOpenSos?.();
+            }}
+            style={{
+              minHeight: '56px',
+              borderRadius: '14px',
+              backgroundColor: '#18181b',
+              border: '1.5px solid #52525b',
+              color: '#f8fafc',
+              fontWeight: 800,
+              fontSize: '13px',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '2px',
+              cursor: 'pointer',
+            }}
+          >
+            <Siren size={18} color="#f59e0b" />
+            <span>SOS Tools</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="night-hud-share-live"
+            onClick={() => {
+              setIsNightHud(false);
+              onOpenShareLive?.();
+            }}
+            style={{
+              minHeight: '56px',
+              borderRadius: '14px',
+              backgroundColor: '#18181b',
+              border: '1.5px solid #52525b',
+              color: '#f8fafc',
+              fontWeight: 800,
+              fontSize: '13px',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '2px',
+              cursor: 'pointer',
+            }}
+          >
+            <Share2 size={18} color="#38bdf8" />
+            <span>Share Live</span>
+          </button>
+        </div>
+      </div>
+    );
+    return typeof document !== 'undefined' ? createPortal(hudOverlay, document.body) : hudOverlay;
+  }
 
   return (
     <div className="gmaps-nav-overlay" style={{ pointerEvents: 'none' }}>
@@ -210,7 +470,11 @@ export const NavigationCockpitHud: React.FC<Props> = ({
             {currentManeuver.isRecommended ? (
               <>
                 <ShieldCheck size={14} color="#34d399" />
-                <span style={{ color: '#d1fae5' }}>Verified Lit Corridor • High Natural Surveillance</span>
+                <span style={{ color: '#d1fae5' }}>
+                  {(route.litCoveragePct ?? 0) >= 50
+                    ? `Mapped Lit Data (${Math.round(route.litCoveragePct ?? 0)}% known)`
+                    : 'Primary Route • Lighting mostly unmapped'}
+                </span>
               </>
             ) : (
               <>
@@ -220,10 +484,71 @@ export const NavigationCockpitHud: React.FC<Props> = ({
             )}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            {FEATURES.nightHud && (
+              <button
+                type="button"
+                data-testid="toggle-night-hud-btn"
+                onClick={() => setIsNightHud(true)}
+                style={{
+                  backgroundColor: 'rgba(0,0,0,0.35)',
+                  color: '#fde68a',
+                  border: '1px solid rgba(253,230,138,0.4)',
+                  borderRadius: '999px',
+                  padding: '3px 8px',
+                  fontSize: '10px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                }}
+                title="Switch to Low-Power Night-Walk HUD"
+              >
+                <Moon size={11} /> Night HUD
+              </button>
+            )}
             <span style={{ opacity: 0.8 }}>Turn {activeManeuverIndex + 1} of {maneuvers.length}</span>
           </div>
         </div>
+        {FEATURES.nightHud && battery.supported && battery.isLow && battery.charging !== true && !lowBatteryDismissed && (
+          <div
+            data-testid="low-battery-night-prompt"
+            role="note"
+            style={{
+              backgroundColor: 'rgba(180, 83, 9, 0.92)',
+              padding: '6px 14px',
+              fontSize: '11px',
+              fontWeight: 700,
+              color: '#fef3c7',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+              borderTop: '1px solid rgba(255,255,255,0.18)',
+            }}
+          >
+            <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <BatteryLow size={14} /> Battery {Math.round((battery.level ?? 0) * 100)}% — try Night HUD to save screen power
+            </span>
+            <span style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
+              <button
+                type="button"
+                onClick={() => setIsNightHud(true)}
+                style={{ backgroundColor: '#f59e0b', color: '#111827', border: 'none', borderRadius: '6px', padding: '3px 8px', fontSize: '11px', fontWeight: 800, cursor: 'pointer' }}
+              >
+                Enable
+              </button>
+              <button
+                type="button"
+                onClick={() => setLowBatteryDismissed(true)}
+                style={{ backgroundColor: 'transparent', color: '#fef3c7', border: '1px solid rgba(254,243,199,0.5)', borderRadius: '6px', padding: '3px 8px', fontSize: '11px', cursor: 'pointer' }}
+              >
+                Later
+              </button>
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Floating Action Controls on Right Side (Recenter & Voice) */}

@@ -48,6 +48,8 @@ interface Props {
   gpsBanner?: { title: string; message: string; isIpFallback?: boolean } | null;
   onRetryGps?: () => void;
   onDismissGpsBanner?: () => void;
+  onOpenShareLive?: () => void;
+  onOpenSos?: () => void;
 }
 
 export type MapTileStyle = 'osm' | 'osm_dark' | 'nasa_night';
@@ -80,7 +82,9 @@ export const MapCockpit: React.FC<Props> = ({
   ipCenterHint = null,
   gpsBanner = null,
   onRetryGps,
-  onDismissGpsBanner
+  onDismissGpsBanner,
+  onOpenShareLive,
+  onOpenSos
 }) => {
   const t = getTranslation(currentLanguage);
   const [mapStyle, setMapStyle] = useState<MapTileStyle>('osm');
@@ -1517,6 +1521,10 @@ export const MapCockpit: React.FC<Props> = ({
           onToggleSimulation={onToggleSimulation || (() => {})}
           onRecenterCloseUp={() => zoomToManeuver(activeManeuverIndex)}
           travelProfile={travelProfile || 'pedestrian'}
+          safeHavens={liveHavens}
+          currentPosition={originReady ? origin.coordinates : undefined}
+          onOpenShareLive={onOpenShareLive}
+          onOpenSos={onOpenSos}
         />
       )}
 

@@ -1974,6 +1974,8 @@ export const App: React.FC = () => {
               gpsBanner={gpsBanner}
               onRetryGps={() => setGpsRetryTick(n => n + 1)}
               onDismissGpsBanner={() => setGpsBanner(null)}
+              onOpenShareLive={() => setIsShareLocationModalOpen(true)}
+              onOpenSos={() => setIsSosOpen(true)}
             />
           </ErrorBoundary>
         </section>
