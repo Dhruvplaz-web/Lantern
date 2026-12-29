@@ -63,13 +63,14 @@ export const ConsentBanner: React.FC<Props> = ({ onOpenCookiePolicy, onOpenPriva
           className="btn-civic"
           style={{ padding: '2px', border: 'none', background: 'transparent' }}
           title="Dismiss"
+          aria-label="Dismiss privacy notice"
         >
           <X size={14} />
         </button>
       </div>
 
       <div style={{ fontSize: '11px', lineHeight: 1.45, color: 'var(--text-secondary)' }}>
-        Lantern uses no advertising or tracking cookies. To plan routes, your start and end points are sent to routing and map services; local storage keeps your settings and offline route data on this device.{' '}
+        SurakshitPath uses no advertising or tracking cookies. To plan routes, your start and end points are sent to routing and map services; local storage keeps your settings and offline route data on this device.{' '}
         <button
           onClick={onOpenPrivacyPolicy}
           style={{

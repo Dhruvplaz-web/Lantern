@@ -1,4 +1,5 @@
 import os, sys, shutil, unittest
+from unittest import mock
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, REPO)
 
@@ -10,6 +11,15 @@ from db_sandbox import TempDatabase  # noqa: E402
 
 class TestF14SpatialStoreAndCoverage(unittest.TestCase):
     def setUp(self):
+        self._env_patch = mock.patch.dict(
+            os.environ,
+            {
+                "LANTERN_PLACES_DB": "__none_for_hermetic_test__",
+                "SUPABASE_URL": "",
+                "SUPABASE_PUBLISHABLE_KEY": "",
+            },
+        )
+        self._env_patch.start()
         self._tmpdb = TempDatabase()
         self._tmpdb.start()
         self.client = TestClient(app)
@@ -18,6 +28,7 @@ class TestF14SpatialStoreAndCoverage(unittest.TestCase):
     def tearDown(self):
         self.client.__exit__(None, None, None)
         self._tmpdb.stop()
+        self._env_patch.stop()
 
     def test_non_pune_query_does_not_return_pune_havens_and_reports_limited_coverage(self):
         # Query Ahmedabad (outside Pune) with 6500m radius

@@ -89,7 +89,7 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({ onExitTracking, hash 
     if (!link) return;
     const url = apiUrl(`/api/live-share/${encodeURIComponent(link.shareId)}`);
     if (!url) {
-      setLoadError('Live tracking needs the Lantern server, which is not configured for this site.');
+      setLoadError('Live tracking needs the SurakshitPath server, which is not configured for this site.');
       return;
     }
     let stopped = false;
@@ -138,7 +138,7 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({ onExitTracking, hash 
     };
     if (view.overdue && !alerted.current.overdue) {
       alerted.current.overdue = true;
-      fire(`${name} has not confirmed arriving`, 'Open Lantern to see their last position and call them.');
+      fire(`${name} has not confirmed arriving`, 'Open SurakshitPath to see their last position and call them.');
     }
     if (!view.overdue) alerted.current.overdue = false;
     if (view.sos && !alerted.current.sos) {
@@ -146,7 +146,7 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({ onExitTracking, hash 
       fire(`${name} pressed SOS`, 'Call them now. If you cannot reach them, call 112.');
     }
     if (!view.sos) alerted.current.sos = false;
-    const base = view ? `${view.display_name}'s trip · Lantern` : 'Lantern';
+    const base = view ? `${view.display_name}'s trip · SurakshitPath` : 'SurakshitPath';
     document.title = view.sos ? `🆘 SOS · ${base}` : view.overdue ? `⚠️ Late · ${base}` : view.status === 'arrived' ? `✅ Arrived · ${base}` : base;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view?.overdue, view?.sos, view?.status, alertsOn]);
@@ -236,7 +236,7 @@ export const ZeroInstallGuardianView: React.FC<Props> = ({ onExitTracking, hash 
           )}
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: '15px', fontWeight: 800 }}>
-              {view ? t.trip(view.display_name) : 'Lantern'}
+              {view ? t.trip(view.display_name) : 'SurakshitPath'}
             </div>
             <div style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
               {connection === 'ok' ? <Wifi size={11} /> : <WifiOff size={11} color="var(--accent-amber)" />}

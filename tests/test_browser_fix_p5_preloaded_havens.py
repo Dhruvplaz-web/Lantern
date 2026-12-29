@@ -1,4 +1,6 @@
+import os
 import unittest
+from unittest import mock
 
 from fastapi.testclient import TestClient
 
@@ -8,6 +10,15 @@ from tests.db_sandbox import TempDatabase
 
 class Phase5PreloadedSafeHavensTests(unittest.TestCase):
     def setUp(self):
+        self._env_patch = mock.patch.dict(
+            os.environ,
+            {
+                "LANTERN_PLACES_DB": "__none_for_hermetic_test__",
+                "SUPABASE_URL": "",
+                "SUPABASE_PUBLISHABLE_KEY": "",
+            },
+        )
+        self._env_patch.start()
         self.db = TempDatabase()
         self.db.start()
         database.init_database()
@@ -22,6 +33,7 @@ class Phase5PreloadedSafeHavensTests(unittest.TestCase):
 
     def tearDown(self):
         self.db.stop()
+        self._env_patch.stop()
 
     def test_pune_safe_havens_served_from_preloaded_extract_when_db_empty(self):
         res = self.client.get("/api/safe-havens?lat=18.5204&lon=73.8567&radius_meters=3000")

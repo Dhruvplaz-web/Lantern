@@ -143,7 +143,7 @@ export const EvidenceCard: React.FC<Props> = ({ route, walkCheck }) => {
       >
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
           <Info size={11} aria-hidden="true" />
-          What Lantern uses &amp; never uses
+          What SurakshitPath uses &amp; never uses
         </span>
         {fairnessOpen ? <ChevronUp size={12} aria-hidden="true" /> : <ChevronDown size={12} aria-hidden="true" />}
       </button>
@@ -166,6 +166,11 @@ export const EvidenceCard: React.FC<Props> = ({ route, walkCheck }) => {
           <div>
             <strong style={{ color: '#fecaca' }}>Never used (anti-redlining):</strong> subjective &ldquo;sketchy&rdquo; votes, neighbourhood names, income/demographics, satellite light proxies, or unapproved reports.
           </div>
+          {route.dataSourceLabel && (
+            <div style={{ marginTop: '2px', paddingTop: '4px', borderTop: '1px solid rgba(255,255,255,0.06)', color: 'var(--text-secondary)' }}>
+              <strong style={{ color: 'var(--text-primary)' }}>Route source:</strong> {route.dataSourceLabel}
+            </div>
+          )}
         </div>
       )}
     </div>

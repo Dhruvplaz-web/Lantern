@@ -48,7 +48,7 @@ describe('Phase 1: EvidenceCard, Anti-Redlining drawer, and NoWalk map overlay',
     expect(html).toContain('89 m flagged');
     expect(html).toContain('2% known (unrated)');
     expect(html).toContain('data-testid="fairness-toggle-route_ev"');
-    expect(html).toContain('What Lantern uses &amp; never uses');
+    expect(html).toContain('What SurakshitPath uses &amp; never uses');
   });
 
   it('EvidenceCard handles missing walkCheck offline cleanly without crashing', () => {
