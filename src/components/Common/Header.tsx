@@ -161,7 +161,7 @@ export const Header: React.FC<Props> = ({
 
         {/* Nearby Emergency Roadside Necessities Dropdown (Garages, Petrol Pumps, Towing, EV) */}
         <NecessityDropdown
-          userCoordinates={userCoordinates || currentCoordinates || undefined}
+          userCoordinates={currentCoordinates || userCoordinates || undefined}
           onSelectDestination={onSelectDestination}
           currentLanguage={currentLanguage}
         />
@@ -744,7 +744,7 @@ export const Header: React.FC<Props> = ({
 
                 <div className="mobile-dropdown-item-interactive">
                   <NecessityDropdown
-                    userCoordinates={userCoordinates || currentCoordinates || [18.5204, 73.8567]}
+                    userCoordinates={currentCoordinates || userCoordinates || undefined}
                     onSelectDestination={(loc) => {
                       setIsMobileMenuOpen(false);
                       if (onSelectDestination) onSelectDestination(loc);

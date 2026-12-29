@@ -21,8 +21,9 @@ import {
   getEmergencyNecessitiesSync
 } from '../../data/necessitiesData';
 import { PuneLocation } from '../../services/geocodingService';
-import { AppLanguage } from '../../types/routing';
+import { AppLanguage, SafeHaven } from '../../types/routing';
 import { getTranslation } from '../../services/localizationService';
+import { apiUrl } from '../../config/apiBase';
 
 interface Props {
   userCoordinates?: [number, number] | null; // [lat, lng] from live telemetry / GPS
@@ -40,20 +41,78 @@ export const NecessityDropdown: React.FC<Props> = ({
   const [selectedCategory, setSelectedCategory] = useState<EmergencyServiceCategory | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [currentCoords, setCurrentCoords] = useState<[number, number] | null>(userCoordinates);
+  const [isUsingManualGps, setIsUsingManualGps] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
-  const [gpsStatusText, setGpsStatusText] = useState<string>(userCoordinates ? 'Live Real-Time GPS Active' : 'Waiting for starting point');
+  const [liveFuelItems, setLiveFuelItems] = useState<EmergencyNecessity[]>([]);
+  const [gpsStatusText, setGpsStatusText] = useState<string>(
+    userCoordinates
+      ? `Near selected origin: ${userCoordinates[0].toFixed(4)}, ${userCoordinates[1].toFixed(4)}`
+      : 'Waiting for starting point'
+  );
 
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  // Sync coords from props only when scalar values change (prevents render loops on new array refs)
+  // Always follow the user-selected Origin unless the user explicitly clicked GPS override
   useEffect(() => {
+    if (isUsingManualGps) return;
     if (!userCoordinates || userCoordinates.length !== 2) {
       setCurrentCoords(prev => (prev === null ? prev : null));
+      setGpsStatusText('Waiting for starting point');
       return;
     }
     const [lat, lng] = userCoordinates;
     setCurrentCoords(prev => (prev && prev[0] === lat && prev[1] === lng ? prev : [lat, lng]));
-  }, [userCoordinates?.[0], userCoordinates?.[1]]);
+    setGpsStatusText(`Near selected origin: ${lat.toFixed(4)}, ${lng.toFixed(4)}`);
+  }, [userCoordinates?.[0], userCoordinates?.[1], isUsingManualGps]);
+
+  // Fetch real fuel stations from enriched_havens.sqlite around the active anchor coordinates
+  useEffect(() => {
+    if (!isOpen || !currentCoords) return;
+    const [lat, lon] = currentCoords;
+    const url = apiUrl(`/api/safe-havens?lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}&radius_meters=4000&type=commercial_refuge`);
+    if (!url) {
+      setLiveFuelItems([]);
+      return;
+    }
+    const ctrl = new AbortController();
+    fetch(url, { signal: ctrl.signal })
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        if (ctrl.signal.aborted || !data) return;
+        const rows: SafeHaven[] = Array.isArray(data?.havens) ? data.havens : Array.isArray(data) ? data : [];
+        const mapped: EmergencyNecessity[] = rows
+          .filter((h): h is SafeHaven & { coordinates: [number, number] } => Boolean(h?.coordinates))
+          .map(h => {
+            const isVerified24 = h.hoursConfidence === 'verified_24_7';
+            const phone = (h.contact || '').trim();
+            const unverifiedPhone = (h.facilities || []).includes('Phone unverified (Overture)');
+            return {
+              id: `live_${h.id}`,
+              name: h.name,
+              category: 'petrol_pump' as const,
+              categoryLabel: 'Fuel Station',
+              coordinates: h.coordinates,
+              address: h.address || 'OpenStreetMap / Overture location',
+              area: h.verifiedBy || 'Open data',
+              timing: isVerified24 ? '24/7 (OpenStreetMap)' : (h.timing || 'Hours unknown'),
+              isOpen24x7: isVerified24,
+              contactNumber: phone,
+              services: [
+                'Fuel Station',
+                ...(isVerified24 ? ['24/7 (OSM)'] : ['Hours unknown']),
+                ...(phone && unverifiedPhone ? ['Phone unverified (Overture)'] : []),
+              ],
+              rating: 0,
+              landmarkNear: '',
+            };
+          });
+        setLiveFuelItems(mapped);
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) setLiveFuelItems([]);
+      });
+    return () => ctrl.abort();
+  }, [isOpen, currentCoords?.[0], currentCoords?.[1]]);
 
   // Handle outside click & escape key
   useEffect(() => {
@@ -89,6 +148,7 @@ export const NecessityDropdown: React.FC<Props> = ({
 
     const applyCoords = (lat: number, lng: number, acc: number, isFallback = false) => {
       const liveCoords: [number, number] = [lat, lng];
+      setIsUsingManualGps(true);
       setCurrentCoords(liveCoords);
       setIsLocating(false);
       setGpsStatusText(`GPS Locked: ${lat.toFixed(4)}, ${lng.toFixed(4)} (±${Math.round(acc)}m)${isFallback ? ' · Network' : ''}`);
@@ -116,11 +176,16 @@ export const NecessityDropdown: React.FC<Props> = ({
     );
   };
 
-  // Compute sorted items with real-time distance from user's current coordinates
+  // Compute sorted items with real-time distance from active anchor (selected Origin by default)
   const sortedNecessities = useMemo(() => {
     if (!currentCoords) return [];
     const [userLat, userLng] = currentCoords;
-    const itemsPool = getEmergencyNecessitiesSync([userLat, userLng]);
+    const basePool = getEmergencyNecessitiesSync([userLat, userLng]);
+    // Replace hardcoded fuel items with real database fuel stations whenever live results exist
+    const itemsPool =
+      liveFuelItems.length > 0
+        ? [...liveFuelItems, ...basePool.filter(i => i.category !== 'petrol_pump')]
+        : basePool;
 
     return itemsPool
       .map(item => {
@@ -142,7 +207,7 @@ export const NecessityDropdown: React.FC<Props> = ({
         return matchesCategory && matchesSearch;
       })
       .sort((a, b) => a.distanceKm - b.distanceKm);
-  }, [currentCoords, selectedCategory, searchQuery]);
+  }, [currentCoords, liveFuelItems, selectedCategory, searchQuery]);
 
   const nearestCount = sortedNecessities.length;
 
@@ -152,7 +217,7 @@ export const NecessityDropdown: React.FC<Props> = ({
       const targetLoc: PuneLocation = {
         id: `necessity_${item.id}`,
         name: item.name,
-        subtitle: `${item.address} · 📞 ${item.contactNumber}`,
+        subtitle: item.contactNumber ? `${item.address} · 📞 ${item.contactNumber}` : item.address,
         coordinates: item.coordinates,
         category: 'landmark'
       };
@@ -181,8 +246,9 @@ export const NecessityDropdown: React.FC<Props> = ({
       <button
         type="button"
         onClick={() => {
-          setIsOpen(!isOpen);
-          if (!isOpen) refreshLiveLocation();
+          const next = !isOpen;
+          setIsOpen(next);
+          if (next) setIsUsingManualGps(false);
         }}
         className="btn-civic"
         style={{
@@ -294,30 +360,52 @@ export const NecessityDropdown: React.FC<Props> = ({
               </div>
             </div>
 
-            {/* GPS Refresh Button */}
-            <button
-              type="button"
-              onClick={refreshLiveLocation}
-              disabled={isLocating}
-              className="btn-civic"
-              style={{
-                padding: '4px 8px',
-                fontSize: '10px',
-                fontWeight: 700,
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-                backgroundColor: 'rgba(255, 255, 255, 0.06)',
-                border: '1px solid rgba(255, 255, 255, 0.12)',
-                borderRadius: '6px',
-                color: 'var(--text-secondary, #cbd5e1)',
-                cursor: 'pointer'
-              }}
-              title="Refresh high-accuracy real-time GPS location"
-            >
-              <RefreshCw size={11} className={isLocating ? 'animate-spin' : ''} />
-              <span>GPS</span>
-            </button>
+            {/* Origin Reset / GPS Override Button */}
+            <div style={{ display: 'flex', gap: '4px' }}>
+              {isUsingManualGps && userCoordinates && (
+                <button
+                  type="button"
+                  onClick={() => setIsUsingManualGps(false)}
+                  className="btn-civic"
+                  style={{
+                    padding: '4px 8px',
+                    fontSize: '10px',
+                    fontWeight: 700,
+                    backgroundColor: 'rgba(16, 185, 129, 0.14)',
+                    border: '1px solid rgba(16, 185, 129, 0.35)',
+                    borderRadius: '6px',
+                    color: 'var(--safe-emerald, #34d399)',
+                    cursor: 'pointer'
+                  }}
+                  title="Switch back to your selected map Origin"
+                >
+                  Origin
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={refreshLiveLocation}
+                disabled={isLocating}
+                className="btn-civic"
+                style={{
+                  padding: '4px 8px',
+                  fontSize: '10px',
+                  fontWeight: 700,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  backgroundColor: 'rgba(255, 255, 255, 0.06)',
+                  border: '1px solid rgba(255, 255, 255, 0.12)',
+                  borderRadius: '6px',
+                  color: 'var(--text-secondary, #cbd5e1)',
+                  cursor: 'pointer'
+                }}
+                title="Override with device GPS location"
+              >
+                <RefreshCw size={11} className={isLocating ? 'animate-spin' : ''} />
+                <span>GPS</span>
+              </button>
+            </div>
           </div>
 
           {/* Quick Category Filter Tabs */}
@@ -448,7 +536,10 @@ export const NecessityDropdown: React.FC<Props> = ({
                           {item.name}
                         </div>
                         <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
-                          {item.area} · <span style={{ color: 'var(--safe-emerald)' }}>{item.isOpen24x7 ? '24x7 OPEN' : 'Open'}</span>
+                          {item.area} ·{' '}
+                          <span style={{ color: item.isOpen24x7 ? 'var(--safe-emerald)' : 'var(--text-secondary)' }}>
+                            {item.isOpen24x7 ? '24x7 (verified)' : item.timing || 'Hours unknown'}
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -500,30 +591,32 @@ export const NecessityDropdown: React.FC<Props> = ({
 
                   {/* Action Buttons: Quick Call & Set Destination / Safe Route */}
                   <div style={{ display: 'flex', gap: '6px', marginTop: '2px', paddingTop: '8px', borderTop: '1px solid rgba(255, 255, 255, 0.06)' }}>
-                    {/* Emergency Call Button */}
-                    <a
-                      href={`tel:${item.contactNumber}`}
-                      className="btn-civic"
-                      style={{
-                        flex: 1,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                        padding: '6px 10px',
-                        fontSize: '11px',
-                        fontWeight: 800,
-                        backgroundColor: 'rgba(239, 68, 68, 0.12)',
-                        color: 'var(--danger-crimson, #ef4444)',
-                        border: '1px solid rgba(239, 68, 68, 0.3)',
-                        borderRadius: '6px',
-                        textDecoration: 'none'
-                      }}
-                      title={`Call ${item.contactNumber}`}
-                    >
-                      <PhoneCall size={12} />
-                      <span>{t.callNow} {item.contactNumber.split('/')[0]}</span>
-                    </a>
+                    {/* Emergency Call Button (hidden when no phone is recorded) */}
+                    {item.contactNumber && item.contactNumber.trim().length > 0 && (
+                      <a
+                        href={`tel:${item.contactNumber}`}
+                        className="btn-civic"
+                        style={{
+                          flex: 1,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '6px',
+                          padding: '6px 10px',
+                          fontSize: '11px',
+                          fontWeight: 800,
+                          backgroundColor: 'rgba(239, 68, 68, 0.12)',
+                          color: 'var(--danger-crimson, #ef4444)',
+                          border: '1px solid rgba(239, 68, 68, 0.3)',
+                          borderRadius: '6px',
+                          textDecoration: 'none'
+                        }}
+                        title={`Call ${item.contactNumber}`}
+                      >
+                        <PhoneCall size={12} />
+                        <span>{t.callNow} {item.contactNumber.split('/')[0]}</span>
+                      </a>
+                    )}
 
                     {/* Safe Navigation Button */}
                     <button
