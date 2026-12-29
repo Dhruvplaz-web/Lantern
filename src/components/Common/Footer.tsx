@@ -18,7 +18,7 @@ type InfoBadge = 'sdg' | 'dpdpa' | null;
 const BADGE_INFO: Record<'sdg' | 'dpdpa', { title: string; summary: string; points: string[] }> = {
   sdg: {
     title: 'UN SDG 5 & 11 Alignment',
-    summary: 'SurakshitPath supports safer public mobility for everyone, especially after dark.',
+    summary: 'Surakshit Path supports safer public mobility for everyone, especially after dark.',
     points: [
       'SDG 5 (Gender Equality): helps commuters spot nearby police, hospitals, and open places at night.',
       'SDG 11 (Sustainable Cities): highlights mapped street lighting gaps and walkable routes using open data.',
@@ -43,7 +43,7 @@ export const Footer: React.FC<Props> = ({
   onOpenContact,
   originName,
   destinationName,
-  corridorLabel = 'SurakshitPath Route Planner',
+  corridorLabel = 'Surakshit Path Route Planner',
 }) => {
   const [openBadge, setOpenBadge] = useState<InfoBadge>(null);
   const popoverRef = useRef<HTMLDivElement>(null);

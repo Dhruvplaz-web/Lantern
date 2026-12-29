@@ -305,7 +305,7 @@ export const AuthModal: React.FC = () => {
                 flexShrink: 0,
               }}
             >
-              <img src="/logo.png" alt="SurakshitPath" style={{ width: '36px', height: '36px', objectFit: 'contain' }} />
+              <img src="/logo.png" alt="Surakshit Path" style={{ width: '36px', height: '36px', objectFit: 'contain' }} />
             </div>
             <div style={{ minWidth: 0 }}>
               <div
@@ -337,7 +337,7 @@ export const AuthModal: React.FC = () => {
                 </span>
               </div>
               <div style={{ fontSize: '11px', color: 'var(--text-muted, #94a3b8)', marginTop: '4px' }}>
-                SurakshitPath · Night-Safety Route Planner (India)
+                Surakshit Path · Night-Safety Route Planner (India)
               </div>
             </div>
           </div>

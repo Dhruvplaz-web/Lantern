@@ -70,7 +70,7 @@ export const ConsentBanner: React.FC<Props> = ({ onOpenCookiePolicy, onOpenPriva
       </div>
 
       <div style={{ fontSize: '11px', lineHeight: 1.45, color: 'var(--text-secondary)' }}>
-        SurakshitPath uses no advertising or tracking cookies. To plan routes, your start and end points are sent to routing and map services; local storage keeps your settings and offline route data on this device.{' '}
+        Surakshit Path uses no advertising or tracking cookies. To plan routes, your start and end points are sent to routing and map services; local storage keeps your settings and offline route data on this device.{' '}
         <button
           onClick={onOpenPrivacyPolicy}
           style={{

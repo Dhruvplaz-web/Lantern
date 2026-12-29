@@ -93,7 +93,7 @@ export const Header: React.FC<Props> = ({
           className="header-brand"
           style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', textDecoration: 'none' }}
           onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-          title="SurakshitPath — Safer Routes • Smarter Choices"
+          title="Surakshit Path — Safer Routes • Smarter Choices"
         >
           {/* Logo Icon — circular crop with gradient ring */}
           <div
@@ -111,7 +111,7 @@ export const Header: React.FC<Props> = ({
           >
             <img
               src="/logo-icon.jpg"
-              alt="SurakshitPath Official Logo"
+              alt="Surakshit Path Official Logo"
               style={{
                 width: '100%',
                 height: '100%',
@@ -124,7 +124,7 @@ export const Header: React.FC<Props> = ({
           <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.15 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
               <h1 style={{ margin: 0, fontWeight: 900, fontSize: '16px', color: 'var(--safe-emerald, #10b981)', letterSpacing: '-0.02em', lineHeight: 1.15 }}>
-                SurakshitPath
+                Surakshit Path
               </h1>
             </div>
             <span className="header-brand-subtitle" style={{ fontSize: '9px', fontWeight: 600, color: 'var(--text-muted, #94a3b8)', letterSpacing: '0.02em' }}>

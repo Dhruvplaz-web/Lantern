@@ -28,7 +28,7 @@ export const ContactUsModal: React.FC<Props> = ({ isOpen, onClose }) => {
   if (!isOpen) return null;
 
   const mailtoHref = contactEmail
-    ? `mailto:${contactEmail}?subject=${encodeURIComponent(`[SurakshitPath] ${TOPICS[topic]}`)}&body=${encodeURIComponent(message)}`
+    ? `mailto:${contactEmail}?subject=${encodeURIComponent(`[Surakshit Path] ${TOPICS[topic]}`)}&body=${encodeURIComponent(message)}`
     : null;
 
   return (
@@ -42,7 +42,7 @@ export const ContactUsModal: React.FC<Props> = ({ isOpen, onClose }) => {
       <div style={{ width: '100%', maxWidth: '620px', maxHeight: '88vh', overflowY: 'auto', backgroundColor: 'var(--surface-card)', border: '1px solid var(--border-subtle)', borderRadius: '12px' }}>
         <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', backgroundColor: 'var(--surface-elevated)' }}>
           <h2 id="contact-title" style={{ fontSize: '15px', fontWeight: 700, margin: 0, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Mail size={16} color="var(--haven-blue)" /> Contact SurakshitPath
+            <Mail size={16} color="var(--haven-blue)" /> Contact Surakshit Path
           </h2>
           <button onClick={onClose} aria-label="Close contact page" className="btn-civic" style={{ padding: '6px' }}>
             <X size={16} />
@@ -51,7 +51,7 @@ export const ContactUsModal: React.FC<Props> = ({ isOpen, onClose }) => {
 
         <div style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: '14px', fontSize: '13px', color: 'var(--text-secondary)' }}>
           <div role="note" style={{ padding: '10px 12px', borderRadius: '8px', backgroundColor: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.35)', color: '#fecaca', fontSize: '12px', lineHeight: 1.5 }}>
-            <strong style={{ color: '#fff' }}>Emergency?</strong> SurakshitPath cannot dispatch help. Call{' '}
+            <strong style={{ color: '#fff' }}>Emergency?</strong> Surakshit Path cannot dispatch help. Call{' '}
             <a href="tel:112" style={{ color: '#fff', fontWeight: 800 }}>112</a> (national emergency) or{' '}
             <a href="tel:1091" style={{ color: '#fff', fontWeight: 800 }}>1091</a> (women helpline).
           </div>

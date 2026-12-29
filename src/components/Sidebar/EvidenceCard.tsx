@@ -143,7 +143,7 @@ export const EvidenceCard: React.FC<Props> = ({ route, walkCheck }) => {
       >
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
           <Info size={11} aria-hidden="true" />
-          What SurakshitPath uses &amp; never uses
+          What Surakshit Path uses &amp; never uses
         </span>
         {fairnessOpen ? <ChevronUp size={12} aria-hidden="true" /> : <ChevronDown size={12} aria-hidden="true" />}
       </button>
