@@ -1,0 +1,23 @@
+{
+  // Legitimate daily Supabase anti-pause & health status Worker (free tier).
+  // Secrets (never commit!):
+  //   wrangler secret put SUPABASE_PUBLISHABLE_KEY
+  "name": "surakshit-health",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-29",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": { "enabled": true },
+    "traces": { "enabled": true }
+  },
+  "triggers": {
+    // Runs once daily at 04:00 UTC (09:30 IST) to keep free Supabase active
+    "crons": ["0 4 * * *"]
+  },
+  "vars": {
+    "SUPABASE_URL": "https://bgqnuyyrzgmqjyqbvcty.supabase.co",
+    "API_HEALTH_URL": "https://surakshit-path-api.onrender.com/api/health"
+  }
+}
