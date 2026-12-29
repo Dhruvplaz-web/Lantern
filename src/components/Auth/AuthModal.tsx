@@ -502,7 +502,7 @@ export const AuthModal: React.FC = () => {
                       flexShrink: 0,
                     }}
                   >
-                    RP
+                    DO
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: '14px', fontWeight: 700, color: '#f8fafc' }}>
@@ -520,6 +520,7 @@ export const AuthModal: React.FC = () => {
 
               <button
                 type="button"
+                data-testid="civic-demo-login-btn"
                 onClick={() => handleQuickRoleLogin('admin', adminCustomEmail || undefined)}
                 disabled={isLoading}
                 style={{
@@ -539,18 +540,18 @@ export const AuthModal: React.FC = () => {
                 }}
               >
                 {isLoading ? <Loader2 size={16} className="animate-spin" /> : <Building size={16} />}
-                <span>Open Civic Admin Workspace</span>
+                <span>Log in with Demo ID</span>
               </button>
 
               <div>
                 <label htmlFor="admin-email-input" style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted, #94a3b8)', display: 'block', marginBottom: '6px' }}>
-                  Or enter municipal email (dev preview):
+                  Or enter a demo email (local preview only):
                 </label>
                 <div style={{ display: 'flex', gap: '8px' }}>
                   <input
                     id="admin-email-input"
                     type="email"
-                    placeholder="officer@municipal.gov.in"
+                    placeholder="demo@example.com"
                     value={adminCustomEmail}
                     onChange={(e) => setAdminCustomEmail(e.target.value)}
                     style={inputStyle}

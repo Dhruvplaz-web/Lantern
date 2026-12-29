@@ -62,6 +62,7 @@ const LocationShareModal = React.lazy(() => import('./components/Emergency/Locat
 const TripFeedbackModal = React.lazy(() => import('./components/Commuter/TripFeedbackModal').then(m => ({ default: m.TripFeedbackModal })));
 const SafetyCheckModal = React.lazy(() => import('./components/Simulation/SafetyCheckModal').then(m => ({ default: m.SafetyCheckModal })));
 const CivicAdminConsole = React.lazy(() => import('./components/Admin/CivicAdminConsole').then(m => ({ default: m.CivicAdminConsole })));
+const CivicAdminDashboard = React.lazy(() => import('./components/Admin/CivicAdminDashboard').then(m => ({ default: m.CivicAdminDashboard })));
 const OpeningPage = React.lazy(() => import('./components/Pages/OpeningPage'));
 import { shouldShowOpeningPage, markOpeningPageSeen } from './components/Pages/openingPageState';
 const EnterpriseCockpit = React.lazy(() => import('./components/Enterprise/EnterpriseCockpit').then(m => ({ default: m.EnterpriseCockpit })));
@@ -241,7 +242,17 @@ export const App: React.FC = () => {
     window.history.replaceState({}, '', url.toString());
   };
   const [userRole, setUserRole] = useState<UserRole>(initialParams.role);
-  const { user } = useAuth();
+  const [isCivicDemoMode, setIsCivicDemoMode] = useState(false);
+  const { user, signOut } = useAuth();
+  const isRealSignedInUser = Boolean(user && !user.isDemo && !user.isAnonymous);
+  const showCivicDemo = userRole === 'admin' && !isRealSignedInUser && (isCivicDemoMode || Boolean(user?.isDemo && user?.role === 'admin'));
+
+  const handleExitCivicDemo = useCallback(() => {
+    setIsCivicDemoMode(false);
+    if (user?.isDemo && user?.role === 'admin') {
+      void signOut();
+    }
+  }, [user?.isDemo, user?.role, signOut]);
 
   // Instant synchronization: transition view whenever operational role is switched via AuthModal
   useEffect(() => {
@@ -1367,7 +1378,7 @@ export const App: React.FC = () => {
         />
       )}
 
-      <main className={`workspace-grid ${isSidebarCollapsed ? 'sidebar-collapsed' : ''} ${userRole === 'enterprise' ? 'enterprise-workspace-active' : ''}`}>
+      <main className={`workspace-grid ${isSidebarCollapsed ? 'sidebar-collapsed' : ''} ${userRole === 'enterprise' ? 'enterprise-workspace-active' : ''} ${showCivicDemo ? 'civic-demo-workspace-active' : ''}`}>
         {/* Left Sidebar Drawer */}
         <aside className="sidebar-panel">
           {/* Mobile Bottom Sheet Grabber & Minimize Bar */}
@@ -1390,7 +1401,37 @@ export const App: React.FC = () => {
           {userRole === 'admin' && (
             <ErrorBoundary fallbackTitle="Civic Admin Error">
               <Suspense fallback={<div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>Loading Civic Admin...</div>}>
-                <CivicAdminConsole />
+                {showCivicDemo ? (
+                  <CivicAdminDashboard
+                    onHighlightEdge={(edgeId) => setSelectedEdgeId(edgeId)}
+                    onExitDemo={handleExitCivicDemo}
+                  />
+                ) : (
+                  <>
+                    <CivicAdminConsole />
+                    {!isRealSignedInUser && (
+                      <section className="sidebar-section" style={{ borderBottom: 'none', paddingTop: 0 }}>
+                        <div className="civic-demo-entry-card">
+                          <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                            Preview Civic Admin (Demo)
+                          </div>
+                          <div style={{ fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                            Explore the layout using bundled sample data as Demo Officer (DEMO-001 · demo@example.com). No /api/civic calls or real permissions.
+                          </div>
+                          <button
+                            type="button"
+                            data-testid="civic-console-demo-btn"
+                            onClick={() => setIsCivicDemoMode(true)}
+                            className="btn-civic btn-primary-amber"
+                            style={{ alignSelf: 'flex-start', padding: '8px 12px', fontSize: '12px', fontWeight: 700 }}
+                          >
+                            Log in with Demo ID
+                          </button>
+                        </div>
+                      </section>
+                    )}
+                  </>
+                )}
               </Suspense>
             </ErrorBoundary>
           )}

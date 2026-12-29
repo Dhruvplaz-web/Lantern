@@ -182,18 +182,18 @@ export async function signInAsGuest(): Promise<CommuterUser> {
 }
 
 /**
- * Pre-Configured Official Demo Identities
+ * Pre-Configured Sample Demo Identities (local preview only — no real permissions)
  */
 export const DEMO_CIVIC_ADMIN_USER: CommuterUser = {
   uid: 'pmc_admin_4029',
-  displayName: 'Demo City Staff',
-  email: 'city-staff@demo.invalid',
+  displayName: 'Demo Officer',
+  email: 'demo@example.com',
   phoneNumber: null,
   photoURL: null,
   isAnonymous: false,
   role: 'admin',
-  officerId: 'DEMO-CITY-1',
-  department: 'Demo municipality (fictional)',
+  officerId: 'DEMO-001',
+  department: 'Sample municipality workspace (demo only)',
   trustedGuardians: [],
   lastLoginAt: Date.now()
 };
