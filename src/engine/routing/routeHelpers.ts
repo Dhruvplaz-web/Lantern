@@ -1028,3 +1028,64 @@ export async function snapToNearestRoad(
 ): Promise<[number, number]> {
   return coords;
 }
+
+const MAX_REALISTIC_CITY_SPEED_KMH: Record<TravelProfile, number> = {
+  pedestrian: 6.0,
+  two_wheeler: 48,
+  four_wheeler: 45,
+};
+
+/**
+ * Prevents fantasy free-flow ETAs from upstream routers (e.g. OSRM returning 13 min / 59 km/h
+ * for a 12.8 km Pune city drive). Keeps the provider's raw duration whenever it is already
+ * realistic or slower (e.g. steep ghats, rural tracks, heavy congestion).
+ */
+export function normalizeProviderDurationMinutes(
+  distanceMeters: number,
+  rawMinutes: number,
+  profile: TravelProfile
+): number {
+  const safeRaw = Number.isFinite(rawMinutes) && rawMinutes > 0 ? rawMinutes : 1;
+  if (!Number.isFinite(distanceMeters) || distanceMeters <= 0) {
+    return Math.max(1, Math.round(safeRaw));
+  }
+  const maxSpeedKmh = MAX_REALISTIC_CITY_SPEED_KMH[profile] ?? 26;
+  const floorMinutes = ((distanceMeters / 1000) / maxSpeedKmh) * 60;
+  return Math.max(1, Math.round(Math.max(safeRaw, floorMinutes)));
+}
+
+/**
+ * When two physically distinct corridors share the exact same default "via A & B" label
+ * (common when they start on the same arterial road), picks the longest unique road name
+ * from maneuvers so users can immediately tell the two routes apart.
+ */
+export function disambiguateRouteLabel(
+  candidateName: string,
+  candidateManeuvers: RouteManeuver[] | undefined,
+  takenNames: Set<string>,
+  referenceManeuvers: RouteManeuver[] | undefined
+): string {
+  const norm = (s: string) => s.trim().toLowerCase();
+  if (!takenNames.has(norm(candidateName))) return candidateName;
+
+  const refRoads = new Set(
+    (referenceManeuvers || [])
+      .map(m => norm(m.roadName || ''))
+      .filter(Boolean)
+  );
+  const ignored = new Set(['', 'unnamed road', 'unnamed', 'road', 'destination', 'origin']);
+  const distByRoad = new Map<string, { label: string; dist: number }>();
+  for (const m of candidateManeuvers || []) {
+    const raw = (m.roadName || '').trim();
+    const key = norm(raw);
+    if (!key || ignored.has(key) || refRoads.has(key)) continue;
+    const prev = distByRoad.get(key);
+    distByRoad.set(key, { label: raw, dist: (prev?.dist ?? 0) + (m.distanceMeters || 0) });
+  }
+  const best = [...distByRoad.values()].sort((a, b) => b.dist - a.dist)[0];
+  if (best) {
+    const label = `via ${best.label}`;
+    if (!takenNames.has(norm(label))) return label;
+  }
+  return `${candidateName} (alt corridor)`;
+}

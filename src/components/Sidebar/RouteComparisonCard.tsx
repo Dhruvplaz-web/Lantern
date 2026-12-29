@@ -6,7 +6,7 @@ import { ShieldCheck, AlertTriangle, Building, Compass, Shield, Store, Sparkles,
 import { analyzeRouteShelters } from '../../services/corridorShelterEngine';
 import { getKnownSafeHavensSync } from '../../services/liveShelterService';
 import { MapplsStatusResponse } from '../../services/mapplsRoutingService';
-import { isSameCorridor } from '../../engine/routing/routeHelpers';
+import { isSameCorridor, disambiguateRouteLabel } from '../../engine/routing/routeHelpers';
 import { checkRouteNoWalkWays, hasHardNoWalkBan, type WalkCheckResult } from '../../services/walkCheckService';
 
 interface Props {
@@ -380,7 +380,10 @@ export const RouteComparisonCard: React.FC<Props> = ({
         </div>
       )}
 
-      {displayCards.map(({ primary: route, mergedRoutes }, cardIndex) => {
+      {(() => {
+        const takenViaNames = new Set<string>();
+        const firstManeuvers = displayCards[0]?.primary.maneuvers;
+        return displayCards.map(({ primary: route, mergedRoutes }, cardIndex) => {
         const anyMatchedActive = displayCards.some(c => c.mergedRoutes.some(m => m.id === activeRouteId));
         const isActive = anyMatchedActive ? mergedRoutes.some(m => m.id === activeRouteId) : cardIndex === 0;
         const hasScore = !route.isOfflineSynthetic && route.hasSafetyScore !== false;
@@ -389,7 +392,11 @@ export const RouteComparisonCard: React.FC<Props> = ({
         const mergedRoleBadges = mergedRoutes.length > 1
           ? mergedRoutes.map(m => getRouteBadge(m.routeType))
           : [badge];
-        const viaName = getViaName(route);
+        const rawViaName = getViaName(route);
+        const viaName = rawViaName
+          ? disambiguateRouteLabel(rawViaName, route.maneuvers, takenViaNames, firstManeuvers)
+          : '';
+        if (viaName) takenViaNames.add(viaName.trim().toLowerCase());
         const shelterMetrics = shelterMetricsMap[route.id] || shelterMetricsMap[route.routeType];
 
         // Circular gauge parameters
@@ -1059,7 +1066,8 @@ export const RouteComparisonCard: React.FC<Props> = ({
             )}
           </article>
         );
-      })}
+      });
+      })()}
     </div>
   );
 };

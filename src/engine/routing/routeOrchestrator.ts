@@ -18,6 +18,8 @@ import {
   findCorridorWaypoints,
   validateWaypointRoute,
   selectRoutesFromPool,
+  normalizeProviderDurationMinutes,
+  disambiguateRouteLabel,
   OsrmRouteResult
 } from './routeHelpers';
 import { fetchOsmSafetyContext, evaluateRouteWithOsmContext, auditPedestrianRoute, OsmSafetyContext } from './safetyScoring';
@@ -232,10 +234,14 @@ export async function getOrchestratedRoutes(
           ? fetchMapplsRoutes([origin, wp, dest], mapplsProfile, false, signal)
           : fetchOsrmRoutes([origin, wp, dest], preferredMode, false, signal);
 
-      if (profile !== 'pedestrian' && mapplsDirect.length === 0) {
+      if (profile !== 'pedestrian' && countDistinctCorridors(directCandidates) < 2) {
+        // Ask OSRM for direct alternatives when Mappls failed OR returned only 1 road (0 Mappls quota cost).
+        // Only keep OSRM routes that represent a DIFFERENT physical corridor than Mappls so OSRM's
+        // faster free-flow ETA never overrides Mappls's India-tuned ETA on the exact same road.
         const osrmDirect = (await fetchOsrmRoutes([origin, dest], preferredMode, true, signal))
-          .filter(r => r.coordinates && r.coordinates.length > 1);
-        directCandidates = [...osrmDirect, ...valhallaDirect];
+          .filter(r => r.coordinates && r.coordinates.length > 1)
+          .filter(o => !mapplsDirect.some(m => isSameCorridor(m.coordinates, o.coordinates)));
+        directCandidates = [...mapplsDirect, ...osrmDirect, ...valhallaDirect];
       }
 
       const directFastest = directCandidates.length > 0
@@ -273,7 +279,10 @@ export async function getOrchestratedRoutes(
         }
       }
 
-      rawPool = [...directCandidates, ...validWaypoints];
+      rawPool = [...directCandidates, ...validWaypoints].map(cand => ({
+        ...cand,
+        durationMinutes: normalizeProviderDurationMinutes(cand.distanceMeters, cand.durationMinutes, profile),
+      }));
 
       if (rawPool.length === 0) {
         throw new Error('Could not reach any road routing provider (Mappls or OSRM). Check your connection and retry.');
@@ -541,6 +550,16 @@ export async function getOrchestratedRoutes(
       altRoute.sameCorridorAsFastest = false;
       altRoute.alternativesFound = countDistinctCorridors(scoredPool);
       altRoute.isRecommendedNightRoute = false;
+      const takenNames = new Set(
+        [fastest.name, swiftSafe.name, safe.name, ...alternatives.map(a => a.name)]
+          .map(n => (n || '').trim().toLowerCase())
+      );
+      altRoute.name = disambiguateRouteLabel(
+        altRoute.name,
+        altRoute.maneuvers,
+        takenNames,
+        fastest.maneuvers
+      );
       alternatives.push(altRoute);
     }
 
