@@ -60,7 +60,7 @@ public class BackgroundWatchdogService extends Service {
         );
 
         Notification notification = new NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Lantern active trip")
+            .setContentTitle("SurakshitPath active trip")
             .setContentText("Started by you. Tap Stop to end.")
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setContentIntent(pendingIntent)
@@ -87,10 +87,10 @@ public class BackgroundWatchdogService extends Service {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel serviceChannel = new NotificationChannel(
                 CHANNEL_ID,
-                "Lantern Active Trip",
+                "SurakshitPath Active Trip",
                 NotificationManager.IMPORTANCE_LOW
             );
-            serviceChannel.setDescription("Shown only while you explicitly run an active Lantern trip notification.");
+            serviceChannel.setDescription("Shown only while you explicitly run an active SurakshitPath trip notification.");
             NotificationManager manager = getSystemService(NotificationManager.class);
             if (manager != null) {
                 manager.createNotificationChannel(serviceChannel);

@@ -127,7 +127,7 @@ export const EnterpriseCockpit: React.FC<EnterpriseCockpitProps> = ({
       link.setAttribute('href', url);
       link.setAttribute(
         'download',
-        `Lantern_Fleet_Trip_Summary_${new Date().toISOString().slice(0, 10)}.csv`
+        `SurakshitPath_Fleet_Trip_Summary_${new Date().toISOString().slice(0, 10)}.csv`
       );
       document.body.appendChild(link);
       link.click();
@@ -149,7 +149,7 @@ export const EnterpriseCockpit: React.FC<EnterpriseCockpitProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'lantern_shift_roster_template.csv';
+    link.download = 'surakshitpath_shift_roster_template.csv';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

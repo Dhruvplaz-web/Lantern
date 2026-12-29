@@ -335,7 +335,7 @@ export const EmergencySosModal: React.FC<Props> = ({
       : `GPS check in progress (location unavailable yet)`;
 
   const sosDistressText =
-    `🚨 *LANTERN SOS ALERT*\n` +
+    `🚨 *SURAKSHITPATH SOS ALERT*\n` +
     `Commuter: ${user?.displayName || 'Citizen Commuter'}\n` +
     `Route: ${activeRouteName}\n` +
     `${sosLocationLine}\n` +
@@ -974,7 +974,7 @@ export const EmergencySosModal: React.FC<Props> = ({
                 </div>
               ) : (
                 <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                  No guardians saved yet. Lantern does not contact police or anyone else automatically: call 112.
+                  No guardians saved yet. SurakshitPath does not contact police or anyone else automatically: call 112.
                 </div>
               )}
 

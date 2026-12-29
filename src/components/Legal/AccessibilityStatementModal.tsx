@@ -107,7 +107,7 @@ export const AccessibilityStatementModal: React.FC<Props> = ({ isOpen, onClose }
           }}
         >
           <p style={{ margin: 0 }}>
-            Lantern is committed to ensuring digital accessibility for people with disabilities. We continually improve the user experience for everyone and apply the relevant accessibility standards under the <strong>Web Content Accessibility Guidelines (WCAG) 2.1 Level AA</strong>.
+            SurakshitPath is committed to ensuring digital accessibility for people with disabilities. We continually improve the user experience for everyone and apply the relevant accessibility standards under the <strong>Web Content Accessibility Guidelines (WCAG) 2.1 Level AA</strong>.
           </p>
 
           <section>
@@ -146,7 +146,7 @@ export const AccessibilityStatementModal: React.FC<Props> = ({ isOpen, onClose }
               Feedback &amp; Accessibility Assistance
             </h3>
             <p style={{ margin: 0, fontSize: '12px' }}>
-              If you experience any accessibility barriers while using Lantern, please{' '}
+              If you experience any accessibility barriers while using SurakshitPath, please{' '}
               {getSiteConfig().contactEmail ? (
                 <>email <a href={`mailto:${getSiteConfig().contactEmail}`} style={{ fontFamily: 'var(--font-mono)', color: 'var(--accent-amber)' }}>{getSiteConfig().contactEmail}</a>.</>
               ) : (
