@@ -36,7 +36,7 @@ public class BackgroundWatchdogService extends Service {
         );
 
         Notification notification = new NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Lantern Active Shield")
+            .setContentTitle("SurakshitPath Active Shield")
             .setContentText("Continuous Corridor Watchdog & SOS Guard Active")
             .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
             .setContentIntent(pendingIntent)
@@ -58,7 +58,7 @@ public class BackgroundWatchdogService extends Service {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel serviceChannel = new NotificationChannel(
                 CHANNEL_ID,
-                "Lantern Live Corridor Watchdog",
+                "SurakshitPath Live Corridor Watchdog",
                 NotificationManager.IMPORTANCE_LOW
             );
             serviceChannel.setDescription("Persistent foreground service maintaining live safety watchdog and emergency SOS readiness.");

@@ -248,7 +248,7 @@ export const AuthModal: React.FC = () => {
                   }}
                 >
                   {selectedRole === 'admin'
-                    ? 'Civic Administration Gateway'
+                    ? 'Civic Admin Portal'
                     : selectedRole === 'volunteer'
                     ? 'Emergency First Responder Gateway'
                     : 'Commuter & Guardian Portal'}
@@ -271,7 +271,7 @@ export const AuthModal: React.FC = () => {
             }}
           >
             {selectedRole === 'admin'
-              ? 'Civic Municipal Admin Login'
+              ? 'Civic Admin Login'
               : selectedRole === 'volunteer'
               ? 'Suraksha Sahayak Login'
               : 'Commuter & Guardian Login'}
@@ -359,7 +359,7 @@ export const AuthModal: React.FC = () => {
                   }}
                 >
                   <Building size={13} color={selectedRole === 'admin' ? '#60a5fa' : '#64748b'} />
-                  <span>Admin (DEMO)</span>
+                  <span>Civic Admin (DEMO)</span>
                 </button>
 
                 <button
@@ -546,7 +546,7 @@ export const AuthModal: React.FC = () => {
                 ) : (
                   <Building size={16} />
                 )}
-                <span>Authorize &amp; Log In as Civic Admin (PMC)</span>
+                <span>Authorize &amp; Log In as Civic Admin</span>
               </button>
 
               {/* Optional Custom Govt Email Field */}

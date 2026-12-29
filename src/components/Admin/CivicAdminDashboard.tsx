@@ -300,7 +300,7 @@ export const CivicAdminDashboard: React.FC<Props> = ({
           </div>
           <div>
             <div style={{ fontSize: '13px', fontWeight: 800, color: 'var(--text-primary)' }}>
-              Municipal Civic Infrastructure Cockpit
+              Civic Admin Infrastructure Cockpit
             </div>
             <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
               Smart Cities Mission · Streetlight SCADA, Road Defect Tracking &amp; Night Safety
