@@ -77,6 +77,7 @@ class BleHardwareBridge {
       });
       const server = await device.gatt?.connect();
       if (server) {
+        await this.subscribe(server);
         this.telemetry.isConnected = true;
         this.telemetry.isSimulated = false;
         this.telemetry.isHostileDecoupled = false;
@@ -96,6 +97,27 @@ class BleHardwareBridge {
         err instanceof Error ? `Not connected: ${err.message}` : 'Not connected: Bluetooth pairing failed or was cancelled.';
       return false;
     }
+  }
+
+  /** Listen to the charm. Throws if a characteristic is missing, so pairing fails visibly. */
+  private async subscribe(server: any): Promise<void> {
+    const service = await server.getPrimaryService(KAVACH_SERVICE_UUID);
+    const listen = async (uuid: string, onValue: (v: DataView) => void) => {
+      const c = await service.getCharacteristic(uuid);
+      c.addEventListener('characteristicvaluechanged', (e: any) => {
+        if (this.telemetry.isConnected) onValue(e.target.value);
+      });
+      await c.startNotifications();
+    };
+    await listen(KAVACH_CHAR_HEARTBEAT_UUID, () => { this.telemetry.lastHeartbeatTime = Date.now(); });
+    await listen(KAVACH_CHAR_PANIC_UUID, v => {
+      if (v.getUint8(0) === 1) this.dispatchAlert('hardware_squeeze_sos', { timestamp: Date.now() });
+    });
+    await listen(KAVACH_CHAR_DECOUPLING_UUID, v => {
+      if (v.getUint8(0) !== 1 || this.telemetry.isHostileDecoupled) return;
+      this.telemetry.isHostileDecoupled = true;
+      this.dispatchAlert('hostile_decoupling', { reason: 'Breakaway clasp opened' });
+    });
   }
 
   /**
@@ -135,7 +157,8 @@ class BleHardwareBridge {
 
     // 1. Periodic rolling heartbeat received from Kavach micro-controller (nRF52840)
     this.heartbeatInterval = setInterval(() => {
-      if (this.telemetry.isConnected) {
+      // A real charm's heartbeat comes only from its notifications
+      if (this.telemetry.isConnected && this.telemetry.isSimulated) {
         this.telemetry.lastHeartbeatTime = Date.now();
         // Fluctuate RSSI slightly to reflect real physical RF propagation
         this.telemetry.rssiDbm = -50 + Math.floor(Math.random() * 8) - 4;
