@@ -1893,7 +1893,7 @@ body {
   }
 
   .sidebar-panel {
-    height: 40vh !important;
+    height: var(--mobile-sheet-h, 58dvh) !important;
   }
 }
 
