@@ -201,6 +201,19 @@ class BleHardwareBridge {
   }
 
   /**
+   * Simulate silent lost BLE heartbeat (triggers 15s "Are you safe?" check-in)
+   */
+  public simulateConnectionLost(): void {
+    this.telemetry.isHostileDecoupled = true;
+    this.telemetry.isConnected = false;
+    this.dispatchAlert('hostile_decoupling', {
+      source: 'connection_lost',
+      lastHeartbeat: this.telemetry.lastHeartbeatTime,
+      reason: 'Connection to your Kavach was lost'
+    });
+  }
+
+  /**
    * Simulate discreet hardware squeeze panic button pressed on the charm
    */
   public simulateHardwareSqueezeSos(): void {

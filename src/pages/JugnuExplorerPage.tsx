@@ -9,6 +9,13 @@ import {
   ShieldAlert,
   Sparkles,
   X,
+  Bluetooth,
+  BluetoothOff,
+  Vibrate,
+  Sun,
+  Moon,
+  Link2Off,
+  Unlink,
 } from 'lucide-react';
 import {
   JUGNU_HONEST_LIMITS,
@@ -20,6 +27,7 @@ import {
 import { JugnuSceneController } from '../components/Jugnu/JugnuScene';
 import { KavachSosOverlay } from '../components/Emergency/KavachSosOverlay';
 import { kavachSosController } from '../services/kavachSosController';
+import { broadcastKavachEvent } from '../services/kavachBridgeChannel';
 import '../components/Jugnu/jugnu.css';
 
 interface HoverInfo {
@@ -56,10 +64,33 @@ export const JugnuExplorerPage: React.FC = () => {
   const [hoverInfo, setHoverInfo] = useState<HoverInfo | null>(null);
   const [activeTour, setActiveTour] = useState<'mapping' | 'emergency' | null>(null);
   const [tourStepIdx, setTourStepIdx] = useState(0);
+  // Live simulated hardware state (synced to Surakshit Path via BroadcastChannel)
+  const [simBleConnected, setSimBleConnected] = useState(true);
+  const [simClaspOpen, setSimClaspOpen] = useState(false);
+  const [simButtonPressed, setSimButtonPressed] = useState(false);
+  const [simMotorPulse, setSimMotorPulse] = useState(false);
+  const [simAlarmActive, setSimAlarmActive] = useState(false);
+  const [simLux, setSimLux] = useState(45);
+  const [simStatusNote, setSimStatusNote] = useState<string>('Synced via BroadcastChannel (SIMULATED — no physical charm paired).');
+  const simTimersRef = useRef<number[]>([]);
+
+  useEffect(() => () => {
+    simTimersRef.current.forEach(id => window.clearTimeout(id));
+  }, []);
+
+  const scheduleSim = (fn: () => void, ms: number) => {
+    const id = window.setTimeout(fn, ms);
+    simTimersRef.current.push(id);
+  };
 
   const selectedPart = useMemo(
     () => JUGNU_PARTS.find(p => p.id === selectedId) ?? null,
     [selectedId]
+  );
+
+  const hoveredPart = useMemo(
+    () => (hoverInfo ? JUGNU_PARTS.find(p => p.id === hoverInfo.id) ?? null : null),
+    [hoverInfo]
   );
 
   const currentTourStep = activeTour ? JUGNU_TOURS[activeTour].steps[tourStepIdx] : null;
@@ -89,7 +120,11 @@ export const JugnuExplorerPage: React.FC = () => {
               return;
             }
             const rect = viewportRef.current.getBoundingClientRect();
-            setHoverInfo({ id, x: clientX - rect.left + 12, y: clientY - rect.top - 28 });
+            const cardW = 280;
+            const cardH = 104;
+            const clampedX = Math.max(10, Math.min(clientX - rect.left + 14, rect.width - cardW - 10));
+            const clampedY = Math.max(10, Math.min(clientY - rect.top - 16, rect.height - cardH - 10));
+            setHoverInfo({ id, x: clampedX, y: clampedY });
           },
           onSelectPart: (id) => {
             setSelectedId(id);
@@ -113,12 +148,87 @@ export const JugnuExplorerPage: React.FC = () => {
       explode,
       xray,
       selectedId,
-      flashAlertLed: Boolean(currentTourStep?.flashAlertLed),
+      flashAlertLed: Boolean(currentTourStep?.flashAlertLed) || simAlarmActive,
       highlightSensor: Boolean(currentTourStep?.highlightSensor),
-      pulseMotor: Boolean(currentTourStep?.pulseMotor),
-      pulseSiren: Boolean(currentTourStep?.pulseSiren),
+      pulseMotor: Boolean(currentTourStep?.pulseMotor) || simMotorPulse,
+      pulseSiren: Boolean(currentTourStep?.pulseSiren) || simAlarmActive,
+      buttonPressed: simButtonPressed,
+      claspOpen: simClaspOpen,
+      bleConnected: simBleConnected,
+      ambientLux: simLux,
     });
-  }, [isOpen, explode, xray, selectedId, currentTourStep]);
+  }, [
+    isOpen,
+    explode,
+    xray,
+    selectedId,
+    currentTourStep,
+    simAlarmActive,
+    simMotorPulse,
+    simButtonPressed,
+    simClaspOpen,
+    simBleConnected,
+    simLux,
+  ]);
+
+  const handleSimPanic = () => {
+    setSimButtonPressed(true);
+    setSimAlarmActive(true);
+    setSimMotorPulse(true);
+    setSimStatusNote('Panic button held (2s SIM) -> broadcasting 5s SOS countdown to app.');
+    broadcastKavachEvent({ type: 'panic_sos', reason: 'Simulated Kavach 2s panic hold (3D concept demo)' });
+    kavachSosController.triggerPanic('Simulated Kavach 2s panic hold (3D concept demo)');
+    scheduleSim(() => setSimButtonPressed(false), 900);
+    scheduleSim(() => setSimMotorPulse(false), 1800);
+    scheduleSim(() => setSimAlarmActive(false), 5500);
+  };
+
+  const handleSimClaspToggle = () => {
+    const next = !simClaspOpen;
+    setSimClaspOpen(next);
+    if (next) {
+      setSimAlarmActive(true);
+      setSimBleConnected(false);
+      setSimStatusNote('Breakaway clasp opened (SIM) -> broadcasting 5s SOS countdown.');
+      broadcastKavachEvent({ type: 'clasp_opened', reason: 'Simulated breakaway clasp opened' });
+      kavachSosController.triggerClaspOpened('Simulated breakaway clasp opened');
+      scheduleSim(() => setSimAlarmActive(false), 5500);
+    } else {
+      setSimBleConnected(true);
+      setSimStatusNote('Breakaway clasp closed & BLE heartbeat restored (SIM).');
+      broadcastKavachEvent({ type: 'connect_sim' });
+    }
+  };
+
+  const handleSimDropBle = () => {
+    setSimBleConnected(false);
+    setSimStatusNote('BLE heartbeat stopped (SIM) -> 15s "Are you safe?" check-in started.');
+    broadcastKavachEvent({ type: 'connection_lost', reason: 'Simulated lost BLE connection' });
+    kavachSosController.triggerConnectionLost('Simulated lost BLE connection');
+  };
+
+  const handleSimToggleBle = () => {
+    const next = !simBleConnected;
+    setSimBleConnected(next);
+    broadcastKavachEvent({ type: next ? 'connect_sim' : 'disconnect_sim' });
+    setSimStatusNote(next ? 'Simulated BLE heartbeat connected (cyan LED active).' : 'Simulated BLE disconnected (cyan LED off).');
+  };
+
+  const handleSimBuzz = () => {
+    setSimMotorPulse(true);
+    setSimStatusNote('Coin motor haptic buzz preview (visual only on web).');
+    scheduleSim(() => setSimMotorPulse(false), 1400);
+  };
+
+  const handleSimLuxChange = (nextLux: number) => {
+    setSimLux(nextLux);
+    broadcastKavachEvent({ type: 'lux_update', lux: nextLux });
+    setSimStatusNote(
+      nextLux < 5
+        ? `Ambient light ${nextLux} lux -> DARK CORRIDOR alert broadcast to app.`
+        : `Ambient light ${nextLux} lux broadcast to app.`
+    );
+  };
 
   const handleSelectPart = (id: JugnuPartId) => {
     setSelectedId(id);
@@ -164,8 +274,6 @@ export const JugnuExplorerPage: React.FC = () => {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-
-  const hoverName = hoverInfo ? JUGNU_PARTS.find(p => p.id === hoverInfo.id)?.name : null;
 
   return (
     <div className="jugnu-page" data-testid="jugnu-explorer-page">
@@ -252,13 +360,19 @@ export const JugnuExplorerPage: React.FC = () => {
                   Drag to rotate · Scroll/pinch to zoom · Wires are illustrative, not a wiring diagram
                 </div>
 
-                {hoverName && hoverInfo && (
+                {hoveredPart && hoverInfo && (
                   <div
                     className="jugnu-hover-pill"
                     style={{ left: Math.max(8, hoverInfo.x), top: Math.max(8, hoverInfo.y) }}
                     data-testid="jugnu-hover-label"
+                    role="tooltip"
                   >
-                    {hoverName}
+                    <div className="jugnu-hover-title">
+                      <span className="jugnu-swatch" style={{ backgroundColor: hoveredPart.color }} aria-hidden="true" />
+                      <span>{hoveredPart.name}</span>
+                    </div>
+                    <p className="jugnu-hover-desc">{hoveredPart.hoverSummary || hoveredPart.role}</p>
+                    <span className="jugnu-hover-hint">Click to focus &amp; inspect full specs</span>
                   </div>
                 )}
               </div>
@@ -338,6 +452,86 @@ export const JugnuExplorerPage: React.FC = () => {
             </button>
           </div>
 
+          <div className="jugnu-sim-panel" data-testid="kavach-live-simulator" aria-label="Live simulated hardware controls">
+            <div className="jugnu-sim-head">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <strong style={{ fontSize: 12.5, color: '#f4f4f5' }}>Live Working Simulator (Connected to App)</strong>
+                <span className="jugnu-sim-badge">SIMULATED</span>
+              </div>
+              <span className="jugnu-sim-note">{simStatusNote}</span>
+            </div>
+
+            <div className="jugnu-sim-grid">
+              <button
+                type="button"
+                className={`jugnu-btn ${simBleConnected ? 'jugnu-btn-active' : ''}`}
+                onClick={handleSimToggleBle}
+                data-testid="sim-ble-toggle"
+              >
+                {simBleConnected ? <Bluetooth size={14} aria-hidden="true" /> : <BluetoothOff size={14} aria-hidden="true" />}
+                {simBleConnected ? 'BLE Linked (SIM)' : 'Reconnect BLE'}
+              </button>
+
+              <button
+                type="button"
+                className="jugnu-btn jugnu-btn-danger"
+                onClick={handleSimPanic}
+                data-testid="sim-panic-hold"
+              >
+                <ShieldAlert size={14} aria-hidden="true" />
+                Press Panic (2s → 5s SOS)
+              </button>
+
+              <button
+                type="button"
+                className={`jugnu-btn ${simClaspOpen ? 'jugnu-btn-danger' : ''}`}
+                onClick={handleSimClaspToggle}
+                data-testid="sim-clasp-toggle"
+              >
+                <Unlink size={14} aria-hidden="true" />
+                {simClaspOpen ? 'Re-close Clasp' : 'Pull Clasp Open'}
+              </button>
+
+              <button
+                type="button"
+                className="jugnu-btn"
+                onClick={handleSimDropBle}
+                data-testid="sim-drop-ble"
+              >
+                <Link2Off size={14} aria-hidden="true" />
+                Drop BLE (15s Check-in)
+              </button>
+
+              <button
+                type="button"
+                className="jugnu-btn"
+                onClick={handleSimBuzz}
+                data-testid="sim-buzz-motor"
+              >
+                <Vibrate size={14} aria-hidden="true" />
+                Test Haptic Buzz
+              </button>
+
+              <label className="jugnu-lux-control">
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
+                  {simLux < 10 ? <Moon size={13} color="#a5b4fc" aria-hidden="true" /> : <Sun size={13} color="#fbbf24" aria-hidden="true" />}
+                  <strong style={{ color: simLux < 5 ? '#f87171' : '#f4f4f5' }}>{simLux} lux</strong>
+                  {simLux < 5 && <span style={{ color: '#f87171', fontWeight: 700 }}>(Dark)</span>}
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={simLux}
+                  onChange={e => handleSimLuxChange(Number(e.target.value))}
+                  className="jugnu-slider"
+                  data-testid="sim-lux-slider"
+                  aria-label="Simulate ambient street lighting in lux"
+                />
+              </label>
+            </div>
+          </div>
+
           <div className="jugnu-tour-bar" aria-label="Concept tours">
             <div className="jugnu-tour-buttons">
               <span style={{ fontSize: 12, fontWeight: 700, color: '#a1a1aa' }}>Concept tours (no sound, ≤3 Hz flash):</span>
@@ -396,12 +590,17 @@ export const JugnuExplorerPage: React.FC = () => {
                   className={`jugnu-part-btn ${selectedId === part.id ? 'selected' : ''}`}
                   data-testid={`jugnu-part-btn-${part.id}`}
                   aria-pressed={selectedId === part.id}
+                  title={part.hoverSummary || part.role}
+                  onMouseEnter={() => setHoverInfo({ id: part.id, x: 14, y: 48 })}
+                  onMouseLeave={() => setHoverInfo(prev => (prev?.id === part.id ? null : prev))}
+                  onFocus={() => setHoverInfo({ id: part.id, x: 14, y: 48 })}
+                  onBlur={() => setHoverInfo(prev => (prev?.id === part.id ? null : prev))}
                   onClick={() => handleSelectPart(part.id)}
                 >
                   <span className="jugnu-swatch" style={{ backgroundColor: part.color }} aria-hidden="true" />
                   <span className="jugnu-part-meta">
                     <span className="jugnu-part-name">{part.shortLabel}</span>
-                    <span className="jugnu-part-cost">{part.costEstimate}</span>
+                    <span className="jugnu-part-cost">{part.hoverSummary || part.costEstimate}</span>
                   </span>
                 </button>
               ))}

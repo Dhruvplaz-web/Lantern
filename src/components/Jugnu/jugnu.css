@@ -130,15 +130,98 @@
 .jugnu-hover-pill {
   position: absolute;
   pointer-events: none;
-  padding: 4px 8px;
-  border-radius: 6px;
-  background: rgba(17, 19, 23, 0.92);
+  width: 280px;
+  max-width: calc(100% - 20px);
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(15, 19, 26, 0.96);
   border: 1px solid var(--j-accent);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
   color: var(--j-text);
-  font-size: 12px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.jugnu-hover-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--j-text);
+}
+
+.jugnu-hover-desc {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #d4d4d8;
+}
+
+.jugnu-hover-hint {
+  font-size: 10px;
+  color: var(--j-accent);
   font-weight: 600;
-  white-space: nowrap;
-  z-index: 4;
+}
+
+.jugnu-sim-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px;
+  background: #141922;
+  border-top: 1px solid var(--j-border);
+}
+
+.jugnu-sim-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.jugnu-sim-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.2);
+  border: 1px solid rgba(245, 158, 11, 0.5);
+  color: #fde68a;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.jugnu-sim-note {
+  font-size: 11px;
+  color: var(--j-muted);
+}
+
+.jugnu-sim-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.jugnu-btn-danger {
+  border-color: rgba(239, 68, 68, 0.5);
+  background: rgba(239, 68, 68, 0.14);
+  color: #fecaca;
+}
+
+.jugnu-lux-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--j-border);
+  background: #1d232e;
+  font-size: 11.5px;
+  color: var(--j-text);
 }
 
 .jugnu-overlay-note {

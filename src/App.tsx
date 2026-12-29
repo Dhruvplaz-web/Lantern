@@ -102,6 +102,7 @@ const LanternHardwareCockpit = React.lazy(() => import('./components/Hardware/La
 import { KavachSosOverlay } from './components/Emergency/KavachSosOverlay';
 import { kavachSosController } from './services/kavachSosController';
 import { bleHardwareBridge } from './services/bleHardwareBridge';
+import { subscribeKavachBridge } from './services/kavachBridgeChannel';
 
 export const App: React.FC = () => {
   // Read initial state from URL parameters (URL-First State Architecture with Boundary Validation)
@@ -376,6 +377,15 @@ export const App: React.FC = () => {
   const [isKavachModalOpen, setIsKavachModalOpen] = useState(false);
   // Keep Kavach panic button listener active even when the hardware screen is closed.
   useEffect(() => kavachSosController.attachToBleBridge(bleHardwareBridge), []);
+  // Listen to live simulated events sent from the /kavach 3D Concept Explorer tab
+  useEffect(() => subscribeKavachBridge((msg) => {
+    if (msg.type === 'connect_sim') bleHardwareBridge.connectSimulatedCharm();
+    else if (msg.type === 'disconnect_sim') bleHardwareBridge.disconnectCharm();
+    else if (msg.type === 'panic_sos') bleHardwareBridge.simulateHardwareSqueezeSos();
+    else if (msg.type === 'clasp_opened') bleHardwareBridge.simulateHostileDecoupling();
+    else if (msg.type === 'connection_lost') bleHardwareBridge.simulateConnectionLost();
+    else if (msg.type === 'lux_update') bleHardwareBridge.setAmbientLux(msg.lux);
+  }), []);
 
   // Real-time Nocturnal Weather Risk Simulation Profile
   const [weatherProfile, setWeatherProfile] = useState<WeatherRiskProfile>(WEATHER_PROFILES.clear);
