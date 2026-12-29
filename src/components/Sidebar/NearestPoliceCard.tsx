@@ -6,6 +6,7 @@ import {
   dedupeHavens
 } from '../../services/liveShelterService';
 import { PUNE_SAFE_HAVENS } from '../../data/safeHavens';
+import { useMovementThresholdCoords } from '../../utils/movementThreshold';
 import { SafeHaven, AppLanguage } from '../../types/routing';
 import { getTranslation } from '../../services/localizationService';
 import { initiateDirectCall, extractDirectPhoneNumber } from '../../services/directActionService';
@@ -25,14 +26,15 @@ export const NearestPoliceCard: React.FC<Props> = ({
   isGpsDenied = false
 }) => {
   const t = getTranslation(currentLanguage);
-  const { havens: liveHavens, overpassLimited } = useLiveShelters(currentCoordinates);
+  const anchoredCoords = useMovementThresholdCoords(currentCoordinates, 500);
+  const { havens: liveHavens, overpassLimited } = useLiveShelters(anchoredCoords);
 
   const isNearPune = useMemo(() => {
     return (
-      currentCoordinates[0] >= 18.2 && currentCoordinates[0] <= 18.9 &&
-      currentCoordinates[1] >= 73.5 && currentCoordinates[1] <= 74.2
+      anchoredCoords[0] >= 18.2 && anchoredCoords[0] <= 18.9 &&
+      anchoredCoords[1] >= 73.5 && anchoredCoords[1] <= 74.2
     );
-  }, [currentCoordinates[0], currentCoordinates[1]]);
+  }, [anchoredCoords[0], anchoredCoords[1]]);
 
   // Compute top 5 nearest police stations and top 5 nearest hospitals sorted cleanly with duplicate variants merged
   const { nearestPolice, nearestHospitals } = useMemo(() => {
@@ -44,13 +46,13 @@ export const NearestPoliceCard: React.FC<Props> = ({
     const allPolice = dedupeHavens(candidateDirectory, livePolice);
     const policeTop5 = getNearestHavensByFilter(
       allPolice,
-      currentCoordinates,
+      anchoredCoords,
       (h) => h.type === 'police',
       5
     );
     const hospitalsTop5 = getNearestHavensByFilter(
       liveHavens,
-      currentCoordinates,
+      anchoredCoords,
       isValidRealHospital,
       5,
       true
@@ -60,7 +62,7 @@ export const NearestPoliceCard: React.FC<Props> = ({
       nearestPolice: policeTop5,
       nearestHospitals: hospitalsTop5
     };
-  }, [currentCoordinates[0], currentCoordinates[1], isNearPune, liveHavens]);
+  }, [anchoredCoords[0], anchoredCoords[1], isNearPune, liveHavens]);
 
   const [callFeedback, setCallFeedback] = useState<string | null>(null);
 

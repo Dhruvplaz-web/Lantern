@@ -3,6 +3,7 @@ import { useLiveShelters, computeHavenDistanceMeters, isEligibleSafetyShelter, i
 import { SafeHaven, SafeHavenType, AppLanguage, RouteOption } from '../../types/routing';
 import { analyzeRouteShelters } from '../../services/corridorShelterEngine';
 import { extractDirectPhoneNumber } from '../../services/directActionService';
+import { useMovementThresholdCoords } from '../../utils/movementThreshold';
 import { LifeBuoy, Navigation, ShieldCheck, Home, Pill, HeartPulse, Shield, ChevronRight, CheckCircle2, Phone } from 'lucide-react';
 
 interface Props {
@@ -22,7 +23,8 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
   currentLanguage = 'en',
   isGpsDenied = false
 }) => {
-  const { havens: liveHavens, isLiveOverpass, overpassLimited } = useLiveShelters(currentCoordinates);
+  const anchoredCoords = useMovementThresholdCoords(currentCoordinates, 500);
+  const { havens: liveHavens, isLiveOverpass, overpassLimited } = useLiveShelters(anchoredCoords);
   const [divertSuccess, setDivertSuccess] = useState(false);
 
   const eligibleHavens = useMemo(() => {
@@ -32,14 +34,14 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
   const sortedHavens = useMemo(() => {
     return eligibleHavens
       .map((h) => {
-        const d = computeHavenDistanceMeters(h, currentCoordinates);
+        const d = computeHavenDistanceMeters(h, anchoredCoords);
         return {
           haven: h,
           distanceMeters: d !== null ? Math.round(d) : (typeof h.distanceMeters === 'number' ? Math.round(h.distanceMeters) : Number.MAX_SAFE_INTEGER)
         };
       })
       .sort((a, b) => a.distanceMeters - b.distanceMeters);
-  }, [eligibleHavens, currentCoordinates[0], currentCoordinates[1]]);
+  }, [eligibleHavens, anchoredCoords[0], anchoredCoords[1]]);
 
   // If activeRoute is available, find closest eligible shelter along active route corridor; else closest overall
   const getTargetHaven = (): { haven: SafeHaven | null; distanceMeters: number; isOnCorridor: boolean } => {
@@ -80,7 +82,7 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
     return (liveHavens || [])
       .filter(isOpenPlaceNearby)
       .map((h) => {
-        const d = computeHavenDistanceMeters(h, currentCoordinates);
+        const d = computeHavenDistanceMeters(h, anchoredCoords);
         return {
           haven: h,
           distanceMeters: d !== null ? Math.round(d) : (typeof h.distanceMeters === 'number' ? Math.round(h.distanceMeters) : Number.MAX_SAFE_INTEGER)
@@ -88,7 +90,7 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
       })
       .sort((a, b) => a.distanceMeters - b.distanceMeters)
       .slice(0, 5);
-  }, [liveHavens, currentCoordinates[0], currentCoordinates[1]]);
+  }, [liveHavens, anchoredCoords[0], anchoredCoords[1]]);
 
   if (!closestHaven) {
     return (

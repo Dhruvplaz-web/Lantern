@@ -3,6 +3,7 @@ import { useLiveShelters, isEligibleSafetyShelter, isOpenPlaceNearby } from '../
 import { SafeHaven, SafeHavenType, RouteOption } from '../../types/routing';
 import { getMinDistanceToRoute } from '../../services/corridorShelterEngine';
 import { extractDirectPhoneNumber } from '../../services/directActionService';
+import { useMovementThresholdCoords } from '../../utils/movementThreshold';
 import {
   ShieldCheck,
   LifeBuoy,
@@ -76,7 +77,8 @@ export const SafeSheltersModal: React.FC<Props> = ({
     };
   }, [isOpen, onClose]);
 
-  const { havens: liveHavens, isLoading, isLiveOverpass, overpassLimited } = useLiveShelters(currentCoordinates);
+  const anchoredCoords = useMovementThresholdCoords(currentCoordinates, 500);
+  const { havens: liveHavens, isLoading, isLiveOverpass, overpassLimited } = useLiveShelters(anchoredCoords);
 
   const isOpenPlacesMode = activeFilter === 'open_places' || activeFilter === 'pharmacy' || activeFilter === 'supermart';
   const openPlacesCount = useMemo(() => liveHavens.filter(isOpenPlaceNearby).length, [liveHavens]);
@@ -90,8 +92,8 @@ export const SafeSheltersModal: React.FC<Props> = ({
     return pool.map(haven => {
       let distanceMeters: number;
       if (haven.coordinates) {
-        const dLat = (haven.coordinates[0] - currentCoordinates[0]) * 111000;
-        const dLng = (haven.coordinates[1] - currentCoordinates[1]) * 105000;
+        const dLat = (haven.coordinates[0] - anchoredCoords[0]) * 111000;
+        const dLng = (haven.coordinates[1] - anchoredCoords[1]) * 105000;
         distanceMeters = Math.round(Math.sqrt(dLat * dLat + dLng * dLng));
       } else {
         distanceMeters = typeof haven.distanceMeters === 'number' ? haven.distanceMeters : Number.MAX_SAFE_INTEGER;

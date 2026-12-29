@@ -7,6 +7,7 @@ import { SheltersDropdown, ShelterCategoryOption } from './SheltersDropdown';
 import { NecessityDropdown } from './NecessityDropdown';
 import { SafetyToolsDropdown } from './SafetyToolsDropdown';
 import { NocturnalWeatherCard, WeatherMode, WeatherRiskProfile, WEATHER_PROFILES } from '../Commuter/NocturnalWeatherCard';
+import { LiveDeviceClock } from './LiveDeviceClock';
 import { PuneLocation } from '../../services/geocodingService';
 import { useAuth } from '../../context/AuthContext';
 
@@ -163,6 +164,9 @@ export const Header: React.FC<Props> = ({
 
         {/* Divider between quick actions and utilities */}
         <div className="header-divider" />
+
+        {/* Live Ticking Device Clock */}
+        <LiveDeviceClock compact />
 
         {/* Live Nocturnal Weather Cloud Button with Weather Risk Simulator */}
         <NocturnalWeatherCard
@@ -585,6 +589,7 @@ export const Header: React.FC<Props> = ({
       </div>
       {/* Mobile Actions Cluster (Strictly rendered on mobile screens <= 768px) */}
       <div className="mobile-header-cluster">
+        <LiveDeviceClock compact />
         {/* High-Contrast 1-Tap SOS Emergency Trigger */}
         {onOpenSos && (
           <button

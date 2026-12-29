@@ -1288,6 +1288,7 @@ export function watchUserLiveLocation(
 
   let activeWatchId: number | null = null;
   let useHighAccuracy = true;
+  let isDisposed = false;
 
   // Immediately emit cached GPS coordinates ONLY if fresh (<= 2 min)
   const cached = readCachedGps();
@@ -1296,6 +1297,7 @@ export function watchUserLiveLocation(
   }
 
   const startWatcher = (highAccuracy: boolean) => {
+    if (isDisposed) return;
     if (activeWatchId !== null) {
       navigator.geolocation.clearWatch(activeWatchId);
       activeWatchId = null;
@@ -1304,6 +1306,7 @@ export function watchUserLiveLocation(
     let lastEmitTime = 0;
     activeWatchId = navigator.geolocation.watchPosition(
       (pos) => {
+        if (isDisposed) return;
         const now = Date.now();
         if (now - lastEmitTime < 800) return; // Throttle to prevent main thread saturation
         lastEmitTime = now;
@@ -1315,6 +1318,7 @@ export function watchUserLiveLocation(
         onUpdate(coords, pos.coords.accuracy || 10);
       },
       (err) => {
+        if (isDisposed) return;
         // Code 3 = TIMEOUT, Code 2 = POSITION_UNAVAILABLE
         if ((err.code === 3 || err.code === 2) && useHighAccuracy) {
           console.warn('[LiveGPS] High-accuracy satellite timeout, switching to fused network provider.');
@@ -1336,6 +1340,7 @@ export function watchUserLiveLocation(
   startWatcher(true);
 
   return () => {
+    isDisposed = true;
     if (activeWatchId !== null) {
       navigator.geolocation.clearWatch(activeWatchId);
       activeWatchId = null;

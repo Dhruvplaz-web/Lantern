@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { useLiveShelters, isEligibleSafetyShelter, isOpenPlaceNearby } from '../../services/liveShelterService';
 import { SafeHaven, SafeHavenType } from '../../types/routing';
+import { useMovementThresholdCoords } from '../../utils/movementThreshold';
 import {
   LifeBuoy,
   ChevronDown,
@@ -66,15 +67,16 @@ export const SheltersDropdown: React.FC<Props> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen]);
 
-  const { havens: liveHavens, isLiveOverpass } = useLiveShelters(currentCoordinates);
+  const anchoredCoords = useMovementThresholdCoords(currentCoordinates, 500);
+  const { havens: liveHavens, isLiveOverpass } = useLiveShelters(anchoredCoords);
 
   // Compute live distance to every eligible safety shelter (uses reported distanceMeters when Mappls eLoc lacks lat/lng)
   const havensWithDistance = useMemo(() => {
     return liveHavens.filter(isEligibleSafetyShelter).map(haven => {
       let distanceMeters: number;
       if (haven.coordinates) {
-        const dLat = (haven.coordinates[0] - currentCoordinates[0]) * 111000;
-        const dLng = (haven.coordinates[1] - currentCoordinates[1]) * 105000;
+        const dLat = (haven.coordinates[0] - anchoredCoords[0]) * 111000;
+        const dLng = (haven.coordinates[1] - anchoredCoords[1]) * 105000;
         distanceMeters = Math.round(Math.sqrt(dLat * dLat + dLng * dLng));
       } else {
         distanceMeters = typeof haven.distanceMeters === 'number' ? haven.distanceMeters : Number.MAX_SAFE_INTEGER;
@@ -84,7 +86,7 @@ export const SheltersDropdown: React.FC<Props> = ({
         distanceMeters
       };
     }).sort((a, b) => a.distanceMeters - b.distanceMeters);
-  }, [liveHavens, currentCoordinates]);
+  }, [liveHavens, anchoredCoords]);
 
   // Definitions for Safety Shelters (police stations, hospitals, Sakhi One Stop Centres)
   const categories: CategoryCardMeta[] = [

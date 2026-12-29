@@ -1,10 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { SafeHaven, SafeHavenType } from '../types/routing';
 import { PUNE_SAFE_HAVENS } from '../data/safeHavens';
 import { PUNE_CATEGORIZED_POIS } from '../data/punePois';
 import PAN_INDIA_OPEN_DATA from '../data/panIndiaOpenData.json';
 import { fetchMapplsNearbySafeHavens } from './mapplsRoutingService';
 import { apiUrl } from '../config/apiBase';
+import { useMovementThresholdCoords } from '../utils/movementThreshold';
 
 interface OsmElement {
   id: number;
@@ -795,36 +796,53 @@ export function subscribeToLiveShelters(cb: ShelterSubscriber): () => void {
  * Custom React Hook to consume live safe havens with automatic background refresh
  */
 export function useLiveShelters(centerCoords?: [number, number], radiusMeters: number = 6500) {
-  const [havens, setHavens] = useState<SafeHaven[]>(() => getKnownSafeHavensSync(centerCoords));
+  const anchoredCoords = useMovementThresholdCoords(centerCoords, 500);
+  const [havens, setHavens] = useState<SafeHaven[]>(() => getKnownSafeHavensSync(anchoredCoords));
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isLiveOverpass, setIsLiveOverpass] = useState<boolean>(false);
   const [overpassLimited, setOverpassLimited] = useState<boolean>(() => isOverpassRateLimited());
+  const lastForegroundSyncRef = useRef<number>(0);
 
   useEffect(() => {
     let isMounted = true;
-    const center: [number, number] = centerCoords || [18.5204, 73.8567];
+    const center: [number, number] = anchoredCoords;
 
     // Immediate sync check
     const current = getKnownSafeHavensSync(center);
     setHavens(current);
 
-    // Fetch live with stepwise widening
-    setIsLoading(true);
-    fetchLiveSafeHavens(center, radiusMeters)
-      .then(liveList => {
-        if (isMounted) {
-          setHavens(liveList);
-          setIsLoading(false);
-          setIsLiveOverpass(liveList.some(h => h.id.startsWith('osm_')));
-          setOverpassLimited(isOverpassRateLimited());
-        }
-      })
-      .catch(() => {
-        if (isMounted) {
-          setIsLoading(false);
-          setOverpassLimited(isOverpassRateLimited());
-        }
-      });
+    const runFetch = () => {
+      setIsLoading(true);
+      fetchLiveSafeHavens(center, radiusMeters)
+        .then(liveList => {
+          if (isMounted) {
+            setHavens(liveList);
+            setIsLoading(false);
+            setIsLiveOverpass(liveList.some(h => h.id.startsWith('osm_')));
+            setOverpassLimited(isOverpassRateLimited());
+          }
+        })
+        .catch(() => {
+          if (isMounted) {
+            setIsLoading(false);
+            setOverpassLimited(isOverpassRateLimited());
+          }
+        });
+    };
+
+    runFetch();
+
+    const handleVisibilityChange = () => {
+      if (typeof document === 'undefined' || document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastForegroundSyncRef.current < 1500) return;
+      lastForegroundSyncRef.current = now;
+      runFetch();
+    };
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
 
     // Subscribe to external updates
     const unsubscribe = subscribeToLiveShelters(updatedHavens => {
@@ -837,9 +855,12 @@ export function useLiveShelters(centerCoords?: [number, number], radiusMeters: n
 
     return () => {
       isMounted = false;
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
       unsubscribe();
     };
-  }, [centerCoords?.[0], centerCoords?.[1], radiusMeters]);
+  }, [anchoredCoords[0], anchoredCoords[1], radiusMeters]);
 
   return { havens, isLoading, isLiveOverpass, overpassLimited };
 }
