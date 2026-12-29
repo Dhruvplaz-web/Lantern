@@ -98,6 +98,9 @@ const ReportHazardModal = React.lazy(() => import('./components/Community/Report
 const CabRideShieldModal = React.lazy(() => import('./components/Commuter/CabRideShieldModal').then(m => ({ default: m.CabRideShieldModal })));
 const StreetViewModal = React.lazy(() => import('./components/Map/StreetViewModal').then(m => ({ default: m.StreetViewModal })));
 const LanternHardwareCockpit = React.lazy(() => import('./components/Hardware/LanternHardwareCockpit').then(m => ({ default: m.LanternHardwareCockpit })));
+import { KavachSosOverlay } from './components/Emergency/KavachSosOverlay';
+import { kavachSosController } from './services/kavachSosController';
+import { bleHardwareBridge } from './services/bleHardwareBridge';
 
 export const App: React.FC = () => {
   // Read initial state from URL parameters (URL-First State Architecture with Boundary Validation)
@@ -360,6 +363,8 @@ export const App: React.FC = () => {
   const [isFakeCallOpen, setIsFakeCallOpen] = useState(false);
   const [isShareLocationModalOpen, setIsShareLocationModalOpen] = useState(false);
   const [isKavachModalOpen, setIsKavachModalOpen] = useState(false);
+  // Keep Kavach panic button listener active even when the hardware screen is closed.
+  useEffect(() => kavachSosController.attachToBleBridge(bleHardwareBridge), []);
 
   // Real-time Nocturnal Weather Risk Simulation Profile
   const [weatherProfile, setWeatherProfile] = useState<WeatherRiskProfile>(WEATHER_PROFILES.clear);
@@ -2283,6 +2288,9 @@ export const App: React.FC = () => {
       </Suspense>
 
       {!isTrackingMode && <SafeArrivalBar onSos={() => setIsSosOpen(true)} onArrived={() => setTimeout(() => setIsFeedbackOpen(true), 1500)} />}
+
+      {/* Global Kavach panic button SOS countdown & status overlay (works with hardware screen closed) */}
+      <KavachSosOverlay onStartSharing={() => setIsShareLocationModalOpen(true)} />
 
       {/* Lantern Kavach BLE safety charm */}
       <Suspense fallback={null}>

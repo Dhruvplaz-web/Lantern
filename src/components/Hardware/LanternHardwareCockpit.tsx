@@ -40,8 +40,7 @@ export const LanternHardwareCockpit: React.FC<Props> = ({
         showToast('⚠️ HOSTILE DECOUPLING: Charm disconnected without user authorization!');
         onTriggerSos('Hostile Decoupling: Lantern Kavach charm forcibly separated from user');
       } else if (type === 'hardware_squeeze_sos') {
-        showToast('🚨 HARDWARE SQUEEZE SOS: button held for 2 seconds');
-        onTriggerSos('Hardware Squeeze Panic: Concealed smart charm squeeze button pressed');
+        showToast('Kavach panic button held for 2 seconds — SOS countdown started.');
       } else if (type === 'dark_corridor_detected') {
         showToast(`🌙 Dark Corridor Alert: Ambient lighting dropped to ${data.lux} lux`);
       }
