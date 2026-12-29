@@ -314,10 +314,12 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
           <div className="mono-num" style={{ fontSize: '13px', fontWeight: 800, color: 'var(--accent-amber, #f59e0b)' }}>
             {distanceMeters < 1000 ? `${distanceMeters}m` : `${(distanceMeters / 1000).toFixed(1)}km`}
           </div>
-          <div style={{ fontSize: '9px', color: closestHaven.hoursConfidence === 'verified_24_7' || closestHaven.is24x7 ? 'var(--safe-emerald, #34d399)' : '#94a3b8', fontWeight: 700 }}>
-            {closestHaven.hoursConfidence === 'verified_24_7' || closestHaven.is24x7
-              ? '24/7 OPEN'
-              : (closestHaven.verifiedBy || closestHaven.sourceLabel || 'OpenStreetMap')}
+          <div style={{ fontSize: '9px', color: closestHaven.confirmationStatus === 'unconfirmed' ? '#fbbf24' : closestHaven.hoursConfidence === 'verified_24_7' || closestHaven.is24x7 ? 'var(--safe-emerald, #34d399)' : '#94a3b8', fontWeight: 700 }}>
+            {closestHaven.confirmationStatus === 'unconfirmed'
+              ? 'Unconfirmed'
+              : closestHaven.hoursConfidence === 'verified_24_7' || closestHaven.is24x7
+                ? '24/7 OPEN'
+                : (closestHaven.verifiedBy || closestHaven.sourceLabel || 'OpenStreetMap')}
           </div>
         </div>
       </div>
@@ -404,6 +406,9 @@ export const QuickSafeHavenButton: React.FC<Props> = ({
                     <span style={{ color: b.color }}>{b.label}</span>
                     <span>· {d < 1000 ? `${d}m` : `${(d / 1000).toFixed(1)}km`}</span>
                     <span>· {srcText}</span>
+                    {haven.confirmationStatus === 'unconfirmed' && (
+                      <span style={{ color: '#fbbf24', fontWeight: 700 }}>· Unconfirmed</span>
+                    )}
                   </div>
                 </div>
                 <a

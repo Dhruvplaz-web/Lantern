@@ -647,13 +647,28 @@ export const SafeSheltersModal: React.FC<Props> = ({
 
                     {/* Source / Verification and Facilities */}
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '10px', color: 'var(--haven-blue, #60a5fa)' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '10px', color: 'var(--haven-blue, #60a5fa)', flexWrap: 'wrap' }}>
                         <ShieldCheck size={12} />
                         <span>
                           {haven.verifiedBy
                             ? `Verified by: ${haven.verifiedBy}`
                             : `Source: ${haven.sourceLabel || (haven.source === 'overpass' || haven.source === 'spatial_store' ? 'OpenStreetMap' : haven.source || 'Public POI Directory')}`}
                         </span>
+                        {haven.confirmationStatus === 'unconfirmed' && (
+                          <span
+                            style={{
+                              fontSize: '9px',
+                              fontWeight: 800,
+                              padding: '1px 6px',
+                              borderRadius: '4px',
+                              backgroundColor: 'rgba(245, 158, 11, 0.18)',
+                              color: '#fbbf24',
+                              border: '1px solid rgba(245, 158, 11, 0.4)'
+                            }}
+                          >
+                            Unconfirmed
+                          </span>
+                        )}
                         {haven.source === 'mappls' && (
                           <span style={{ fontSize: '9px', color: 'var(--text-muted, #94a3b8)', marginLeft: '4px' }}>
                             · Powered by Mappls (MapmyIndia)

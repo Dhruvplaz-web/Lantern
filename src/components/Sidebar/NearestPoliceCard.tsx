@@ -133,9 +133,15 @@ export const NearestPoliceCard: React.FC<Props> = ({
                   EMERGENCY
                 </span>
               )}
+              {item.confirmationStatus === 'unconfirmed' && (
+                <span style={{ fontSize: '8px', fontWeight: 800, backgroundColor: 'rgba(245, 158, 11, 0.18)', color: '#fbbf24', border: '1px solid rgba(245, 158, 11, 0.4)', padding: '0 4px', borderRadius: '3px' }}>
+                  Unconfirmed
+                </span>
+              )}
             </div>
             <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '1px' }}>
               {item.address} · ~{walkMin} min walk · {formatSourceText(item)}
+              {item.confirmationStatus === 'unconfirmed' ? ' (Unconfirmed)' : ''}
             </div>
           </div>
           <span

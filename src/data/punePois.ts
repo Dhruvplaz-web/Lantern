@@ -1,7 +1,7 @@
 /**
  * Official-source-linked Pune emergency POIs for EmergencySosModal / local lookups.
- * Unverified placeholder entries (pharmacies with guessed numbers, fuel pumps,
- * closed-night cafes and metro lines) have been removed.
+ * Only entries whose exact phone page was verified carry confirmationStatus: 'confirmed'.
+ * Homepage-only entries carry confirmationStatus: 'unconfirmed'.
  */
 export interface PunePoi {
   id: string;
@@ -13,6 +13,7 @@ export interface PunePoi {
   phone?: string;
   sourceLabel: string;
   sourceUrl: string;
+  confirmationStatus: 'confirmed' | 'unconfirmed';
   is24x7?: boolean;
 }
 
@@ -25,8 +26,9 @@ export const PUNE_CATEGORIZED_POIS: PunePoi[] = [
     address: 'Rajiv Gandhi Infotech Park, Phase 1, Hinjawadi, Pune - 411057',
     openHours: 'Open 24 hours',
     phone: '020-66999999',
-    sourceLabel: 'Ruby Hall Clinic (hinjawadi.rubyhall.com)',
-    sourceUrl: 'https://hinjawadi.rubyhall.com',
+    sourceLabel: 'Ruby Hall Clinic Hinjawadi Contact Page',
+    sourceUrl: 'https://hinjawadi.rubyhall.com/contact-us/',
+    confirmationStatus: 'confirmed',
     is24x7: true
   },
   {
@@ -37,8 +39,9 @@ export const PUNE_CATEGORIZED_POIS: PunePoi[] = [
     address: 'Baner, Pune - 411045',
     openHours: 'Open 24 hours',
     phone: '020-27992799',
-    sourceLabel: 'Jupiter Hospital (jupiterhospital.com)',
-    sourceUrl: 'https://www.jupiterhospital.com',
+    sourceLabel: 'Jupiter Hospital Pune Contact Page',
+    sourceUrl: 'https://www.jupiterhospital.com/pune/contact/',
+    confirmationStatus: 'confirmed',
     is24x7: true
   },
   {
@@ -50,7 +53,8 @@ export const PUNE_CATEGORIZED_POIS: PunePoi[] = [
     openHours: 'Open 24 hours',
     phone: '020-67213000',
     sourceLabel: 'Sahyadri Hospitals (sahyadrihospital.com)',
-    sourceUrl: 'https://www.sahyadrihospital.com',
+    sourceUrl: 'https://sahyadrihospital.com',
+    confirmationStatus: 'unconfirmed',
     is24x7: true
   },
   {
@@ -63,6 +67,7 @@ export const PUNE_CATEGORIZED_POIS: PunePoi[] = [
     phone: '020-22934622',
     sourceLabel: 'Pimpri-Chinchwad Police (pcpc.gov.in)',
     sourceUrl: 'https://pcpc.gov.in',
+    confirmationStatus: 'unconfirmed',
     is24x7: true
   },
   {
@@ -75,6 +80,7 @@ export const PUNE_CATEGORIZED_POIS: PunePoi[] = [
     phone: '020-25447427',
     sourceLabel: 'Pune City Police (punepolice.gov.in)',
     sourceUrl: 'https://punepolice.gov.in',
+    confirmationStatus: 'unconfirmed',
     is24x7: true
   },
   {
@@ -87,6 +93,7 @@ export const PUNE_CATEGORIZED_POIS: PunePoi[] = [
     phone: '020-25655335',
     sourceLabel: 'Pune City Police (punepolice.gov.in)',
     sourceUrl: 'https://punepolice.gov.in',
+    confirmationStatus: 'unconfirmed',
     is24x7: true
   }
 ];

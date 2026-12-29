@@ -387,6 +387,7 @@ export function dedupeHavens(primary: SafeHaven[], secondary: SafeHaven[]): Safe
       existing.is24x7 = Boolean(existing.is24x7 || item.is24x7);
       if (!existing.contact && item.contact) existing.contact = item.contact;
       if (!existing.sourceUrl && item.sourceUrl) existing.sourceUrl = item.sourceUrl;
+      if (!existing.confirmationStatus && item.confirmationStatus) existing.confirmationStatus = item.confirmationStatus;
     } else {
       merged.push({ ...item });
     }
@@ -408,7 +409,7 @@ function getCuratedPunePoisAsHavens(): SafeHaven[] {
     .map(h => ({
       ...h,
       source: 'curated' as const,
-      sourceLabel: h.verifiedBy || 'Pune Reference Directory'
+      sourceLabel: h.sourceLabel || 'Pune Reference Directory'
     }));
   const fromCategorized: SafeHaven[] = PUNE_CATEGORIZED_POIS
     .filter((p) => isNearPuneRegion(p.coordinates))
@@ -433,7 +434,8 @@ function getCuratedPunePoisAsHavens(): SafeHaven[] {
       contact: p.phone,
       source: 'curated' as const,
       sourceLabel: p.sourceLabel,
-      sourceUrl: p.sourceUrl
+      sourceUrl: p.sourceUrl,
+      confirmationStatus: p.confirmationStatus
     };
   });
   return dedupeHavens(fromSafeHavens, fromCategorized).filter((h) => h.type !== 'hospital' || isValidRealHospital(h));

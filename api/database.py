@@ -53,12 +53,15 @@ def init_database():
         security_staff_on_duty INTEGER DEFAULT 0,
         accreditation_badge TEXT,
         source_url TEXT,
+        confirmation_status TEXT,
         created_at TEXT DEFAULT CURRENT_TIMESTAMP
     );
     """)
     haven_cols = {r[1] for r in cursor.execute("PRAGMA table_info(safe_havens)").fetchall()}
     if "source_url" not in haven_cols:
         cursor.execute("ALTER TABLE safe_havens ADD COLUMN source_url TEXT;")
+    if "confirmation_status" not in haven_cols:
+        cursor.execute("ALTER TABLE safe_havens ADD COLUMN confirmation_status TEXT;")
 
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS spatial_pois (
@@ -129,8 +132,8 @@ def init_database():
 
     conn.commit()
 
-    # Purge any legacy unproven safe_havens rows without an official source_url
-    cursor.execute("DELETE FROM safe_havens WHERE source_url IS NULL")
+    # Purge legacy unproven rows or pre-correction rows lacking verified confirmation_status
+    cursor.execute("DELETE FROM safe_havens WHERE source_url IS NULL OR confirmation_status IS NULL")
 
     cursor.execute("SELECT COUNT(*) as cnt FROM safe_havens")
     if cursor.fetchone()["cnt"] == 0:
@@ -160,30 +163,30 @@ def init_database():
                 pass
 
 def seed_safe_havens(cursor):
-    # Strictly Pune & PCMC facilities backed by official police, hospital, or WCD sources.
+    # Strictly Pune & PCMC facilities; confirmation_status='confirmed' only where exact phone page was verified.
     havens = [
-        # Police Stations — Pimpri-Chinchwad Police (pcpc.gov.in) & Pune City Police (punepolice.gov.in)
-        ("haven_hinjawadi_police", "Hinjawadi Police Station", "police", "Rajiv Gandhi Infotech Park, Hinjawadi, Pune", "24 Hours Open", "020-22934622", 18.5910, 73.7380, 0, 0, 0, 0, None, "https://pcpc.gov.in/police-station/hinjawadi/"),
-        ("haven_pimpri_police", "Pimpri Police Station", "police", "Old Mumbai-Pune Highway, Pimpri, Pimpri-Chinchwad", "24 Hours Open", "020-27472218", 18.6228, 73.8030, 0, 0, 0, 0, None, "https://pcpc.gov.in/police-station/pimpri/"),
-        ("haven_chatushrungi_police", "Chatushrungi Police Station", "police", "Ganeshkhind Road, In front of Raj Bhavan, Pune", "24 Hours Open", "020-25655335", 18.5385, 73.8290, 0, 0, 0, 0, None, "https://punepolice.gov.in/police-stations/"),
-        ("haven_kothrud_police", "Kothrud Police Station", "police", "Survey No. 84, Near Wanaz Company, Paud Road, Kothrud, Pune", "24 Hours Open", "020-25447427", 18.5075, 73.8110, 0, 0, 0, 0, None, "https://punepolice.gov.in/police-stations/"),
-        ("haven_shivajinagar_police", "Shivajinagar Police Station", "police", "Fergusson College Road, Shivajinagar, Pune", "24 Hours Open", "020-25536263", 18.5308, 73.8475, 0, 0, 0, 0, None, "https://punepolice.gov.in/police-stations/"),
-        ("haven_swargate_police", "Swargate Police Station", "police", "Near Nehru Stadium, Opp. Swargate ST Stand, Pune", "24 Hours Open", "020-24452769", 18.5018, 73.8588, 0, 0, 0, 0, None, "https://punepolice.gov.in/police-stations/"),
-        ("haven_deccan_police", "Deccan Gymkhana Police Station", "police", "Prabhat Road, Deccan Gymkhana, Pune", "24 Hours Open", "020-25675005", 18.5162, 73.8415, 0, 0, 0, 0, None, "https://punepolice.gov.in/police-stations/"),
-        # Hospitals — official hospital directories
-        ("haven_sassoon_hospital", "Sassoon General Hospital", "hospital", "Near Pune Railway Station, Agarkar Nagar, Pune", "24 Hours Open (Emergency)", "020-26128000", 18.5258, 73.8698, 0, 0, 0, 0, None, "https://www.bjmcpune.org/"),
-        ("haven_jupiter_hospital", "Jupiter Hospital", "hospital", "Prathamesh Park, Baner Road, Pune", "24 Hours Open (Emergency)", "020-27992799", 18.5657, 73.7860, 0, 0, 0, 0, None, "https://www.jupiterhospital.com/pune/"),
-        ("haven_manipal_baner", "Manipal Hospital Baner", "hospital", "Survey No. 111/11/1, Veerbhadra Nagar, Baner, Pune", "24 Hours Open (Emergency)", "020-68138888", 18.5664, 73.7696, 0, 0, 0, 0, None, "https://www.manipalhospitals.com/baner/"),
-        ("haven_sahyadri_deccan", "Sahyadri Super Speciality Hospital (Deccan)", "hospital", "Plot No. 30-C, Erandwane, Karve Road, Pune", "24 Hours Open (Emergency)", "020-67213000", 18.5130, 73.8393, 0, 0, 0, 0, None, "https://www.sahyadrihospital.com/deccan-gymkhana/"),
-        ("haven_ruby_hall_hinjawadi", "Ruby Hall Clinic Hinjawadi", "hospital", "Rajiv Gandhi Infotech Park, Phase 1, Hinjawadi, Pune", "24 Hours Open (Emergency)", "020-66999999", 18.5925, 73.7341, 0, 0, 0, 0, None, "https://hinjawadi.rubyhall.com/"),
-        ("haven_lifepoint_wakad", "Lifepoint Multispecialty Hospital", "hospital", "145/1, Mumbai-Bangalore Highway, Bhumkar Chowk, Wakad, Pune", "24 Hours Open (Emergency)", "020-66434343", 18.6010, 73.7610, 0, 0, 0, 0, None, "https://www.lifepointhospital.in/"),
-        # Sakhi One Stop Centres — Ministry of Women & Child Development (wcd.gov.in)
-        ("haven_sakhi_osc_pune1", "Sakhi One Stop Centre (Pune-1, Shivajinagar)", "women_shelter", "1st Floor, Late S.G. Dalvi Hospital Premises, Shivajinagar, Pune", "Call to confirm hours", "7775899197", 18.5331, 73.8488, 0, 0, 0, 0, None, "https://wcd.gov.in/"),
-        ("haven_sakhi_osc_pune2", "Sakhi One Stop Centre (Pune-2, Yerawada)", "women_shelter", "1st Floor, Rajiv Gandhi Hospital Premises, Yerawada, Pune", "Call to confirm hours", "7387934588", 18.5456, 73.8838, 0, 0, 0, 0, None, "https://wcd.gov.in/"),
+        # Police Stations — Homepage-only / SPA -> marked 'unconfirmed'
+        ("haven_hinjawadi_police", "Hinjawadi Police Station", "police", "Rajiv Gandhi Infotech Park, Hinjawadi, Pune", "24 Hours Open", "020-22934622", 18.5910, 73.7380, 0, 0, 0, 0, None, "https://pcpc.gov.in", "unconfirmed"),
+        ("haven_pimpri_police", "Pimpri Police Station", "police", "Old Mumbai-Pune Highway, Pimpri, Pimpri-Chinchwad", "24 Hours Open", "020-27472218", 18.6228, 73.8030, 0, 0, 0, 0, None, "https://pcpc.gov.in", "unconfirmed"),
+        ("haven_chatushrungi_police", "Chatushrungi Police Station", "police", "Ganeshkhind Road, In front of Raj Bhavan, Pune", "24 Hours Open", "020-25655335", 18.5385, 73.8290, 0, 0, 0, 0, None, "https://punepolice.gov.in", "unconfirmed"),
+        ("haven_kothrud_police", "Kothrud Police Station", "police", "Survey No. 84, Near Wanaz Company, Paud Road, Kothrud, Pune", "24 Hours Open", "020-25447427", 18.5075, 73.8110, 0, 0, 0, 0, None, "https://punepolice.gov.in", "unconfirmed"),
+        ("haven_shivajinagar_police", "Shivajinagar Police Station", "police", "Fergusson College Road, Shivajinagar, Pune", "24 Hours Open", "020-25536263", 18.5308, 73.8475, 0, 0, 0, 0, None, "https://punepolice.gov.in", "unconfirmed"),
+        ("haven_swargate_police", "Swargate Police Station", "police", "Near Nehru Stadium, Opp. Swargate ST Stand, Pune", "24 Hours Open", "020-24452769", 18.5018, 73.8588, 0, 0, 0, 0, None, "https://punepolice.gov.in", "unconfirmed"),
+        ("haven_deccan_police", "Deccan Gymkhana Police Station", "police", "Prabhat Road, Deccan Gymkhana, Pune", "24 Hours Open", "020-25675005", 18.5162, 73.8415, 0, 0, 0, 0, None, "https://punepolice.gov.in", "unconfirmed"),
+        # Hospitals — Exact verified phone pages (Sahyadri homepage -> unconfirmed)
+        ("haven_sassoon_hospital", "Sassoon General Hospital", "hospital", "Near Pune Railway Station, Agarkar Nagar, Pune", "24 Hours Open (Emergency)", "020-26128000", 18.5258, 73.8698, 0, 0, 0, 0, None, "https://www.yellowfeverbjgmc.org/contact_us.html", "confirmed"),
+        ("haven_jupiter_hospital", "Jupiter Hospital", "hospital", "Prathamesh Park, Baner Road, Pune", "24 Hours Open (Emergency)", "020-27992799", 18.5657, 73.7860, 0, 0, 0, 0, None, "https://www.jupiterhospital.com/pune/contact/", "confirmed"),
+        ("haven_manipal_baner", "Manipal Hospital Baner", "hospital", "Survey No. 111/11/1, Veerbhadra Nagar, Baner, Pune", "24 Hours Open (Emergency)", "020-68138888", 18.5664, 73.7696, 0, 0, 0, 0, None, "https://www.manipalhospitals.com/baner/contact-us/", "confirmed"),
+        ("haven_sahyadri_deccan", "Sahyadri Super Speciality Hospital (Deccan)", "hospital", "Plot No. 30-C, Erandwane, Karve Road, Pune", "24 Hours Open (Emergency)", "020-67213000", 18.5130, 73.8393, 0, 0, 0, 0, None, "https://sahyadrihospital.com", "unconfirmed"),
+        ("haven_ruby_hall_hinjawadi", "Ruby Hall Clinic Hinjawadi", "hospital", "Rajiv Gandhi Infotech Park, Phase 1, Hinjawadi, Pune", "24 Hours Open (Emergency)", "020-66999999", 18.5925, 73.7341, 0, 0, 0, 0, None, "https://hinjawadi.rubyhall.com/contact-us/", "confirmed"),
+        ("haven_lifepoint_wakad", "Lifepoint Multispecialty Hospital", "hospital", "145/1, Mumbai-Bangalore Highway, Bhumkar Chowk, Wakad, Pune", "24 Hours Open (Emergency)", "020-66434343", 18.6010, 73.7610, 0, 0, 0, 0, None, "https://www.lifepointhospital.in/contact/", "confirmed"),
+        # Sakhi One Stop Centres — WCD OSC Directory
+        ("haven_sakhi_osc_pune1", "Sakhi One Stop Centre (Pune-1, Shivajinagar)", "women_shelter", "1st Floor, Late S.G. Dalvi Hospital Premises, Shivajinagar, Pune", "Call to confirm hours", "7775899197", 18.5331, 73.8488, 0, 0, 0, 0, None, "https://wcd.gov.in", "unconfirmed"),
+        ("haven_sakhi_osc_pune2", "Sakhi One Stop Centre (Pune-2, Yerawada)", "women_shelter", "1st Floor, Rajiv Gandhi Hospital Premises, Yerawada, Pune", "Call to confirm hours", "7387934588", 18.5456, 73.8838, 0, 0, 0, 0, None, "https://wcd.gov.in/documents/uploaded/1719920005_9NAs3KlT9d.xlsx", "confirmed"),
     ]
     cursor.executemany("""
-    INSERT INTO safe_havens (id, name, type, address, timing, contact, lat, lon, ask_for_angela_trained, has_phone_charger, safe_waiting_area, security_staff_on_duty, accreditation_badge, source_url)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO safe_havens (id, name, type, address, timing, contact, lat, lon, ask_for_angela_trained, has_phone_charger, safe_waiting_area, security_staff_on_duty, accreditation_badge, source_url, confirmation_status)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, havens)
 
 def seed_dark_spots(cursor):
@@ -244,6 +247,7 @@ def get_all_safe_havens(current_lat: Optional[float] = None, current_lon: Option
             "coordinates": [r["lat"], r["lon"]],
             "sourceLabel": "Official Public Directory",
             "sourceUrl": r["source_url"] if "source_url" in r.keys() else None,
+            "confirmationStatus": r["confirmation_status"] if "confirmation_status" in r.keys() else None,
             "verifiedBy": None
         }
 
@@ -377,6 +381,8 @@ def _merge_poi_records(existing: Dict[str, Any], incoming: Dict[str, Any]) -> Di
     if incoming.get("sourceUrl") and not existing.get("sourceUrl"):
         merged["sourceUrl"] = incoming["sourceUrl"]
         merged["sourceLabel"] = incoming.get("sourceLabel") or existing.get("sourceLabel")
+    if incoming.get("confirmationStatus") and not existing.get("confirmationStatus"):
+        merged["confirmationStatus"] = incoming["confirmationStatus"]
     if incoming.get("isEmergency"):
         merged["isEmergency"] = True
     if incoming.get("is24x7"):
@@ -424,6 +430,7 @@ def query_spatial_havens(
             timing_str = row["timing"] or ""
             confirmed_24 = bool(re.match(r"^(?:24\s*/\s*7|24\s*hours|open\s+24\s*hours)", timing_str, re.I))
             source_url = row["source_url"] if "source_url" in row.keys() else None
+            conf_status = row["confirmation_status"] if "confirmation_status" in row.keys() else None
             results.append({
                 "id": row["id"],
                 "name": row["name"],
@@ -438,6 +445,7 @@ def query_spatial_havens(
                 "source": "spatial_store",
                 "sourceLabel": "Official Public Directory",
                 "sourceUrl": source_url,
+                "confirmationStatus": conf_status,
                 "verifiedBy": None,
                 "distanceMeters": round(dist),
                 "walkingMinutes": max(1, round(dist / 75.0))

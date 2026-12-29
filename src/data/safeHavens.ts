@@ -2,13 +2,13 @@ import { SafeHaven } from '../types/routing';
 
 /**
  * Official-source-linked directory entries for Pune & PCMC.
- * Every entry below cites an official website or police/WCD directory for
- * existence, location, phone, and operating status. Unverified fields (such as
- * phone chargers, NABH badges, or "Ask for Angela" training) are omitted.
+ * Only entries whose exact phone page was verified carry confirmationStatus: 'confirmed'
+ * with the exact URL where the phone number appears. Entries with only a homepage or
+ * JS portal (no verified direct-phone page) are marked confirmationStatus: 'unconfirmed'.
  */
 export const PUNE_SAFE_HAVENS: SafeHaven[] = [
   // ==========================================
-  // POLICE STATIONS (Statutory 24/7 Police Operations)
+  // POLICE STATIONS (Homepage-only -> Unconfirmed)
   // ==========================================
   {
     id: 'haven_police_hinjawadi',
@@ -22,7 +22,8 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     hoursConfidence: 'verified_24_7',
     source: 'curated',
     sourceLabel: 'Pimpri-Chinchwad Police (pcpc.gov.in)',
-    sourceUrl: 'https://pcpc.gov.in'
+    sourceUrl: 'https://pcpc.gov.in',
+    confirmationStatus: 'unconfirmed'
   },
   {
     id: 'haven_police_chatushrungi',
@@ -36,7 +37,8 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     hoursConfidence: 'verified_24_7',
     source: 'curated',
     sourceLabel: 'Pune City Police (punepolice.gov.in)',
-    sourceUrl: 'https://punepolice.gov.in'
+    sourceUrl: 'https://punepolice.gov.in',
+    confirmationStatus: 'unconfirmed'
   },
   {
     id: 'haven_police_kothrud',
@@ -50,7 +52,8 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     hoursConfidence: 'verified_24_7',
     source: 'curated',
     sourceLabel: 'Pune City Police (punepolice.gov.in)',
-    sourceUrl: 'https://punepolice.gov.in'
+    sourceUrl: 'https://punepolice.gov.in',
+    confirmationStatus: 'unconfirmed'
   },
   {
     id: 'haven_police_shivajinagar',
@@ -64,7 +67,8 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     hoursConfidence: 'verified_24_7',
     source: 'curated',
     sourceLabel: 'Pune City Police (punepolice.gov.in)',
-    sourceUrl: 'https://punepolice.gov.in'
+    sourceUrl: 'https://punepolice.gov.in',
+    confirmationStatus: 'unconfirmed'
   },
   {
     id: 'haven_police_swargate',
@@ -78,7 +82,8 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     hoursConfidence: 'verified_24_7',
     source: 'curated',
     sourceLabel: 'Pune City Police (punepolice.gov.in)',
-    sourceUrl: 'https://punepolice.gov.in'
+    sourceUrl: 'https://punepolice.gov.in',
+    confirmationStatus: 'unconfirmed'
   },
   {
     id: 'haven_police_deccan',
@@ -92,7 +97,8 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     hoursConfidence: 'verified_24_7',
     source: 'curated',
     sourceLabel: 'Pune City Police (punepolice.gov.in)',
-    sourceUrl: 'https://punepolice.gov.in'
+    sourceUrl: 'https://punepolice.gov.in',
+    confirmationStatus: 'unconfirmed'
   },
   {
     id: 'haven_police_pimpri',
@@ -106,11 +112,12 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     hoursConfidence: 'verified_24_7',
     source: 'curated',
     sourceLabel: 'Pimpri-Chinchwad Police (pcpc.gov.in)',
-    sourceUrl: 'https://pcpc.gov.in'
+    sourceUrl: 'https://pcpc.gov.in',
+    confirmationStatus: 'unconfirmed'
   },
 
   // ==========================================
-  // 24/7 HOSPITALS (Official Hospital Websites)
+  // 24/7 HOSPITALS (Exact Phone Pages Verified; Sahyadri Unconfirmed)
   // ==========================================
   {
     id: 'haven_hosp_sassoon',
@@ -124,8 +131,9 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     isEmergency: true,
     hoursConfidence: 'verified_24_7',
     source: 'curated',
-    sourceLabel: 'B.J. Govt Medical College & Sassoon (bjmcpune.org)',
-    sourceUrl: 'https://www.bjmcpune.org'
+    sourceLabel: 'B.J. Govt Medical College & Sassoon Hospitals Contact Page',
+    sourceUrl: 'https://www.yellowfeverbjgmc.org/contact_us.html',
+    confirmationStatus: 'confirmed'
   },
   {
     id: 'haven_hosp_jupiter_baner',
@@ -139,8 +147,9 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     isEmergency: true,
     hoursConfidence: 'verified_24_7',
     source: 'curated',
-    sourceLabel: 'Jupiter Hospital (jupiterhospital.com)',
-    sourceUrl: 'https://www.jupiterhospital.com'
+    sourceLabel: 'Jupiter Hospital Pune Contact Page',
+    sourceUrl: 'https://www.jupiterhospital.com/pune/contact/',
+    confirmationStatus: 'confirmed'
   },
   {
     id: 'haven_hosp_manipal_baner',
@@ -154,8 +163,9 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     isEmergency: true,
     hoursConfidence: 'verified_24_7',
     source: 'curated',
-    sourceLabel: 'Manipal Hospitals (manipalhospitals.com)',
-    sourceUrl: 'https://www.manipalhospitals.com'
+    sourceLabel: 'Manipal Hospitals Baner Contact Page',
+    sourceUrl: 'https://www.manipalhospitals.com/baner/contact-us/',
+    confirmationStatus: 'confirmed'
   },
   {
     id: 'haven_hosp_sahyadri_deccan',
@@ -170,7 +180,8 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     hoursConfidence: 'verified_24_7',
     source: 'curated',
     sourceLabel: 'Sahyadri Hospitals (sahyadrihospital.com)',
-    sourceUrl: 'https://www.sahyadrihospital.com'
+    sourceUrl: 'https://sahyadrihospital.com',
+    confirmationStatus: 'unconfirmed'
   },
   {
     id: 'haven_hosp_ruby_hall_hinjawadi',
@@ -184,8 +195,9 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     isEmergency: true,
     hoursConfidence: 'verified_24_7',
     source: 'curated',
-    sourceLabel: 'Ruby Hall Clinic (hinjawadi.rubyhall.com)',
-    sourceUrl: 'https://hinjawadi.rubyhall.com'
+    sourceLabel: 'Ruby Hall Clinic Hinjawadi Contact Page',
+    sourceUrl: 'https://hinjawadi.rubyhall.com/contact-us/',
+    confirmationStatus: 'confirmed'
   },
   {
     id: 'haven_hosp_lifepoint_wakad',
@@ -199,26 +211,28 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     isEmergency: true,
     hoursConfidence: 'verified_24_7',
     source: 'curated',
-    sourceLabel: 'Lifepoint Hospital (lifepointhospital.in)',
-    sourceUrl: 'https://www.lifepointhospital.in'
+    sourceLabel: 'Lifepoint Hospital Contact Page',
+    sourceUrl: 'https://www.lifepointhospital.in/contact/',
+    confirmationStatus: 'confirmed'
   },
 
   // ==========================================
-  // SAKHI ONE STOP CENTRES (Ministry of WCD / Pune OSC)
+  // SAKHI ONE STOP CENTRES (Ministry of WCD OSC Directory)
   // ==========================================
   {
     id: 'haven_sakhi_pune_1',
     name: 'Sakhi One Stop Centre (Pune-1, Shivajinagar)',
     type: 'women_shelter',
     coordinates: [18.5331, 73.8488],
-    address: '1st Floor, Dalvi Hospital premises, Near ST Stand, Shivajinagar, Pune - 411005',
+    address: 'Dalvi Hospital premises, Near ST Stand, Shivajinagar, Pune - 411005',
     timing: 'Hours unverified (confirm via 181 / direct phone)',
     contact: '7775899197',
     is24x7: false,
     hoursConfidence: 'likely',
     source: 'curated',
-    sourceLabel: 'Ministry of WCD One Stop Centre Scheme (wcd.gov.in)',
-    sourceUrl: 'https://wcd.gov.in'
+    sourceLabel: 'Ministry of WCD (wcd.gov.in)',
+    sourceUrl: 'https://wcd.gov.in',
+    confirmationStatus: 'unconfirmed'
   },
   {
     id: 'haven_sakhi_pune_2',
@@ -231,8 +245,9 @@ export const PUNE_SAFE_HAVENS: SafeHaven[] = [
     is24x7: false,
     hoursConfidence: 'likely',
     source: 'curated',
-    sourceLabel: 'Ministry of WCD One Stop Centre Scheme (wcd.gov.in)',
-    sourceUrl: 'https://wcd.gov.in'
+    sourceLabel: 'Ministry of WCD One Stop Centre Directory XLSX (wcd.gov.in)',
+    sourceUrl: 'https://wcd.gov.in/documents/uploaded/1719920005_9NAs3KlT9d.xlsx',
+    confirmationStatus: 'confirmed'
   }
 ];
 

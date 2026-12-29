@@ -444,7 +444,23 @@ describe('Batch 3 — Shelters, 5 nearest police & hospitals, radius widening, h
     for (const h of PUNE_SAFE_HAVENS) {
       expect(h.sourceUrl).toBeTruthy();
       expect(h.verifiedBy).toBeUndefined();
+      expect(['confirmed', 'unconfirmed']).toContain(h.confirmationStatus);
     }
+    const hinjawadi = PUNE_SAFE_HAVENS.find((h) => h.id === 'haven_police_hinjawadi');
+    expect(hinjawadi?.confirmationStatus).toBe('unconfirmed');
+    expect(hinjawadi?.sourceUrl).toBe('https://pcpc.gov.in');
+    const jupiter = PUNE_SAFE_HAVENS.find((h) => h.id === 'haven_hosp_jupiter_baner');
+    expect(jupiter?.confirmationStatus).toBe('confirmed');
+    expect(jupiter?.sourceUrl).toBe('https://www.jupiterhospital.com/pune/contact/');
+
+    const cardHtmlWithUnconfirmed = renderToStaticMarkup(
+      React.createElement(NearestPoliceCard, {
+        currentCoordinates: [18.5912, 73.7389],
+        onRerouteToPolice: () => {},
+        isGpsDenied: false
+      })
+    );
+    expect(cardHtmlWithUnconfirmed).toContain('Unconfirmed');
 
     const merged = dedupeHavens(
       [

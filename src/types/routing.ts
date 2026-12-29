@@ -152,6 +152,7 @@ export interface SafeHaven {
   source?: 'mappls' | 'spatial_store' | 'overpass' | 'curated' | string;
   sourceLabel?: string;
   sourceUrl?: string;
+  confirmationStatus?: 'confirmed' | 'unconfirmed';
   eLoc?: string;
   distanceMeters?: number;
   contact?: string;
