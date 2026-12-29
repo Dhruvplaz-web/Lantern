@@ -13,6 +13,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY api/ ./api
 COPY db/ ./db
+COPY scripts/fetch_places_db.py ./scripts/fetch_places_db.py
 
 ENV PYTHONPATH=/app
 # Behind a hosting load balancer (Render, Hugging Face, etc.) the socket peer is the proxy, so every

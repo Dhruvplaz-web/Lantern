@@ -53,6 +53,8 @@ from api.database import (
     reporter_has_recent_report_nearby,
     get_or_create_meta_secret,
     insert_trip_feedback,
+    insert_lighting_observation,
+    get_lighting_observations,
     get_all_dark_spots,
     get_all_scada_feeders,
     get_ride_session,
@@ -315,6 +317,12 @@ def _db_persistence_status() -> Dict[str, Any]:
 @app.get("/api/health")
 async def health_check():
     from api.places_db import places_db_status
+    pdb = places_db_status()
+    fb_configured = bool(
+        os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
+        or os.getenv("FIREBASE_SERVICE_ACCOUNT_FILE", "").strip()
+        or os.getenv("GOOGLE_APPLICATION_CREDENTIALS", "").strip()
+    )
     return {
         "status": "online",
         "system": "Lantern Routing Engine",
@@ -322,7 +330,15 @@ async def health_check():
         "database": "SQLite (api/lantern_local.db)",  # Postgres is not implemented; DATABASE_URL is ignored
         "db_persistence": _db_persistence_status(),
         "osm_safe_havens": _osm_import_status(),
-        "places_db": places_db_status(),
+        "places_db": pdb,
+        "readiness": {
+            "firebase_admin_configured": fb_configured,
+            "mappls_configured": bool(os.getenv("MAPPLS_REST_KEY", "").strip() or os.getenv("MAPPLS_API_KEY", "").strip()),
+            "valhalla_configured": bool(os.getenv("VALHALLA_URL", "").strip()),
+            "places_db_connected": bool(pdb.get("connected")),
+            "allowed_origins_count": len(ALLOWED_ORIGINS),
+            "report_admin_approval_required": _require_admin_approval(),
+        },
         "anti_redlining": True,
         "un_sdgs": ["SDG-5 Gender Equality", "SDG-11 Sustainable Cities"]
     }
@@ -491,6 +507,94 @@ async def create_report(
     }
     state_store.save_idempotent_response("POST:/api/reports", scoped_idem, resp)
     return resp
+
+# ------------------------------------------------------------------------------
+# Opt-In Crowd Street-Lighting Observations API (C1 — honest, review-gated)
+# ------------------------------------------------------------------------------
+
+class LightingObservationCreate(BaseModel):
+    lat: float = Field(..., ge=6.0, le=38.0, allow_inf_nan=False)
+    lon: float = Field(..., ge=68.0, le=98.0, allow_inf_nan=False)
+    status: Literal["lit", "dim", "dark", "broken_lamp"]
+    note: str = Field(default="", max_length=240)
+    observed_ts: Optional[float] = Field(default=None, allow_inf_nan=False)
+
+
+_LIGHTING_OBS_RATE_WINDOW_SEC = 3600.0
+_LIGHTING_OBS_RATE_MAX_PER_ACCOUNT = 30
+
+
+@app.get("/api/lighting/observations")
+async def list_lighting_observations(
+    lat: float = Query(..., ge=6.0, le=38.0, allow_inf_nan=False),
+    lon: float = Query(..., ge=68.0, le=98.0, allow_inf_nan=False),
+    radius_meters: int = Query(2000, ge=100, le=15000),
+    include_pending: bool = Query(False),
+):
+    """Returns approved community lighting observations (and optional pending count).
+    Pending observations NEVER alter route safety scores."""
+    since_ts = time.time() - (180 * 24 * 3600.0)
+    items = get_lighting_observations(
+        lat=lat,
+        lon=lon,
+        radius_m=float(radius_meters),
+        since_ts=since_ts,
+        include_pending=include_pending,
+    )
+    summary: Dict[str, int] = {"lit": 0, "dim": 0, "dark": 0, "broken_lamp": 0}
+    approved_count = 0
+    for item in items:
+        if item["admin_status"] == "approved":
+            approved_count += 1
+            if item["status"] in summary:
+                summary[item["status"]] += 1
+    return {
+        "count": len(items),
+        "approved_count": approved_count,
+        "approved_summary": summary,
+        "observations": items,
+        "source": "community_observation",
+        "note": "Only approved observations with coordinates and date are counted; unreviewed entries never alter route ratings.",
+    }
+
+
+@app.post("/api/lighting/observations")
+async def create_lighting_observation(
+    payload: LightingObservationCreate,
+    user: CurrentUser = Depends(_accounts_current_user),
+):
+    """Opt-in street-lighting observation from a verified account. Stored as `pending`."""
+    now = time.time()
+    if not state_store.rate_limit_hit(
+        "lighting_obs_account",
+        f"uid:{user.uid}",
+        _LIGHTING_OBS_RATE_WINDOW_SEC,
+        _LIGHTING_OBS_RATE_MAX_PER_ACCOUNT,
+    ):
+        raise HTTPException(
+            status_code=429,
+            detail="Too many lighting observations submitted this hour. Please wait before submitting more.",
+        )
+    obs_ts = payload.observed_ts if (payload.observed_ts and payload.observed_ts <= now + 300) else now
+    clean_note = html.escape(payload.note.strip())
+    obs_id = f"lobs_{uuid.uuid4().hex[:16]}"
+    created = insert_lighting_observation(
+        obs_id=obs_id,
+        lat=payload.lat,
+        lon=payload.lon,
+        status=payload.status,
+        reporter_hash=_reporter_hash(user.uid),
+        observed_ts=obs_ts,
+        created_ts=now,
+        note=clean_note,
+        verified_account=True,
+    )
+    return {
+        "success": True,
+        "message": "Lighting observation saved as pending review. It will not affect route scores until approved.",
+        "observation": created,
+    }
+
 
 # ------------------------------------------------------------------------------
 # Municipal Dark Spots API

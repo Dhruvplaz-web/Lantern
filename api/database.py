@@ -181,6 +181,24 @@ def init_database(db_path: Optional[str] = None):
     """)
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_ride_sessions_expires ON ride_sessions (expires_at);")
 
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS lighting_observations (
+        id TEXT PRIMARY KEY,
+        lat REAL NOT NULL,
+        lon REAL NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('lit', 'dim', 'dark', 'broken_lamp')),
+        observed_ts REAL NOT NULL,
+        created_ts REAL NOT NULL,
+        reporter_hash TEXT NOT NULL,
+        verified_account INTEGER NOT NULL DEFAULT 1,
+        source TEXT NOT NULL DEFAULT 'community_observation',
+        admin_status TEXT NOT NULL DEFAULT 'pending' CHECK (admin_status IN ('pending', 'approved', 'rejected')),
+        note TEXT
+    );
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_lighting_obs_lat_lon ON lighting_observations (lat, lon);")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_lighting_obs_created_ts ON lighting_observations (created_ts);")
+
     conn.commit()
 
     # Check if safe havens already seeded (do not seed fake dark_spots or scada_feeders)
@@ -735,3 +753,107 @@ def upsert_ride_session(
         conn.commit()
     finally:
         conn.close()
+
+
+def insert_lighting_observation(
+    obs_id: str,
+    lat: float,
+    lon: float,
+    status: str,
+    reporter_hash: str,
+    observed_ts: float,
+    created_ts: float,
+    note: str = "",
+    verified_account: bool = True,
+) -> Dict[str, Any]:
+    """Stores an opt-in street-lighting observation as `pending` until staff review."""
+    conn = get_db_connection()
+    try:
+        conn.execute(
+            """
+            INSERT INTO lighting_observations (
+                id, lat, lon, status, observed_ts, created_ts,
+                reporter_hash, verified_account, source, admin_status, note
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'community_observation', 'pending', ?)
+            """,
+            (
+                obs_id,
+                float(lat),
+                float(lon),
+                status,
+                float(observed_ts),
+                float(created_ts),
+                reporter_hash,
+                1 if verified_account else 0,
+                note,
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return {
+        "id": obs_id,
+        "coordinates": [float(lat), float(lon)],
+        "status": status,
+        "observed_ts": float(observed_ts),
+        "created_ts": float(created_ts),
+        "source": "community_observation",
+        "admin_status": "pending",
+        "affects_score": False,
+        "note": note,
+    }
+
+
+def get_lighting_observations(
+    lat: float,
+    lon: float,
+    radius_m: float = 2000.0,
+    since_ts: float = 0.0,
+    include_pending: bool = False,
+    limit: int = 200,
+) -> List[Dict[str, Any]]:
+    """Queries lighting observations within radius_m. Returns approved only by default."""
+    lat_delta = radius_m / 111_000.0
+    lon_scale = max(0.2, math.cos(math.radians(lat)))
+    lon_delta = radius_m / (111_000.0 * lon_scale)
+    min_lat, max_lat = lat - lat_delta, lat + lat_delta
+    min_lon, max_lon = lon - lon_delta, lon + lon_delta
+
+    status_clause = "admin_status IN ('approved', 'pending')" if include_pending else "admin_status = 'approved'"
+    sql = f"""
+        SELECT id, lat, lon, status, observed_ts, created_ts, source, admin_status, note
+        FROM lighting_observations
+        WHERE {status_clause}
+          AND created_ts >= ?
+          AND lat BETWEEN ? AND ?
+          AND lon BETWEEN ? AND ?
+        ORDER BY created_ts DESC
+        LIMIT ?
+    """
+    conn = get_db_connection()
+    try:
+        rows = conn.execute(sql, (float(since_ts), min_lat, max_lat, min_lon, max_lon, int(limit) * 2)).fetchall()
+    finally:
+        conn.close()
+
+    results: List[Dict[str, Any]] = []
+    for row in rows:
+        dist = haversine_distance_meters(lat, lon, float(row["lat"]), float(row["lon"]))
+        if dist > radius_m:
+            continue
+        results.append({
+            "id": row["id"],
+            "coordinates": [float(row["lat"]), float(row["lon"])],
+            "status": row["status"],
+            "observed_ts": float(row["observed_ts"]),
+            "created_ts": float(row["created_ts"]),
+            "source": row["source"],
+            "admin_status": row["admin_status"],
+            "affects_score": row["admin_status"] == "approved",
+            "distance_meters": round(dist),
+            "note": row["note"] or "",
+        })
+        if len(results) >= limit:
+            break
+    return results
